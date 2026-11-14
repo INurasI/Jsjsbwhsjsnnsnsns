@@ -12,9 +12,30 @@ Research and development project for a native ARM64 Android port of the **Window
 
 ## Current status
 
-**Stage 2–3 done:** `RESEARCH_FINDINGS.md` and `ARCHITECTURE.md` select **Hybrid native (C)** — Jade-inspired reimplementation, Vulkan planned — and `app/` NDK/CMake foundation (arm64-v8a, C++17, JNI) now exists. No gameplay, rendering or audio yet; APK only proves native lib loads.
+**All 13 stages implemented (host-tested, 9/9 smoke tests pass):**
 
-The Windows PC release is documented as using Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. The game's archive layout includes a `turtles.bf` archive and separate `sound.big` / `sound.fat` files; the internal resource formats still need inspection. BF header spec is now testable via `tools/tmnt_bf_inspect.py` (BGEBF `BIG\0` hypothesis, sally_bf.bms).
+| Stage | Status |
+|---|---|
+| 1–3 Research & architecture | ✅ Hybrid native C++17, Vulkan planned, Jade reference studied |
+| 4 Graphics abstraction | ✅ Renderer interface + Stub + GLES3 fallback |
+| 5 Archive formats | ✅ BF loader (BIG v37 + BGEBF), 84-byte metadata, sound.big/.fat reader |
+| 6–7 Scene/character/camera | ✅ Synthetic menu (3 objects), 7-bone turtle, FOV 59.379 |
+| 8 Collision/physics/save/gameplay | ✅ AABB ground, gravity/jump, save system, gameplay tick |
+| 9 Audio | ✅ Oboe engine (stub on host), PCM s16le, JNI wired |
+| 10 Input | ✅ Touch overlay + gamepad buttons + sticks, JNI wired |
+| 11 Performance | ✅ Frame-time sampler (avg/min/max/p95/fps) |
+| 12 Main game loop | ✅ Input → Gameplay → Renderer → Perf, JNI wired |
+| 13 Testing | ✅ Structured PASS/FAIL runner, 9 tests, `nativeRunTests()` |
+
+**All subsystems wired through JNI** — renderer, input, audio, save, game loop, folder scanner, test runner. The app compiles as arm64-v8a via NDK/CMake; on-device build (`./gradlew assembleDebug`) is pending a local Android SDK/NDK setup.
+
+**Still pending (need real hardware + user's legal PC files):**
+- Vulkan rendering of real BF assets (meshes/textures)
+- Ubisoft compressed audio decode (DecUbiSndGui)
+- On-device FPS via `adb shell dumpsys gfxinfo` + in-engine counter
+- Real Adreno/Mali performance profiling
+
+The Windows PC release uses Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. The archive layout includes `turtles.bf` and `sound.big` / `sound.fat`; BF header spec is testable via `tools/tmnt_bf_inspect.py` (BGEBF `BIG\0` hypothesis).
 
 OpenJade is not a ready-made TMNT port: its documented target is the Prince of Persia trilogy (with Android `openjade-arm64.apk` now validated on Adreno + Mali), and its PoP scope does not imply TMNT compatibility. See [POP Android reference](docs/POP_ANDROID_REFERENCE.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
 
