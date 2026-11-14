@@ -21,12 +21,13 @@ These two *are* directly relevant:
 
 #### A. OpenJade (dekamaru/openjade) — Jade reimplementation on Android
 
-* Announcement: *PoP Trilogy is now available on Android natively!* — OpenJade runs natively with **Vulkan**, **on-screen controls**, **graphics presets**, **custom Vulkan driver support**, requires you to copy your PC game data + PoP Mod Manager first. Snapdragon + Adreno guaranteed, **Mali may have compatibility issues** [Reddit r/PrinceOfPersia](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/).
-* Social confirmation: X post summarizes same — Vulkan, on-screen controls, mod manager, Adreno primary [X @mdaman010](https://x.com/mdaman010/status/2113342055531635063).
-* Codebase: native x64 Windows `openjade.exe` + Android APK, OpenAL audio, 60+ FPS, frame-rate-independent logic, modern display support (ultrawide, borderless) — documented in repo README [dekamaru/openjade](https://github.com/dekamaru/openjade).
-* Status: supports **PoP SoT / Warrior Within / Two Thrones** trilogy; TMNT **not** listed. Requires local PC data, like TMNT will.
+* Initial announcement: *PoP Trilogy is now available on Android natively!* — OpenJade runs natively with **Vulkan**, **on-screen controls**, **graphics presets**, **custom Vulkan driver support**, requires you to copy your PC game data + PoP Mod Manager first. Early note said Snapdragon + Adreno guaranteed, Mali may have compatibility issues [Reddit r/PrinceOfPersia](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/).
+* Update — **Mali support added**: `experimental-android` release lists `feat: mali support (2faf5e37)` and `custom drivers for Mali` in changelog; developer comment confirms Mali support was added — *“I added support for Mali in the latest version. Even custom drivers for Mali. It runs at 10 FPS on older Mali GPUs. If you have a fairly recent phone, you may see better results.”* [GitHub release experimental-android](https://github.com/dekamaru/openjade/releases/tag/experimental-android) + developer reply [Reddit](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/).
+* Social confirmation: X post summarizes same — Vulkan, on-screen controls, mod manager [X @mdaman010](https://x.com/mdaman010/status/2113342055531635063).
+* Codebase: native x64 Windows `openjade.exe` + Android APK `openjade-arm64.apk` (13.6 MB), OpenAL audio, 60+ FPS, frame-rate-independent logic, modern display support (ultrawide, borderless) — documented in repo README [dekamaru/openjade](https://github.com/dekamaru/openjade).
+* Status: supports **PoP SoT / Warrior Within / Two Thrones** trilogy; TMNT **not** listed. Requires local PC data, like TMNT will. **User verification on Mali:** local test reports OpenJade runs *normally* on Mali — consistent with the recent Mali fix (older Mali ~10 FPS, newer Mali normal).
 
-**Lesson for TMNT:** proves a from-scratch **Jade reimplementation can reach Android ARM64 with Vulkan + touch**, with real Adreno/Mali validation. It is the *Path A/C hybrid done for PoP*.
+**Lesson for TMNT:** proves a from-scratch **Jade reimplementation can reach Android ARM64 with Vulkan + touch**, now validated on **both Adreno and Mali** (with generation-dependent perf). It is the *Path A/C hybrid done for PoP*.
 
 #### B. rePOP / reSOT (FulGerNet/rePOP) — static recompilation to Android
 
@@ -45,7 +46,7 @@ These two *are* directly relevant:
 | Jade *can* run natively on Android ARM64 (both reimplementation and recompilation have real APKs on Adreno/Mali) | Our goal — native `.so` + APK, no Wine/Winlator/emulator — is **technically demonstrated** for Jade family. Not fantasy. |
 | Both successful Android ports target **PoP**, not TMNT, and each required per-game research | TMNT's `turtles.bf` / `sound.big/.fat` / animation / combat are PoP-like but **not drop-in**. GameSpot interview warns: input/animation were *streamlined for TMNT fluidity* — so PoP controller code cannot be copied verbatim [GameSpot]. |
 | Android Vulkan + touch + gamepad + file-picker (user supplies own files) already exists as pattern | TMNT Android design (Vulkan primary / OpenGL ES fallback, Oboe audio, virtual joystick + Bluetooth/USB pad, APK does not bundle assets) can **copy the pattern, not the binaries**. |
-| Device fragmentation is real: Adreno guaranteed, Mali often broken (OpenJade) / need shader rebuilds (reSOT) | TMNT must test on **both** Adreno and Mali from first triangle, log FPS per device, not claim performance before measurement — per `TESTING.md`. |
+| Device fragmentation improved: Adreno guaranteed, Mali **now supported in OpenJade experimental-android** (custom drivers, ~10 FPS on older Mali, normal on newer — user verified), Mali still needs shader rebuilds in reSOT | TMNT must still test on **both** Adreno and Mali from first triangle, log FPS per device, not claim performance before measurement — per `TESTING.md`, but Mali is no longer a blocker. |
 | No Store distribution of copyrighted data; hash-checked installer; derived code ≠ MIT | TMNT must keep same legal line: metadata-only inventory, user-supplied `turtles.bf` etc. at runtime via system picker, no EXE/assets in repo. |
 
 ## 3. Recommended reuse (bounded)
