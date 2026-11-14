@@ -16,6 +16,7 @@ add_library(tmnt2007 SHARED
     renderer/gles_renderer.cpp
     resources/bf_reader.cpp
     audio/sound_reader.cpp
+    audio/audio_engine.cpp
     input/input.cpp
     game/scene.cpp
     game/character.cpp
