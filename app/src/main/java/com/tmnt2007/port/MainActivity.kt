@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoopPerfReport(): String
     external fun nativeLoopSetSavePath(path: String, levelId: String, intervalFrames: Int)
     external fun nativeLoopSetAudio(jumpSoundId: Int, attackSoundId: Int)
+    external fun nativeLoopLoadSave(path: String): Boolean
 
     // Stage 13 — test runner (returns structured PASS/FAIL log)
     external fun nativeRunTests(): String

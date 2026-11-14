@@ -203,6 +203,18 @@ Java_com_tmnt2007_port_MainActivity_nativeLoopSetAudio(JNIEnv* /*env*/, jobject 
     LOGI("nativeLoopSetAudio: jump=%d attack=%d", (int)jumpSoundId, (int)attackSoundId);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopLoadSave(JNIEnv* env, jobject /*thiz*/, jstring path) {
+    if (!g_loop) return JNI_FALSE;
+    const char* cpath = env->GetStringUTFChars(path, nullptr);
+    std::string err;
+    bool ok = g_loop->loadSave(cpath ? cpath : "", err);
+    if (cpath) env->ReleaseStringUTFChars(path, cpath);
+    if (!ok) LOGW("nativeLoopLoadSave: %s", err.c_str());
+    else LOGI("nativeLoopLoadSave: ok");
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoopPerfReport(JNIEnv* env, jobject /*thiz*/) {
     if (!g_loop) return env->NewStringUTF("loop not init");
