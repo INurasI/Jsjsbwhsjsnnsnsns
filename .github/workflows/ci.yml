@@ -133,6 +133,8 @@ jobs:
 
       - name: Publish APK as release asset
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           APK="${{ steps.locate.outputs.path }}"
           if [ -f "$APK" ]; then
