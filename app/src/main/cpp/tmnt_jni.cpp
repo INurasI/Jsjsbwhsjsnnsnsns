@@ -416,6 +416,17 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /*vm*/, void* /*reserved*/) {
+    // Cleanup order: loop (uses renderer) → audio → renderer
+    if (g_loop) {
+        delete g_loop;
+        g_loop = nullptr;
+        LOGI("JNI_OnUnload: game loop released");
+    }
+    // Audio engine: AudioEngine is non-copyable, so destroy + reconstruct in place
+    g_audio.~AudioEngine();
+    new (&g_audio) tmnt::audio::AudioEngine{};
+    g_audioInit = false;
+    LOGI("JNI_OnUnload: audio engine released");
     if (g_renderer) {
         g_renderer->shutdown();
         tmnt::renderer::destroyRenderer(g_renderer);
