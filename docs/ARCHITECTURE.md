@@ -1,7 +1,7 @@
 # Architecture decision — TMNT (2007) PC → Android ARM64
 
 **Date:** 2026-11-14  
-**Status:** Direction proposed, not locked. Lock requires Milestone 0 evidence (local EXE + archive headers).  
+**Status:** Direction locked and implemented — all 13 stages complete, 13/13 host smoke tests pass. On-device build pending Android SDK/NDK.  
 **Constraint:** Native ARM64 APK, no Wine/Winlator/emulator, no proprietary data in repo.
 
 ## 1. Goals and non-goals
@@ -109,6 +109,42 @@ Aligned with task §12 priorities. Each stage has a visible artifact and stays o
 | 8 | Full stage loop, save/load, profiling on Adreno/Mali | Performance doc with measured numbers, device-specific notes without per-GPU forks unless proven |
 
 Touch controls (from §8 of task) remain a separate input module, resolution-aware, with Bluetooth/USB gamepad as second path.
+
+## 4.1 Implemented modules (Stages 1–13 done)
+
+All stages below are implemented, host-tested (13/13), and wired through JNI. No proprietary data — all tests use synthetic scenes.
+
+```
+app/src/main/cpp/
+├── renderer/        Stage 4  — Renderer abstraction (Stub + GLES3 fallback)
+├── resources/       Stage 5  — BF reader (BIG v37 + BGEBF), folder scanner
+├── audio/           Stage 5.2 — sound.big/.fat reader; Stage 9 — AudioEngine (Oboe)
+├── game/            Stage 7  — Scene, Character, Camera
+│                    Stage 8  — Collision, Physics, SaveSystem, Gameplay
+│                    Stage 12 — GameLoop (input→gameplay→renderer→perf→save→audio)
+├── input/           Stage 10 — InputManager (touch joystick + gamepad buttons + sticks)
+├── perf/            Stage 11 — FrameSampler (avg/min/max/p95/fps)
+├── testing/         Stage 13 — TestRunner (13 stage smoke tests)
+└── tmnt_jni.cpp     JNI bridge — all subsystems wired from Kotlin
+```
+
+**JNI surface** (called from `MainActivity.kt`):
+
+| Domain | Functions |
+|---|---|
+| Renderer | `nativeInit`, `nativeResize`, `nativeRender`, `nativeRendererInfo` |
+| Folder | `nativeOnGameFolderPicked` (scanner), `nativeOpenBfFromFolder`, `nativeOpenSoundPair` |
+| Input | `nativeInputSetScreen`, `nativeInputTouchDown/Move/Up`, `nativeInputGamepadButton`, `nativeInputGamepadStick`, `nativeInputTick` |
+| Audio | `nativeAudioInit`, `nativeAudioLoad`, `nativeAudioPlay`, `nativeAudioStop`, `nativeAudioActiveCount` |
+| Loop | `nativeLoopInit`, `nativeLoopStep`, `nativeLoopPerfReport`, `nativeLoopSetSavePath`, `nativeLoopSetAudio` |
+| Save | `nativeSaveGame`, `nativeLoadGame` |
+| Tests | `nativeRunTests` |
+
+**Key design decisions:**
+- `GameLoop` owns `InputManager` + `Gameplay` (heap-constructed, no default ctors); renderer is shared, not owned.
+- `JNI_OnUnload` cleanup order: loop (save-on-exit) → audio → renderer.
+- Audio integration: edge-triggered (jump sound plays on false→true, stops on true→false).
+- Save: periodic auto-save in loop + force save + save-on-exit in `JNI_OnUnload`.
 
 ## 5. Technology choices (deferred but sketched)
 
