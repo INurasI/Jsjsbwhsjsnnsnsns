@@ -6,6 +6,7 @@
 #include "renderer/stub_renderer.h"
 #include "input/input.h"
 #include "game/game_loop.h"
+#include "resources/folder_scanner.h"
 #include "testing/test_runner.h"
 
 #define LOG_TAG "TMNT2007"
@@ -73,10 +74,30 @@ Java_com_tmnt2007_port_MainActivity_nativeRendererInfo(JNIEnv* env, jobject /*th
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobject /*thiz*/, jstring uri) {
     const char* cstr = env->GetStringUTFChars(uri, nullptr);
-    std::string msg = "Picked (not yet scanned): ";
-    msg += (cstr ? cstr : "<null>");
-    msg += " — loader in Stage 5 (see docs/ARCHITECTURE.md)";
-    LOGI("nativeOnGameFolderPicked: %s", msg.c_str());
+    std::string dir = cstr ? cstr : "";
+    std::string msg;
+    if (!dir.empty()) {
+        tmnt::resources::FolderScanner scanner;
+        tmnt::resources::ScanReport rep;
+        std::string err;
+        if (scanner.scan(dir, rep, err)) {
+            std::ostringstream oss;
+            oss << "Scanned " << dir << " — " << rep.summary() << "\n";
+            for (const auto& f : rep.files) {
+                if (f.kind == "unknown") continue;
+                oss << "  [" << f.kind << "] " << f.name
+                    << " (" << f.size << " B, " << f.detail << ")\n";
+            }
+            if (rep.files.empty()) oss << "  (no recognized TMNT files)\n";
+            msg = oss.str();
+            LOGI("nativeOnGameFolderPicked: %s", rep.summary().c_str());
+        } else {
+            msg = "Scan failed: " + err;
+            LOGW("nativeOnGameFolderPicked: %s", err.c_str());
+        }
+    } else {
+        msg = "Empty folder path";
+    }
     if (cstr) env->ReleaseStringUTFChars(uri, cstr);
     jstring out = env->NewStringUTF(msg.c_str());
     return out;
