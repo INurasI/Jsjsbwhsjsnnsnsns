@@ -7,6 +7,7 @@
 #include "input/input.h"
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
+#include "game/save.h"
 #include "testing/test_runner.h"
 
 #define LOG_TAG "TMNT2007"
@@ -185,6 +186,46 @@ Java_com_tmnt2007_port_MainActivity_nativeRunTests(JNIEnv* env, jobject /*thiz*/
     std::string log = tmnt::testing::formatLog(results);
     __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", log.c_str());
     return env->NewStringUTF(log.c_str());
+}
+
+// Stage 8.13 — save system through JNI
+// Save: pass path + levelId + x,y,turtle → writes binary save, returns "ok" or error
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeSaveGame(JNIEnv* env, jobject /*thiz*/, jstring path, jstring levelId, jfloat x, jfloat y, jint turtle) {
+    const char* cpath = env->GetStringUTFChars(path, nullptr);
+    const char* cid = env->GetStringUTFChars(levelId, nullptr);
+    tmnt::game::SaveData d;
+    if (cpath) d.levelId = cid ? cid : "";
+    d.pos[0] = (float)x; d.pos[1] = 0.0f; d.pos[2] = (float)y;
+    d.turtle = (int)turtle;
+    std::string err;
+    bool ok = tmnt::game::SaveSystem{}.save(cpath ? cpath : "", d, err);
+    if (cpath) env->ReleaseStringUTFChars(path, cpath);
+    if (cid) env->ReleaseStringUTFChars(levelId, cid);
+    std::string out = ok ? "ok" : "error: " + err;
+    LOGI("nativeSaveGame: %s", out.c_str());
+    return env->NewStringUTF(out.c_str());
+}
+
+// Load: pass path → returns "ok:<levelId>,<x>,<y>,<turtle>,<checksum>" or error
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadGame(JNIEnv* env, jobject /*thiz*/, jstring path) {
+    const char* cpath = env->GetStringUTFChars(path, nullptr);
+    tmnt::game::SaveData d;
+    std::string err;
+    bool ok = tmnt::game::SaveSystem{}.load(cpath ? cpath : "", d, err);
+    if (cpath) env->ReleaseStringUTFChars(path, cpath);
+    std::string out;
+    if (!ok) {
+        out = "error: " + err;
+    } else {
+        std::ostringstream oss;
+        oss << "ok:" << d.levelId << "," << d.pos[0] << "," << d.pos[2]
+            << "," << d.turtle << "," << d.checksum;
+        out = oss.str();
+    }
+    LOGI("nativeLoadGame: %s", out.c_str());
+    return env->NewStringUTF(out.c_str());
 }
 
 } // extern "C"

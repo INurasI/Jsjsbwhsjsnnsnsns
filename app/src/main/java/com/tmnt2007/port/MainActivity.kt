@@ -138,6 +138,10 @@ class MainActivity : ComponentActivity() {
     // Stage 13 — test runner (returns structured PASS/FAIL log)
     external fun nativeRunTests(): String
 
+    // Stage 8.13 — save system
+    external fun nativeSaveGame(path: String, levelId: String, x: Float, y: Float, turtle: Int): String
+    external fun nativeLoadGame(path: String): String
+
     companion object {
         private const val TAG = "TMNT2007"
         init {
