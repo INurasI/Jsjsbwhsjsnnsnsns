@@ -52,12 +52,15 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
           exit ${PIPESTATUS[0]}
 
-      - name: Upload build log
+      - name: Gzip build log
         if: always()
         run: |
           if [ -f /tmp/build.log ]; then
             gzip -c /tmp/build.log > /tmp/build.log.gz
           fi
+
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-build-log
