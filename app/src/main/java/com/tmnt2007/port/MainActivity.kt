@@ -65,6 +65,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeGetVersion(): String
     external fun nativeInit()
     external fun nativeOnGameFolderPicked(uri: String): String
+    external fun nativeResize(w: Int, h: Int)
+    external fun nativeRender()
+    external fun nativeRendererInfo(): String
 
     companion object {
         private const val TAG = "TMNT2007"

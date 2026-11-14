@@ -12,6 +12,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wno-unused-parameter)
 # Native lib — loaded via System.loadLibrary("tmnt2007") in MainActivity.kt
 add_library(tmnt2007 SHARED
     tmnt_jni.cpp
+    renderer/renderer.cpp
 )
 
 # Android NDK libs: log + android. Vulkan / GLES / Oboe added in later stages.
