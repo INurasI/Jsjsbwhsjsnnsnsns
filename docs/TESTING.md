@@ -68,7 +68,7 @@ synthetic-scene only and are NOT device claims. Real on-device FPS comes from
 ## Latest BF reader / Android picker checkpoint (2026-11-15)
 
 - Python BIG v37 candidate reader: synthetic unit tests pass in GitHub Actions.
-- Native C++ BIG v37 candidate reader: host compile and regression tests pass (4/4).
+- Native C++ BIG v37 candidate reader and Virtus SAF probe: host compile and regression tests pass (5/5).
 - Android SAF file selection: Kotlin now opens one selected .bf document and passes
   its file descriptor to JNI; native code duplicates the descriptor and reads it with
   bounded positional reads.
