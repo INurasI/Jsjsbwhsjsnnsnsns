@@ -42,7 +42,7 @@ jobs:
         run: |
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMGR" ]; then
-            yes | "$SDKMGR" --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1"
+            yes | "$SDKMGR" --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
           fi
 
       - name: Generate Gradle wrapper 8.5
