@@ -41,6 +41,9 @@ public:
     void onTouchDown(int pointerId, float nx, float ny);
     void onTouchMove(int pointerId, float nx, float ny);
     void onTouchUp(int pointerId);
+    // Gamepad sticks — left → move, right → camera. Values -1..1 raw axis.
+    void onGamepadStick(bool left, float x, float y);
+    // Legacy single-axis: Map Action::Move → move.x, Action::Camera → camera.x
     void onGamepadAxis(Action act, float value);
     void onGamepadButton(Action act, bool pressed);
     InputState tick(); // call per frame, increments frame

@@ -96,7 +96,23 @@ bool testInput(std::string& detail) {
     mgr.onGamepadButton(tmnt::input::Action::Jump, true);
     s = mgr.tick();
     if (!s.jump) { detail = "gamepad jump not set"; return false; }
-    detail = "stick in/out, attack zone, gamepad buttons ok";
+    mgr.onGamepadButton(tmnt::input::Action::Jump, false);
+    s = mgr.tick();
+    if (s.jump) { detail = "gamepad jump not cleared"; return false; }
+    // gamepad sticks: left → move, right → camera, deadzone applied
+    mgr.onGamepadStick(true, 1.0f, 0.0f);
+    s = mgr.tick();
+    if (s.move.x != 1.0f) { detail = "gamepad left stick x not mapped"; return false; }
+    mgr.onGamepadStick(true, 0.0f, 1.0f);
+    s = mgr.tick();
+    if (s.move.y != 1.0f) { detail = "gamepad left stick y not mapped"; return false; }
+    mgr.onGamepadStick(true, 0.03f, 0.0f);
+    s = mgr.tick();
+    if (s.move.x != 0.0f) { detail = "gamepad stick deadzone not applied"; return false; }
+    mgr.onGamepadStick(false, -1.0f, 0.5f);
+    s = mgr.tick();
+    if (s.camera.x != -1.0f) { detail = "gamepad right stick x not mapped"; return false; }
+    detail = "stick in/out, attack zone, gamepad buttons + sticks ok";
     return true;
 }
 

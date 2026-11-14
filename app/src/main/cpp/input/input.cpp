@@ -4,6 +4,18 @@
 
 namespace tmnt::input {
 
+namespace {
+// Apply deadzone to a raw axis: values inside deadzone → 0, else rescale
+// to -1..1. Shared by gamepad sticks and (optionally) touch.
+float axisDeadZone(float v, float deadZone) {
+    if (deadZone <= 0.0f) return v;
+    if (v > -deadZone && v < deadZone) return 0.0f;
+    float sign = v < 0 ? -1.0f : 1.0f;
+    float range = 1.0f - deadZone;
+    return sign * (std::fabs(v) - deadZone) / range;
+}
+} // namespace
+
 void InputManager::reset(){
     state_=InputState{};
     for(auto &t: touches_) t={};
@@ -69,9 +81,23 @@ void InputManager::onTouchUp(int id){
     state_.attack=false; state_.jump=false;
 }
 
+void InputManager::onGamepadStick(bool left, float x, float y){
+    float dz = cfg_.leftStick.deadZone;
+    Vec2 out;
+    out.x = axisDeadZone(x, dz);
+    out.y = axisDeadZone(y, dz);
+    if(left){
+        state_.move = out;
+    } else {
+        state_.camera = out;
+    }
+}
+
 void InputManager::onGamepadAxis(Action act,float v){
-    if(act==Action::Move) {/* map left stick axes separately */}
-    if(act==Action::Camera) state_.camera.x=v;
+    float dz = cfg_.leftStick.deadZone;
+    // Map single axis: Move → move.x, Camera → camera.x, with deadzone
+    if(act==Action::Move) state_.move.x = axisDeadZone(v, dz);
+    else if(act==Action::Camera) state_.camera.x = axisDeadZone(v, dz);
 }
 void InputManager::onGamepadButton(Action act,bool p){
     if(act==Action::Attack) state_.attack=p;

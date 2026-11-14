@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInputTouchMove(id: Int, nx: Float, ny: Float)
     external fun nativeInputTouchUp(id: Int)
     external fun nativeInputGamepadButton(act: Int, pressed: Boolean)
+    external fun nativeInputGamepadStick(left: Boolean, x: Float, y: Float)
     external fun nativeInputTick(): String
 
     // Stage 12 — main game loop

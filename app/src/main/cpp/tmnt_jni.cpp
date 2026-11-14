@@ -108,6 +108,11 @@ Java_com_tmnt2007_port_MainActivity_nativeInputGamepadButton(JNIEnv* /*env*/, jo
     g_input.onGamepadButton((tmnt::input::Action)(int)act, pressed);
 }
 
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputGamepadStick(JNIEnv* /*env*/, jobject /*thiz*/, jboolean left, jfloat x, jfloat y) {
+    g_input.onGamepadStick(left != 0, (float)x, (float)y);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*/) {
     auto s = g_input.tick();
