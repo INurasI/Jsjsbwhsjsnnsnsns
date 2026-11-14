@@ -13,8 +13,8 @@ permissions:
 
 jobs:
   apk:
-    # Ручная сборка APK — тек явный запрос бойынша
-    if: github.event_name == 'workflow_dispatch'
+    # APK-сборка: ручной запрос либо push в arena-ветку
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
