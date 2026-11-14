@@ -20,6 +20,10 @@ add_library(tmnt2007 SHARED
     game/scene.cpp
     game/character.cpp
     game/camera.cpp
+    game/collision.cpp
+    game/physics.cpp
+    game/save.cpp
+    game/gameplay.cpp
 )
 
 # Android NDK libs: log + android. Vulkan / GLES / Oboe added in later stages.
