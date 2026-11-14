@@ -166,7 +166,9 @@ Jade is a multi-title engine with versioned resource formats. Observations from 
 
 Both are PoP-centric. Their BF/BIG research (archive extraction, LZO decoding, MGM materials, MFT fonts, DDS textures) is **potentially reusable as study material** for TMNT's similar containers, but texture/model/animation layouts must be re-verified per TMNT — see DarkArshyn's caution that even menu fog, lighting receivers, shader paths needed per-resource verification.
 
-**Verdict on engine claim:** Jade as engine family is **probable**; Jade *version* and TMNT resource compatibility are **unknown**.
+**PoP on Android — what it adds (2026-11-14 internet update):** PoP *does* have native Android ports and they are Jade-relevant, but they are not TMNT ports. (1) **OpenJade (dekamaru)** PoP trilogy now runs natively on Android with Vulkan, on-screen controls and graphics presets — Snapdragon/Adreno guaranteed, Mali may have issues, requiring own PC data + PoP Mod Manager [Reddit r/PrinceOfPersia](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/) [X](https://x.com/mdaman010/status/2113342055531635063) [dekamaru/openjade](https://github.com/dekamaru/openjade). (2) **rePOP/reSOT (FulGerNet)** — static recompilation of Xbox PoP SoT to **one Android APK `com.fulger.resot` (arm64-v8a, Vulkan SDL GPU) + Windows**, with ISO installer, touch/vibration, per-device FPS/Mali shader caveats, and generated C not covered by MIT [FulGerNet/rePOP](https://github.com/FulGerNet/rePOP) [Setup guide](https://techyorker.com/resot-setup-guide-xbox-files-windows-and-android-steps/). Both prove Jade games *can* reach native Android without emulator, but neither targets TMNT PC `turtles.bf`/`sound.big` — see `docs/POP_ANDROID_REFERENCE.md` for lessons and limits.
+
+**Verdict on engine claim:** Jade as engine family is **probable**; Jade *version* and TMNT resource compatibility are **unknown**. PoP Android proves the *approach* is feasible, not that the *resources* are compatible.
 
 ## 6. What remains unknown — explicit list
 
