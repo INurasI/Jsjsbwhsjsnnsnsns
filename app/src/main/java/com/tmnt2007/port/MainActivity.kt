@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 android.view.MotionEvent.ACTION_DOWN,
                 android.view.MotionEvent.ACTION_POINTER_DOWN -> {
                     val id = if (event.action == android.view.MotionEvent.ACTION_DOWN)
-                        event.pointerId else event.getPointerId(event.actionIndex)
+                        event.getPointerId(0) else event.getPointerId(event.actionIndex)
                     if (inControlZone) {
                         claimed.add(id)
                         nativeInputTouchDown(id, nx, ny)
@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
                 android.view.MotionEvent.ACTION_POINTER_UP,
                 android.view.MotionEvent.ACTION_CANCEL -> {
                     val id = if (event.action != android.view.MotionEvent.ACTION_POINTER_UP)
-                        event.pointerId else event.getPointerId(event.actionIndex)
+                        event.getPointerId(0) else event.getPointerId(event.actionIndex)
                     if (claimed.remove(id)) nativeInputTouchUp(id)
                 }
             }
