@@ -1,0 +1,3 @@
+run=43650826173
+-rw-r--r-- 1 runner runner 13420488 Nov 14 23:03 app/build/outputs/apk/debug/app-debug.apk
+apk=app/build/outputs/apk/debug/app-debug.apk
