@@ -7,6 +7,7 @@
 #include "input/input.h"
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
+#include "resources/bf_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
 #include "testing/test_runner.h"
@@ -237,6 +238,59 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadGame(JNIEnv* env, jobject /*thiz*/
     }
     LOGI("nativeLoadGame: %s", out.c_str());
     return env->NewStringUTF(out.c_str());
+}
+
+// Stage 5+scanner: open the .bf file found in a user-picked folder
+// Flow: scan dir → find first .bf → BfReader open + parse header → report
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeOpenBfFromFolder(JNIEnv* env, jobject /*thiz*/, jstring folder) {
+    const char* cdir = env->GetStringUTFChars(folder, nullptr);
+    std::string dir = cdir ? cdir : "";
+    std::string msg;
+    if (dir.empty()) {
+        msg = "Empty folder path";
+    } else {
+        tmnt::resources::FolderScanner scanner;
+        tmnt::resources::ScanReport rep;
+        std::string err;
+        if (!scanner.scan(dir, rep, err)) {
+            msg = "Scan failed: " + err;
+        } else if (rep.bfCount == 0) {
+            msg = "No .bf archive found in folder";
+        } else {
+            // Find first .bf file path
+            std::string bfPath;
+            for (const auto& f : rep.files) {
+                if (f.kind == "bf") {
+                    bfPath = dir + "/" + f.name;
+                    break;
+                }
+            }
+            tmnt::resources::BfReader reader;
+            std::string oerr;
+            if (!reader.open(bfPath, oerr)) {
+                msg = "BfReader open failed: " + oerr;
+            } else {
+                tmnt::resources::BfHeader hdr;
+                tmnt::resources::BfDiagnostics dg;
+                reader.parseHeader(hdr, dg);
+                std::ostringstream oss;
+                oss << "BF: " << bfPath << "\n"
+                    << "  type=" << tmnt::resources::BfReader::typeName(hdr.type)
+                    << " ver=" << hdr.version
+                    << " entries=" << hdr.entryCount
+                    << " capacity=" << hdr.capacity
+                    << " w36=" << hdr.w36
+                    << " idx=" << hdr.indexOffset << "\n";
+                if (!dg.warnings.empty())
+                    for (const auto& w : dg.warnings) oss << "  warn: " << w << "\n";
+                msg = oss.str();
+                LOGI("nativeOpenBfFromFolder: %s", tmnt::resources::BfReader::typeName(hdr.type));
+            }
+        }
+    }
+    if (cdir) env->ReleaseStringUTFChars(folder, cdir);
+    return env->NewStringUTF(msg.c_str());
 }
 
 // Stage 9 — audio engine through JNI
