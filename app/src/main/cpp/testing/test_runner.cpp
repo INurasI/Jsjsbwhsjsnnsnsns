@@ -13,6 +13,7 @@
 #include "renderer/renderer.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
+#include "audio/sound_reader.h"
 
 namespace tmnt::testing {
 
@@ -239,6 +240,50 @@ bool testBfReader(std::string& detail) {
     return true;
 }
 
+bool testSoundReader(std::string& detail) {
+    // Build synthetic sound.big + sound.fat pair (no proprietary data)
+    const std::string dir = "/tmp/tmnt_sound_test";
+    std::string mk = "rm -rf " + dir + " && mkdir -p " + dir;
+    if (system(mk.c_str()) != 0) { detail = "setup failed"; return false; }
+    std::string py =
+        "python3 -c \""
+        "import struct;N=4;es=16;"
+        "fat=bytearray(4+N*es);struct.pack_into('<I',fat,0,N);"
+        "[struct.pack_into('<IIII',fat,4+i*es,100+i*50,32,i,0) for i in range(N)];"
+        "big=bytearray(100+N*50+100);"
+        "[big.__setitem__(slice(100+i*50,100+i*50+32),b'SOUNDPAYLOAD'+bytes([i])*20) for i in range(N)];"
+        "open('/tmp/tmnt_sound_test/sound.fat','wb').write(fat);"
+        "open('/tmp/tmnt_sound_test/sound.big','wb').write(big)\"";
+    if (system(py.c_str()) != 0) { detail = "python sound setup failed"; return false; }
+
+    tmnt::audio::SoundReader r;
+    std::string err;
+    if (!r.openPair(dir + "/sound.big", dir + "/sound.fat", err)) {
+        detail = "openPair failed: " + err; return false;
+    }
+    tmnt::audio::SoundFatHeader hdr;
+    tmnt::audio::SoundDiagnostics dg;
+    if (!r.parseFatHeader(hdr, dg)) { detail = "parseFatHeader failed"; return false; }
+    if (hdr.entryCount != 4 || hdr.entrySize != 16 || !hdr.littleEndian) {
+        detail = "header wrong: count=" + std::to_string(hdr.entryCount)
+                 + " es=" + std::to_string(hdr.entrySize);
+        return false;
+    }
+    std::vector<tmnt::audio::SoundEntry> entries;
+    if (!r.listEntries(entries, 100, dg) || entries.size() != 4) {
+        detail = "listEntries failed"; return false;
+    }
+    if (entries[0].offset != 100 || entries[0].size != 32) {
+        detail = "entry fields wrong"; return false;
+    }
+    std::string hex;
+    if (!r.probeBig(entries[0].offset, entries[0].size, hex, dg)) {
+        detail = "probeBig failed"; return false;
+    }
+    detail = "sound.big/.fat pair: 4 entries, entrySize 16 LE, probe ok";
+    return true;
+}
+
 } // namespace
 
 std::vector<TestResult> runAllStages() {
@@ -255,6 +300,7 @@ std::vector<TestResult> runAllStages() {
         {"stage12/game_loop", testGameLoop},
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},
+        {"stage5.2/sound_reader", testSoundReader},
     };
     for (const auto& c : cases) {
         TestResult r;

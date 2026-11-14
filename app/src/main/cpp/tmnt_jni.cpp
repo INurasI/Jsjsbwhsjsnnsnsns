@@ -8,6 +8,7 @@
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
+#include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
 #include "testing/test_runner.h"
@@ -286,6 +287,59 @@ Java_com_tmnt2007_port_MainActivity_nativeOpenBfFromFolder(JNIEnv* env, jobject 
                     for (const auto& w : dg.warnings) oss << "  warn: " << w << "\n";
                 msg = oss.str();
                 LOGI("nativeOpenBfFromFolder: %s", tmnt::resources::BfReader::typeName(hdr.type));
+            }
+        }
+    }
+    if (cdir) env->ReleaseStringUTFChars(folder, cdir);
+    return env->NewStringUTF(msg.c_str());
+}
+
+// Stage 5.2 — open sound.big/.fat pair from a user-picked folder
+// Flow: scan dir → find .big and .fat → SoundReader opens pair → list entries
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeOpenSoundPair(JNIEnv* env, jobject /*thiz*/, jstring folder) {
+    const char* cdir = env->GetStringUTFChars(folder, nullptr);
+    std::string dir = cdir ? cdir : "";
+    std::string msg;
+    if (dir.empty()) {
+        msg = "Empty folder path";
+    } else {
+        tmnt::resources::FolderScanner scanner;
+        tmnt::resources::ScanReport rep;
+        std::string err;
+        if (!scanner.scan(dir, rep, err)) {
+            msg = "Scan failed: " + err;
+        } else if (rep.bigCount == 0 || rep.fatCount == 0) {
+            msg = "sound.big and/or sound.fat not found (big=" + std::to_string(rep.bigCount)
+                  + " fat=" + std::to_string(rep.fatCount) + ")";
+        } else {
+            std::string bigPath, fatPath;
+            for (const auto& f : rep.files) {
+                if (f.kind == "big") { bigPath = dir + "/" + f.name; }
+                if (f.kind == "fat") { fatPath = dir + "/" + f.name; }
+            }
+            tmnt::audio::SoundReader reader;
+            std::string oerr;
+            if (!reader.openPair(bigPath, fatPath, oerr)) {
+                msg = "SoundReader openPair failed: " + oerr;
+            } else {
+                tmnt::audio::SoundFatHeader hdr;
+                tmnt::audio::SoundDiagnostics dg;
+                reader.parseFatHeader(hdr, dg);
+                std::vector<tmnt::audio::SoundEntry> entries;
+                reader.listEntries(entries, 100, dg);
+                std::ostringstream oss;
+                oss << "Sound pair: " << bigPath << " + " << fatPath << "\n"
+                    << "  entries=" << hdr.entryCount
+                    << " entrySize=" << hdr.entrySize
+                    << " LE=" << (hdr.littleEndian ? "yes" : "no")
+                    << " listed=" << entries.size() << "\n";
+                for (size_t i = 0; i < std::min(entries.size(), (size_t)10); ++i) {
+                    oss << "  [" << i << "] off=" << entries[i].offset
+                        << " size=" << entries[i].size << "\n";
+                }
+                msg = oss.str();
+                LOGI("nativeOpenSoundPair: %lu entries", (unsigned long)entries.size());
             }
         }
     }

@@ -145,6 +145,9 @@ class MainActivity : ComponentActivity() {
     // Stage 5+scanner — open .bf from picked folder
     external fun nativeOpenBfFromFolder(folder: String): String
 
+    // Stage 5.2 — open sound.big/.fat pair from picked folder
+    external fun nativeOpenSoundPair(folder: String): String
+
     // Stage 9 — audio engine
     external fun nativeAudioInit(sampleRate: Int, channels: Int, volume: Float): Boolean
     external fun nativeAudioLoad(id: Int, sampleRate: Int, channels: Int, pcm: ByteArray, loop: Boolean): Boolean
