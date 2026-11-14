@@ -30,6 +30,8 @@ OpenJade is not a ready-made TMNT port: its documented target is the Prince of P
 ## Documentation
 
 - [Technical baseline and evidence](docs/TECHNICAL_BASELINE.md)
+- [Local installation inventory](docs/LOCAL_INVENTORY.md)
+- [Inventory script](tools/tmnt_inventory.py)
 
 ## Legal and licensing
 

@@ -24,12 +24,13 @@ A developer interview explicitly refers to the Jade engine and says it provided 
 
 A ResHax discussion about the PC release identifies:
 
-- `turtles.bf` — contains `.dat` entries; the discussion points to a QuickBMS script named `tmnt_2007.bms` for extraction.
-- `sound.big` and `sound.fat` — a paired sound archive set; the discussion reports extracting them with the same script.
+- `turtles.bf` — a forum user reported extracting `.dat` entries with a script named `tmnt_2007.bms`.
+- `sound.big` and `sound.fat` — the same PC-game discussion reports successful extraction by selecting `sound.big`; the paired `.fat` file is read automatically.
+- **Important ambiguity:** the public QuickBMS script index labels `tmnt_2007.bms` as a **TMNT 2007 PS2** script, not specifically the Windows PC release. Therefore the forum report is not enough to treat it as a verified PC archive parser. We must inspect the exact script and validate it against the user's PC files before relying on it.
 
-Evidence: [ResHax — TMNT 2007 PC .dat/.big/.fat extraction discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/).
+Evidence: [ResHax — PC archive discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/); [QuickBMS script index](https://mirror.aluigi.org/quickbms_list.php); [vgmstream discussion of Ubisoft TMNT audio archives](https://hcs64.com/mboard/forumlong.php?showpage=12&showthread=8687).
 
-**Not yet established:** the full archive specification, all resource types, compression methods, endianness, texture/model layouts, animation format, or whether the same archive layout applies to every regional/release build. Do not write a decoder based only on file extensions.
+**Not yet established:** the full PC archive specification, whether the `.bf` script is compatible with the PC build, all resource types, compression methods, endianness, texture/model layouts, animation format, or whether layouts vary by release. Do not write a decoder based only on file extensions.
 
 ## 3. Candidate open-source foundations — assessment
 
@@ -73,6 +74,8 @@ The Android application is expected to use the Android NDK and CMake for native 
 
 ### Milestone 0 — local installation inventory
 
+Use [`tools/tmnt_inventory.py`](../tools/tmnt_inventory.py) and the [inventory instructions](LOCAL_INVENTORY.md).
+
 From a legally obtained local PC installation, collect **metadata only**:
 
 - exact game release/region/language;
@@ -103,7 +106,9 @@ Do not upload the original executable, archive contents, extracted models, textu
 
 - [PCGamingWiki — TMNT (2007)](https://www.pcgamingwiki.com/wiki/TMNT)
 - [GameSpot — interview discussing Jade and TMNT movement/animation](https://www.gamespot.com/articles/teenage-mutant-ninja-turtles-the-movie-qanda-early-details-combat-and-movie-magic/1100-6163534/)
-- [ResHax — PC archive extraction discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/)
+- [ResHax — PC archive discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/)
+- [QuickBMS script index](https://mirror.aluigi.org/quickbms_list.php)
+- [vgmstream discussion of Ubisoft TMNT audio archives](https://hcs64.com/mboard/forumlong.php?showpage=12&showthread=8687)
 - [OpenJade — DarkArshyn](https://github.com/DarkArshyn/OpenJade)
 - [OpenJade — dekamaru](https://github.com/dekamaru/openjade)
 - [rePOP / reSOT](https://github.com/FulGerNet/rePOP)
