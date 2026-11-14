@@ -3,7 +3,7 @@ name: CI
 # APK-сборка — alohida job, тек ручной запрос (workflow_dispatch) бойынша.
 on:
   push:
-    branches: [main, "arena/**"]
+    branches: [main, "arena/**", "work/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
 jobs:
   apk:
     # APK-сборка: ручной запрос либо push в arena-ветку
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

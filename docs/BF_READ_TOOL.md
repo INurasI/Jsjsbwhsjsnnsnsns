@@ -50,3 +50,30 @@ The tests create temporary synthetic files. They do not use or include TMNT asse
 ## Privacy
 
 The report includes the input file path and SHA-256. Before sharing the JSON, remove or redact local path details if needed. Never commit the original archive or extracted game resources.
+
+
+## Native C++ reader parity
+
+The native C++ BF reader now follows the same conservative BIG v37 candidate
+rules as the Python report tool:
+
+- Unknown BIG versions are rejected rather than guessed to be BGEBF.
+- The 68-byte header, entry count/capacity, index bounds and payload ranges are checked.
+- Duplicate IDs, overlapping resource blocks, metadata overlap and invalid names are
+  reported; metadata is skipped when its safety cannot be established.
+- The high bit in the metadata size field is reported separately and is not treated
+  as proof of compression.
+
+Host regression test:
+
+\`\`\`sh
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \\
+  app/src/main/cpp/resources/bf_reader.cpp tests/test_bf_reader.cpp \\
+  -o /tmp/test_bf_reader
+/tmp/test_bf_reader
+\`\`\`
+
+The test uses generated synthetic archives only. It does not prove that the real
+TMNT PC turtles.bf uses this BIG v37 layout. The C++ reader currently opens a
+filesystem path; Android Storage Access Framework URI/file-descriptor integration
+is still required before it can read a folder selected through Android's system picker.
