@@ -39,6 +39,7 @@ format spec exists — the layout must be reverse-engineered from the real file.
 Scans a user-picked directory, classifies by extension:
 - `.exe`/`.dll` → EXE (PE MZ magic probe)
 - `data.virtus` / `.virtus` → Virtus engine data container (the real TMNT 2007 PC archive — no public format spec; decoding pending the user's actual file)
+- `.rar` / `.iso` / `.zip` → game archives (user's own legal game files — listed, never opened or embedded)
 - `.bf` → BF archive (BIG v37 alternate)
 - `.big` → sound data blob
 - `.fat` → sound index

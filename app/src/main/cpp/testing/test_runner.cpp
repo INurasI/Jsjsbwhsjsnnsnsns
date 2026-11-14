@@ -174,6 +174,7 @@ bool testFolderScanner(std::string& detail) {
     std::string mk = "rm -rf " + dir + " && mkdir -p " + dir +
                      " && printf 'MZ\\x00\\x00fake' > " + dir + "/setup.exe"
                      " && printf 'VIRTUSDATA' > " + dir + "/data.virtus"
+                     " && printf 'RARDATA' > " + dir + "/TMNT.rar"
                      " && printf 'BFARCHIVE' > " + dir + "/turtles.bf"
                      " && printf 'BIGBLOB' > " + dir + "/sound.big"
                      " && printf 'FATINDEX' > " + dir + "/sound.fat";
@@ -182,18 +183,20 @@ bool testFolderScanner(std::string& detail) {
     tmnt::resources::ScanReport rep;
     std::string err;
     if (!scanner.scan(dir, rep, err)) { detail = "scan failed: " + err; return false; }
-    if (rep.exeCount != 1 || rep.virtusCount != 1 || rep.bfCount != 1 || rep.bigCount != 1 || rep.fatCount != 1) {
+    if (rep.exeCount != 1 || rep.virtusCount != 1 || rep.archiveCount != 1 || rep.bfCount != 1 || rep.bigCount != 1 || rep.fatCount != 1) {
         detail = "counts wrong: " + rep.summary(); return false;
     }
     if (!rep.hasPairedAudio()) { detail = "paired audio not detected"; return false; }
-    bool exeMagic = false, virtusFound = false;
+    bool exeMagic = false, virtusFound = false, archiveFound = false;
     for (const auto& f : rep.files) {
         if (f.name == "setup.exe" && f.detail == "PE MZ") exeMagic = true;
         if (f.name == "data.virtus" && f.kind == "virtus") virtusFound = true;
+        if (f.name == "TMNT.rar" && f.kind == "archive") archiveFound = true;
     }
     if (!exeMagic) { detail = "PE MZ magic not probed"; return false; }
     if (!virtusFound) { detail = "data.virtus not detected"; return false; }
-    detail = rep.summary() + ", PE magic + data.virtus probed";
+    if (!archiveFound) { detail = "archive not detected"; return false; }
+    detail = rep.summary() + ", PE magic + data.virtus + archive probed";
     return true;
 }
 
