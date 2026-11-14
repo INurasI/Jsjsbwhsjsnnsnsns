@@ -8,6 +8,7 @@
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
 #include "game/save.h"
+#include "audio/audio_engine.h"
 #include "testing/test_runner.h"
 
 #define LOG_TAG "TMNT2007"
@@ -22,6 +23,10 @@ static int g_screenW = 0, g_screenH = 0;
 
 // Stage 12 — main game loop (owns its own InputManager + Gameplay)
 static tmnt::game::GameLoop* g_loop = nullptr;
+
+// Stage 9 — audio engine (Oboe on device, stub on host)
+static tmnt::audio::AudioEngine g_audio;
+static bool g_audioInit = false;
 
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
@@ -226,6 +231,64 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadGame(JNIEnv* env, jobject /*thiz*/
     }
     LOGI("nativeLoadGame: %s", out.c_str());
     return env->NewStringUTF(out.c_str());
+}
+
+// Stage 9 — audio engine through JNI
+// init: sampleRate, channels, masterVolume → opens Oboe stream on device
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeAudioInit(JNIEnv* /*env*/, jobject /*thiz*/, jint sampleRate, jint channels, jfloat volume) {
+    tmnt::audio::AudioConfig cfg;
+    cfg.sampleRate = (int32_t)sampleRate;
+    cfg.channelCount = (int32_t)channels;
+    cfg.masterVolume = (float)volume;
+    std::string err;
+    bool ok = g_audio.init(cfg, nullptr, err);
+    g_audioInit = ok;
+    LOGI("nativeAudioInit: %s (rate=%d ch=%d vol=%.2f)", ok ? "ok" : err.c_str(), (int)sampleRate, (int)channels, (float)volume);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// load: pass PCM s16le bytes (interleaved), logical id, loop flag
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeAudioLoad(JNIEnv* env, jobject /*thiz*/, jint id, jint sampleRate, jint channels, jbyteArray pcm, jboolean loop) {
+    if (!g_audioInit) return JNI_FALSE;
+    jsize len = env->GetArrayLength(pcm);
+    if (len <= 0 || len % 2 != 0) return JNI_FALSE;  // s16le = 2 bytes/sample
+    jbyte* bytes = env->GetByteArrayElements(pcm, nullptr);
+    tmnt::audio::PcmSound s;
+    s.id = (int32_t)id;
+    s.sampleRate = (int32_t)sampleRate;
+    s.channelCount = (int32_t)channels;
+    s.loop = loop != 0;
+    s.pcm.resize(len / 2);
+    for (int i = 0; i < len / 2; ++i) {
+        s.pcm[i] = (int16_t)((uint16_t)(uint8_t)bytes[2*i] | ((uint16_t)(uint8_t)bytes[2*i+1] << 8));
+    }
+    env->ReleaseByteArrayElements(pcm, bytes, JNI_ABORT);
+    std::string err;
+    bool ok = g_audio.load(s, err);
+    LOGI("nativeAudioLoad id=%d: %s", (int)id, ok ? "ok" : err.c_str());
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeAudioPlay(JNIEnv* /*env*/, jobject /*thiz*/, jint id) {
+    std::string err;
+    bool ok = g_audio.play(id, err);
+    LOGI("nativeAudioPlay id=%d: %s", (int)id, ok ? "ok" : err.c_str());
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeAudioStop(JNIEnv* /*env*/, jobject /*thiz*/, jint id) {
+    bool ok = g_audio.stop(id);
+    LOGI("nativeAudioStop id=%d: %s", (int)id, ok ? "ok" : "not found");
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeAudioActiveCount(JNIEnv* /*env*/, jobject /*thiz*/) {
+    return (jint)g_audio.activeCount();
 }
 
 } // extern "C"

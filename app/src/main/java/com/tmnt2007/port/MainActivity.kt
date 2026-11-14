@@ -142,6 +142,13 @@ class MainActivity : ComponentActivity() {
     external fun nativeSaveGame(path: String, levelId: String, x: Float, y: Float, turtle: Int): String
     external fun nativeLoadGame(path: String): String
 
+    // Stage 9 — audio engine
+    external fun nativeAudioInit(sampleRate: Int, channels: Int, volume: Float): Boolean
+    external fun nativeAudioLoad(id: Int, sampleRate: Int, channels: Int, pcm: ByteArray, loop: Boolean): Boolean
+    external fun nativeAudioPlay(id: Int): Boolean
+    external fun nativeAudioStop(id: Int): Boolean
+    external fun nativeAudioActiveCount(): Int
+
     companion object {
         private const val TAG = "TMNT2007"
         init {
