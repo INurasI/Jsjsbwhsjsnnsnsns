@@ -1,6 +1,6 @@
 name: CI
 # Үнемді workflow — biasanya тек метадерек құралыны тексереді, ауыр NDK/CMake build жоқ.
-# APK-сборка — alohida job, тек ручной запрос (workflow_dispatch) бойынша.
+# APK-сборка запускается вручную или при push в main/arena/**/work/** ветки.
 on:
   push:
     branches: [main, "arena/**", "work/**"]
