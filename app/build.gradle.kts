@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.tmnt2007.port"
     compileSdk = 34
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.tmnt2007.port"
