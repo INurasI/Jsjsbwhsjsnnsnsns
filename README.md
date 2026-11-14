@@ -12,24 +12,26 @@ Research and development project for a native ARM64 Android port of the **Window
 
 ## Current status
 
-**All 13 stages implemented (host-tested, 9/9 smoke tests pass):**
+**All 13 stages implemented (host-tested, 17/17 smoke tests pass). ARM64 debug APK builds in GitHub Actions:**
 
 | Stage | Status |
 |---|---|
 | 1–3 Research & architecture | ✅ Hybrid native C++17, Vulkan planned, Jade reference studied |
 | 4 Graphics abstraction | ✅ Renderer interface + Stub + GLES3 fallback |
-| 5 Archive formats | ✅ BF loader (BIG v37 + BGEBF), 84-byte metadata, sound.big/.fat reader |
+| 5 Archive formats | ✅ BF loader (BIG v37 + BGEBF), 84-byte metadata, sound.big/.fat reader, Virtus probe for data.virtus |
 | 6–7 Scene/character/camera | ✅ Synthetic menu (3 objects), 7-bone turtle, FOV 59.379 |
 | 8 Collision/physics/save/gameplay | ✅ AABB ground, gravity/jump, save system, gameplay tick |
 | 9 Audio | ✅ Oboe engine (stub on host), PCM s16le, JNI wired |
 | 10 Input | ✅ Touch overlay + gamepad buttons + sticks, JNI wired |
 | 11 Performance | ✅ Frame-time sampler (avg/min/max/p95/fps) |
 | 12 Main game loop | ✅ Input → Gameplay → Renderer → Perf, JNI wired |
-| 13 Testing | ✅ Structured PASS/FAIL runner, 9 tests, `nativeRunTests()` |
+| 13 Testing | ✅ Structured PASS/FAIL runner, 17 tests, `nativeRunTests()` |
 
-**All subsystems wired through JNI** — renderer, input, audio, save, game loop, folder scanner, test runner. The app compiles as arm64-v8a via NDK/CMake; on-device build (`./gradlew assembleDebug`) is pending a local Android SDK/NDK setup.
+**All subsystems wired through JNI** — renderer, input, audio, save, game loop, folder scanner, test runner. The app builds as `arm64-v8a` via NDK/CMake in GitHub Actions; the debug APK is published as a release asset and pushed to the `ci-build-logs` branch. The APK is also mirrored on the user's Google Drive.
 
-**Still pending (need real hardware + user's legal PC files):**
+**Folder scanner** recognizes the user's real files: `setup.exe` (PE MZ), `data.virtus` (Virtus container), `.rar/.iso/.zip` archives, `turtles.bf`, `sound.big/.fat`, `jade*`.
+
+**Still pending (need the user's real game files + real hardware):**
 - Vulkan rendering of real BF assets (meshes/textures)
 - Ubisoft compressed audio decode (DecUbiSndGui)
 - On-device FPS via `adb shell dumpsys gfxinfo` + in-engine counter
@@ -57,7 +59,7 @@ OpenJade is not a ready-made TMNT port: its documented target is the Prince of P
 - [Build guide — foundation APK](docs/BUILD_GUIDE.md)
 - [Testing](docs/TESTING.md)
 - [Local installation inventory](docs/LOCAL_INVENTORY.md)
-- [Inventory script](tools/tmnt_inventory.py) + [BF inspector](tools/tmnt_bf_inspect.py)
+- [Inventory script](tools/tmnt_inventory.py) + [BF inspector](tools/tmnt_bf_inspect.py) + [Virtus inspector](tools/tmnt_virtus_inspect.py)
 
 ## Legal and licensing
 

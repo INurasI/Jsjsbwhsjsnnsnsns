@@ -1,12 +1,12 @@
 # Build guide
 
-**Status:** All 13 stages implemented. All subsystems wired through JNI. 12/12 host smoke tests pass. On-device APK build pending local Android SDK/NDK setup.
+**Status:** All 13 stages implemented. All subsystems wired through JNI. 17/17 host smoke tests pass. ARM64 debug APK builds in GitHub Actions (release asset auto-published).
 
 ## What is done
 
 * `app/` NDK/CMake project: `arm64-v8a` only, C++17, `libtmnt2007.so` via `System.loadLibrary`.
 * **Stage 4** — Renderer abstraction (Stub + GLES3 fallback), `nativeInit/Resize/Render/RendererInfo`.
-* **Stage 5** — BF reader (BIG v37 + BGEBF), 84-byte metadata, `nativeOpenBfFromFolder`.
+* **Stage 5** — BF reader (BIG v37 + BGEBF), 84-byte metadata, `nativeOpenBfFromFolder`; Virtus probe reader for `data.virtus`.
 * **Stage 5.2** — sound.big/.fat paired reader, `nativeOpenSoundPair`.
 * **Stage 7** — Scene (3 objects), Character (7 bones), Camera (FOV 59.379).
 * **Stage 8** — Collision, Physics, SaveSystem, Gameplay tick.
@@ -14,15 +14,15 @@
 * **Stage 10** — InputManager (touch + gamepad buttons + sticks), `nativeInput*`.
 * **Stage 11** — FrameSampler (avg/min/max/p95/fps).
 * **Stage 12** — GameLoop (input → gameplay → renderer → perf), `nativeLoopInit/Step/PerfReport/SetSavePath`.
-* **Stage 13** — Test runner (12 tests), `nativeRunTests`.
-* **Install folder scanner** — detects EXE/BF/BIG/FAT/Jade, PE MZ magic probe, no copying.
+* **Stage 13** — Test runner (17 tests), `nativeRunTests`.
+* **Install folder scanner** — detects EXE / data.virtus / rar/iso/zip / BF / BIG/FAT / Jade, PE MZ magic probe, no copying.
 * **Auto-save** — periodic + force save in game loop, save-on-exit in `JNI_OnUnload`.
 * **Kotlin `MainActivity`** — touch dispatcher, JNI declarations for all subsystems.
 
 ## What not to do
 
 * Do not claim on-device gameplay — all tests are host synthetic-scene; real FPS needs `adb shell dumpsys gfxinfo`.
-* Do not add heavy GitHub Actions NDK matrix — workflow stays lean (`docs/tools` validation only).
+* Keep the workflow lean — `validate` job is metadata-only; `apk` job builds on push to arena branch and publishes the APK as a release asset + `ci-build-logs` branch.
 * Do not commit generated `.so`, `.apk`, or extracted game data.
 
 ## What you can do now
@@ -59,7 +59,9 @@ Share those snippets (or describe the magic) alongside the JSON when asking for 
 
 ### 3. Build the APK
 
-Prereqs: Android Studio Hedgehog+, JDK 17, SDK 34, NDK r26+, CMake 3.22.1.
+**Via GitHub Actions (recommended — no local SDK needed):** push to the arena branch; the `apk` job builds `arm64-v8a` debug APK, publishes it as a release asset (tag `tmnt2007-debug-<run>`) and to the `ci-build-logs` branch.
+
+**Locally:** Android Studio Hedgehog+, JDK 17, SDK 34, NDK r26+, CMake 3.22.1.
 
 ```sh
 export ANDROID_SDK_ROOT=$HOME/Android/Sdk
@@ -69,7 +71,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s TMNT2007:V
 ```
 
-Expected: launch shows app UI with version string from JNI. All subsystems are wired — touch input, gamepad, audio, save, game loop, folder scanner. Real Vulkan rendering of BF assets requires decoding `turtles.bf` resource types (Stage 5 done, rendering pending). Run `nativeRunTests()` from the app or `adb logcat` to see the 12 stage smoke tests.
+Expected: launch shows app UI with version string from JNI. All subsystems are wired — touch input, gamepad, audio, save, game loop, folder scanner, archive probing. Real rendering of BF/Virtus assets requires the user's real game files (data.virtus) — Stage 5 readers are ready, rendering follows. Run `nativeRunTests()` from the app or `adb logcat` to see the 17 stage smoke tests.
 
 ## Legal
 

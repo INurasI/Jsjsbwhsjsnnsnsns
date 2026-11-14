@@ -1,6 +1,6 @@
 # Testing
 
-**Status:** No executable to test yet. This plan defines what "tested" will mean so the project does not log fake FPS or builds.
+**Status:** Host smoke tests implemented and passing (17/17). ARM64 debug APK builds in GitHub Actions; APK published as release asset + Google Drive. This plan defines what "tested" will mean so the project does not log fake FPS or builds.
 
 ## Stages (from task §10)
 
@@ -29,7 +29,7 @@
 ## Current state
 
 * `tools/tmnt_inventory.py` was self-tested on a dummy folder (`/tmp/tmnt_test`): 2 files found, PE correctly flagged as `Missing DOS MZ header` for a 0-byte fake EXE. Real EXE test is pending a local TMNT install.
-* No Android compilation test has been run on device yet — `./gradlew assembleDebug` is pending a local Android SDK/NDK setup.
+* ARM64 debug APK builds in GitHub Actions (run 43651023468, `BUILD SUCCESSFUL`, release tag `tmnt2007-debug-43651023468`). On-device install test pending a real ARM64 device.
 
 ## Stage 13 — host smoke tests (implemented)
 
