@@ -195,6 +195,14 @@ Java_com_tmnt2007_port_MainActivity_nativeLoopSetSavePath(JNIEnv* env, jobject /
          cpath ? cpath : "<null>", cid ? cid : "<null>", (int)intervalFrames);
 }
 
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopSetAudio(JNIEnv* /*env*/, jobject /*thiz*/, jint jumpSoundId) {
+    if (!g_loop) return;
+    // g_audio is the shared engine — wire it to the loop
+    g_loop->setAudio(&g_audio, (int32_t)jumpSoundId);
+    LOGI("nativeLoopSetAudio: jumpSoundId=%d", (int)jumpSoundId);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoopPerfReport(JNIEnv* env, jobject /*thiz*/) {
     if (!g_loop) return env->NewStringUTF("loop not init");
