@@ -13,15 +13,21 @@ import androidx.activity.result.contract.ActivityResultContracts
  */
 class MainActivity : ComponentActivity() {
 
-    private val pickFolder = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
+    private val pickBfArchive = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            Log.i(TAG, "User picked: $uri")
-            val msg = nativeOnGameFolderPicked(uri.toString())
+            val msg = try {
+                contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    nativeInspectBfFd(pfd.fd, pfd.statSize)
+                } ?: "Could not open selected archive"
+            } catch (e: Exception) {
+                "BF open failed: ${e.message}"
+            }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            Log.i(TAG, "BF archive inspected: $uri")
         } else {
-            Log.i(TAG, "Picker cancelled")
+            Log.i(TAG, "BF picker cancelled")
         }
     }
 
@@ -48,12 +54,12 @@ class MainActivity : ComponentActivity() {
 
                 • ABI: arm64-v8a
                 • Renderer: Vulkan (planned) / GLES fallback
-                • Game files: NOT bundled — tap to pick folder
+                • Game files: NOT bundled — tap to select turtles.bf
                 • See docs/RESEARCH_FINDINGS.md
             """.trimIndent()
             textSize = 14f
             setPadding(32, 48, 32, 32)
-            setOnClickListener { pickFolder.launch(null) }
+            setOnClickListener { pickBfArchive.launch(arrayOf("*/*")) }
         }
         setContentView(textView)
 
@@ -117,6 +123,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeGetVersion(): String
     external fun nativeInit()
     external fun nativeOnGameFolderPicked(uri: String): String
+    external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String

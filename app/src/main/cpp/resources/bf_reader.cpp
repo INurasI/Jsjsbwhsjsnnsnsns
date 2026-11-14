@@ -1,11 +1,15 @@
 #include "bf_reader.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
-#include <fstream>
+#include <fcntl.h>
 #include <iomanip>
 #include <set>
 #include <sstream>
 #include <tuple>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
 
 namespace tmnt::resources {
 namespace {
@@ -36,19 +40,48 @@ std::string BfReader::typeName(BfType t) {
         default:return "Unknown/unsupported";
     }
 }
+BfReader::~BfReader() { if(fd_>=0) ::close(fd_); }
+BfReader::BfReader(BfReader&& other) noexcept
+    : fd_(other.fd_), fileSize_(other.fileSize_), opened_(other.opened_) {
+    other.fd_=-1; other.fileSize_=0; other.opened_=false;
+}
+BfReader& BfReader::operator=(BfReader&& other) noexcept {
+    if(this!=&other) {
+        if(fd_>=0) ::close(fd_);
+        fd_=other.fd_; fileSize_=other.fileSize_; opened_=other.opened_;
+        other.fd_=-1; other.fileSize_=0; other.opened_=false;
+    }
+    return *this;
+}
 bool BfReader::open(const std::string& path,std::string& error) {
-    path_=path; opened_=false;
-    std::ifstream f(path_,std::ios::binary|std::ios::ate);
-    if(!f){error="cannot open file";return false;}
-    auto end=f.tellg(); if(end<0){error="cannot determine file size";return false;}
-    fileSize_=static_cast<uint64_t>(end); opened_=true; return true;
+    int fd=::open(path.c_str(),O_RDONLY|O_CLOEXEC);
+    if(fd<0){error="cannot open file";return false;}
+    struct stat st{};
+    if(::fstat(fd,&st)!=0 || st.st_size<0){::close(fd);error="cannot determine file size";return false;}
+    if(fd_>=0) ::close(fd_);
+    fd_=fd; fileSize_=static_cast<uint64_t>(st.st_size); opened_=true; return true;
+}
+bool BfReader::openFd(int sourceFd,uint64_t sizeHint,std::string& error) {
+    if(sourceFd<0){error="invalid file descriptor";return false;}
+    int fd=::fcntl(sourceFd,F_DUPFD_CLOEXEC,0);
+    if(fd<0){error="cannot duplicate file descriptor";return false;}
+    struct stat st{};
+    if(::fstat(fd,&st)!=0 || st.st_size<0){::close(fd);error="cannot stat file descriptor";return false;}
+    const uint64_t actual=static_cast<uint64_t>(st.st_size);
+    if(sizeHint!=UINT64_MAX && actual!=0 && sizeHint!=actual){::close(fd);error="file size hint mismatch";return false;}
+    if(fd_>=0) ::close(fd_);
+    fd_=fd; fileSize_=sizeHint==UINT64_MAX?actual:sizeHint; opened_=true; return true;
 }
 bool BfReader::readAt(uint64_t off,void* dst,size_t len) const {
-    if(!opened_ || off>fileSize_ || len>fileSize_-off) return false;
-    std::ifstream f(path_,std::ios::binary); if(!f)return false;
-    f.seekg(static_cast<std::streamoff>(off)); if(!f)return false;
-    f.read(static_cast<char*>(dst),static_cast<std::streamsize>(len));
-    return static_cast<size_t>(f.gcount())==len;
+    if(!opened_ || fd_<0 || off>fileSize_ || len>fileSize_-off) return false;
+    size_t done=0;
+    while(done<len) {
+        ssize_t n=::pread(fd_,static_cast<uint8_t*>(dst)+done,len-done,static_cast<off_t>(off+done));
+        if(n<0 && errno==EINTR) continue;
+        if(n<=0) return false;
+        done+=static_cast<size_t>(n);
+    }
+    return true;
 }
 bool BfReader::parseHeader(BfHeader& h,BfDiagnostics& d) {
     h=BfHeader{}; d=BfDiagnostics{};

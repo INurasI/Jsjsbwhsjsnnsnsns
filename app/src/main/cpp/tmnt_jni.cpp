@@ -275,6 +275,39 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadGame(JNIEnv* env, jobject /*thiz*/
 
 // Stage 5+scanner: open the .bf file found in a user-picked folder
 // Flow: scan dir → find first .bf → BfReader open + parse header → report
+// SAF bridge: Kotlin owns the original ParcelFileDescriptor; BfReader duplicates the FD.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thiz*/, jint fd, jlong size) {
+    tmnt::resources::BfReader reader;
+    std::string err;
+    if (!reader.openFd((int)fd, size < 0 ? UINT64_MAX : (uint64_t)size, err))
+        return env->NewStringUTF(("BF open failed: " + err).c_str());
+    tmnt::resources::BfHeader hdr;
+    tmnt::resources::BfDiagnostics diag;
+    if (!reader.parseHeader(hdr, diag)) {
+        std::string msg = "Unsupported BF: " + tmnt::resources::BfReader::typeName(hdr.type);
+        for (const auto& e : diag.errors) msg += "\\nerror: " + e;
+        for (const auto& w : diag.warnings) msg += "\\nwarning: " + w;
+        return env->NewStringUTF(msg.c_str());
+    }
+    std::vector<tmnt::resources::BfEntry> entries;
+    reader.listEntries(entries, 100, diag);
+    reader.readMetadata(entries, diag);
+    std::ostringstream out;
+    out << "BF: " << tmnt::resources::BfReader::typeName(hdr.type)
+        << "\\nsize=" << hdr.fileSize << " entries=" << hdr.entryCount
+        << " capacity=" << hdr.capacity << "\\n";
+    for (const auto& w : diag.warnings) out << "warning: " << w << "\\n";
+    for (size_t i=0; i<entries.size(); ++i) {
+        const auto& e=entries[i];
+        out << "[" << i << "] id=" << e.id << " block=" << e.blockOffset << " size=" << e.storedSize;
+        if (e.hasName) out << " name=" << e.name;
+        if (!e.diagnostic.empty()) out << " diagnostic=" << e.diagnostic;
+        out << "\\n";
+    }
+    return env->NewStringUTF(out.str().c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeOpenBfFromFolder(JNIEnv* env, jobject /*thiz*/, jstring folder) {
     const char* cdir = env->GetStringUTFChars(folder, nullptr);

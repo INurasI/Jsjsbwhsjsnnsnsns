@@ -26,7 +26,14 @@ struct BfDiagnostics {
 };
 class BfReader {
 public:
+    BfReader() = default;
+    ~BfReader();
+    BfReader(const BfReader&) = delete;
+    BfReader& operator=(const BfReader&) = delete;
+    BfReader(BfReader&& other) noexcept;
+    BfReader& operator=(BfReader&& other) noexcept;
     bool open(const std::string& path, std::string& error);
+    bool openFd(int fd, uint64_t sizeHint, std::string& error);
     bool parseHeader(BfHeader& out, BfDiagnostics& diag);
     bool listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagnostics& diag);
     bool readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag);
@@ -34,7 +41,7 @@ public:
     static std::string typeName(BfType type);
 private:
     bool readAt(uint64_t offset, void* destination, size_t length) const;
-    std::string path_;
+    int fd_ = -1;
     uint64_t fileSize_ = 0;
     bool opened_ = false;
 };
