@@ -113,6 +113,23 @@ jobs:
           path: ${{ steps.locate.outputs.path }}
           if-no-files-found: ignore
 
+      - name: Publish APK to ci-build-logs branch
+        if: always()
+        run: |
+          APK="${{ steps.locate.outputs.path }}"
+          if [ -f "$APK" ]; then
+            cp "$APK" "logs/tmnt2007-debug-${GITHUB_RUN_ID}.apk"
+          fi
+          git config user.email "ci@github.actions"
+          git config user.name "CI"
+          git fetch origin ci-build-logs || true
+          git checkout -B ci-build-logs origin/ci-build-logs 2>/dev/null || git checkout -B ci-build-logs
+          git add logs
+          if ! git diff --cached --quiet; then
+            git commit -m "ci: APK + logs for run ${GITHUB_RUN_ID}" || true
+            git push origin ci-build-logs:ci-build-logs || true
+          fi
+
       - name: Publish APK as release asset
         if: always()
         run: |
@@ -122,9 +139,16 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
               --notes "ARM64 native debug APK — run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA}" \
-              --file "$APK" || echo "release publish failed"
+              --file "$APK" 2>&1 | tee logs/release-${GITHUB_RUN_ID}.log
           else
-            echo "APK not found at $APK"
+            echo "APK not found at $APK" | tee logs/release-${GITHUB_RUN_ID}.log
+          fi
+          git fetch origin ci-build-logs || true
+          git checkout -B ci-build-logs origin/ci-build-logs 2>/dev/null || git checkout -B ci-build-logs
+          git add logs
+          if ! git diff --cached --quiet; then
+            git commit -m "ci: release publish result for run ${GITHUB_RUN_ID}" || true
+            git push origin ci-build-logs:ci-build-logs || true
           fi
 
   validate:
