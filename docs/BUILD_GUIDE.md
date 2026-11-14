@@ -5,6 +5,7 @@
 ## What is done
 
 * `app/` NDK/CMake project: `arm64-v8a` only, C++17, `libtmnt2007.so` via `System.loadLibrary`.
+* **RAR inspection UI** — system document picker + Junrar 8.1.2; reads archive headers and lists paths, packed/unpacked sizes, and likely TMNT file counts. No member extraction or execution. The selected archive is streamed into app cache (64 KiB buffer, 4 GiB limit), parsed off the UI thread, then deleted.
 * **Stage 4** — Renderer abstraction (Stub + GLES3 fallback), `nativeInit/Resize/Render/RendererInfo`.
 * **Stage 5** — BF reader (BIG v37 + BGEBF), 84-byte metadata, `nativeOpenBfFromFolder`.
 * **Stage 5.2** — sound.big/.fat paired reader, `nativeOpenSoundPair`.
@@ -57,7 +58,11 @@ strings TMNT.exe | grep -i -E "d3d9|bink|jade|directsound" | head
 
 Share those snippets (or describe the magic) alongside the JSON when asking for parser help.
 
-### 3. Build the APK
+### 3. Inspect a selected RAR in the APK
+
+Launch the app and tap **Select RAR — inspect contents**. The report appears in the app and Logcat (`adb logcat -s TMNT2007:I`). Each archive entry is logged as `RAR_ENTRY`; the final counts are logged as `RAR_SUMMARY`. The inspector is read-only and does not extract or run archive members. Junrar supports RAR formats up to v7; encrypted-header, damaged, split-volume, and unusually large archives may need separate validation.
+
+### 4. Build the APK
 
 Prereqs: Android Studio Hedgehog+, JDK 17, SDK 34, NDK r26+, CMake 3.22.1.
 
@@ -69,7 +74,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s TMNT2007:V
 ```
 
-Expected: launch shows app UI with version string from JNI. All subsystems are wired — touch input, gamepad, audio, save, game loop, folder scanner. Real Vulkan rendering of BF assets requires decoding `turtles.bf` resource types (Stage 5 done, rendering pending). Run `nativeRunTests()` from the app or `adb logcat` to see the 12 stage smoke tests.
+Expected: launch shows the native version string and archive-inspection buttons. RAR selection displays archive entries and emits `RAR_ENTRY` / `RAR_SUMMARY` Logcat lines. All subsystems are wired — touch input, gamepad, audio, save, game loop, folder scanner. Real Vulkan rendering of BF assets requires decoding `turtles.bf` resource types (Stage 5 done, rendering pending). Run `nativeRunTests()` from the app or `adb logcat` to see the 12 stage smoke tests.
 
 ## Legal
 
