@@ -43,6 +43,16 @@ void InputManager::onTouchMove(int id, float nx,float ny){
     Vec2 dir;
     if(isInStick(touches_[id], cfg_.leftStick, dir)) state_.move=dir;
     else if(isInStick(touches_[id], cfg_.rightStick, dir)) state_.camera=dir;
+    else {
+        // dragged out of both sticks — zero this stick's output if no other touch holds it
+        bool anyLeft=false, anyRight=false;
+        for(auto &t: touches_) if(t.down){
+            if(isInStick(t,cfg_.leftStick,dir)) anyLeft=true;
+            if(isInStick(t,cfg_.rightStick,dir)) anyRight=true;
+        }
+        if(!anyLeft) state_.move={0,0};
+        if(!anyRight) state_.camera={0,0};
+    }
 }
 void InputManager::onTouchUp(int id){
     if(id<0||id>=10) return;

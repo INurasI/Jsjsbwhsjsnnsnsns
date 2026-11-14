@@ -20,7 +20,7 @@ struct InputState {
 };
 
 struct VirtualJoystickConfig {
-    float deadZone = 0.15f;
+    float deadZone = 0.05f;  // must be < radius, else stick deadzone exceeds its radius
     float centerX = 0.12f, centerY = 0.82f; // normalized 0..1 (left-bottom)
     float radius = 0.12f; // relative to screen width
 };

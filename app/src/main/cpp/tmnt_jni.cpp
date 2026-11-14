@@ -3,12 +3,20 @@
 #include <android/log.h>
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
+#include "input/input.h"
 
 #define LOG_TAG "TMNT2007"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 
 static tmnt::renderer::Renderer* g_renderer = nullptr;
+
+// Stage 10 — touch + gamepad input wired through InputManager
+static tmnt::input::InputManager g_input(tmnt::input::InputConfig{});
+static int g_screenW = 0, g_screenH = 0;
+
+static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
+static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
 
 static const char* kVersion = "TMNT2007 foundation 0.1.0 | arm64-v8a | C++17 | Vulkan planned";
 
@@ -66,6 +74,40 @@ Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobjec
     if (cstr) env->ReleaseStringUTFChars(uri, cstr);
     jstring out = env->NewStringUTF(msg.c_str());
     return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputSetScreen(JNIEnv* /*env*/, jobject /*thiz*/, jint w, jint h) {
+    g_screenW = (int)w; g_screenH = (int)h;
+    LOGI("Input screen: %dx%d", g_screenW, g_screenH);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputTouchDown(JNIEnv* /*env*/, jobject /*thiz*/, jint id, jfloat nx, jfloat ny) {
+    g_input.onTouchDown((int)id, (float)nx, (float)ny);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputTouchMove(JNIEnv* /*env*/, jobject /*thiz*/, jint id, jfloat nx, jfloat ny) {
+    g_input.onTouchMove((int)id, (float)nx, (float)ny);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputTouchUp(JNIEnv* /*env*/, jobject /*thiz*/, jint id) {
+    g_input.onTouchUp((int)id);
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputGamepadButton(JNIEnv* /*env*/, jobject /*thiz*/, jint act, jboolean pressed) {
+    g_input.onGamepadButton((tmnt::input::Action)(int)act, pressed);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*/) {
+    auto s = g_input.tick();
+    std::string d = g_input.debug();
+    LOGI("Input tick: %s", d.c_str());
+    return env->NewStringUTF(d.c_str());
 }
 
 } // extern "C"
