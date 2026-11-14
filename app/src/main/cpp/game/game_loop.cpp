@@ -32,6 +32,16 @@ void GameLoop::step() {
     sampler_.beginFrame();
     auto st = input_->tick();
     gameplay_->tick(cfg_.tickDt, st);
+    // Audio: play jump sound on false→true edge, stop on true→false edge
+    if (audio_ && jumpSoundId_ >= 0) {
+        if (st.jump && !prevJump_) {
+            std::string aerr;
+            audio_->play(jumpSoundId_, aerr);
+        } else if (!st.jump && prevJump_) {
+            audio_->stop(jumpSoundId_);
+        }
+    }
+    prevJump_ = st.jump;
     if (cfg_.renderEveryTick && renderer_) {
         renderer_->render();
     }

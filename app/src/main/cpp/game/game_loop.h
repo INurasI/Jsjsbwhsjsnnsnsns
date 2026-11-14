@@ -9,6 +9,7 @@
 
 #include "game/gameplay.h"
 #include "game/save.h"
+#include "audio/audio_engine.h"
 #include "input/input.h"
 #include "perf/perf.h"
 #include "renderer/renderer.h"
@@ -54,6 +55,13 @@ public:
     // Configure auto-save at runtime (path, levelId, interval in frames; 0 = disable)
     void setSaveConfig(const std::string& path, const std::string& levelId, uint32_t intervalFrames);
 
+    // Optional audio integration — play a sound when jump transitions false→true
+    // (audio is not owned; caller keeps lifetime). Pass nullptr to disable.
+    void setAudio(tmnt::audio::AudioEngine* audio, int32_t jumpSoundId) {
+        audio_ = audio;
+        jumpSoundId_ = jumpSoundId;
+    }
+
 private:
     GameLoopConfig cfg_;
     tmnt::renderer::Renderer* renderer_ = nullptr;
@@ -66,6 +74,10 @@ private:
     uint32_t framesSinceSave_ = 0;
     uint32_t totalSaves_ = 0;
     std::string lastSaveError_;
+    // Optional audio integration
+    tmnt::audio::AudioEngine* audio_ = nullptr;
+    int32_t jumpSoundId_ = -1;
+    bool prevJump_ = false;
 };
 
 } // namespace tmnt::game

@@ -240,6 +240,48 @@ bool testBfReader(std::string& detail) {
     return true;
 }
 
+bool testGameLoopAudioJump(std::string& detail) {
+    tmnt::audio::AudioEngine audio;
+    tmnt::audio::AudioConfig acfg;
+    acfg.sampleRate = 44100; acfg.channelCount = 2;
+    std::string err;
+    if (!audio.init(acfg, nullptr, err)) { detail = "audio init failed"; return false; }
+    tmnt::audio::PcmSound jump;
+    jump.id = 5; jump.sampleRate = 44100; jump.channelCount = 2;
+    jump.pcm.assign(4410, 0);
+    if (!audio.load(jump, err)) { detail = "audio load failed"; return false; }
+
+    tmnt::game::GameLoop loop;
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed"; return false;
+    }
+    loop.setAudio(&audio, 5);
+
+    // no jump → no audio
+    for (int i = 0; i < 5; ++i) loop.step();
+    if (audio.activeCount() != 0) { detail = "audio active without jump"; return false; }
+    // jump edge → audio plays
+    loop.input().onTouchDown(0, 0.55f, 0.9f);
+    loop.step();
+    if (audio.activeCount() != 1) { detail = "jump edge did not trigger audio"; return false; }
+    // jump held → no repeat
+    loop.step();
+    if (audio.activeCount() != 1) { detail = "held jump repeated audio"; return false; }
+    // jump released → audio stops
+    loop.input().onTouchUp(0);
+    loop.step();
+    if (audio.activeCount() != 0) { detail = "audio not stopped on release"; return false; }
+    // re-jump → new edge
+    loop.input().onTouchDown(0, 0.55f, 0.9f);
+    loop.step();
+    if (audio.activeCount() != 1) { detail = "re-jump edge did not trigger"; return false; }
+    delete stub;
+    detail = "jump edge triggers audio, held no repeat, release stops, re-jump works";
+    return true;
+}
+
 bool testGameLoopAutoSave(std::string& detail) {
     tmnt::game::GameLoopConfig cfg;
     cfg.savePath = "/tmp/tmnt_autosave_test.bin";
@@ -335,6 +377,7 @@ std::vector<TestResult> runAllStages() {
         {"stage9/audio_engine", testAudio},
         {"stage11/perf_sampler", testPerf},
         {"stage12/game_loop", testGameLoop},
+        {"stage12/game_loop_audio_jump", testGameLoopAudioJump},
         {"stage12/game_loop_autosave", testGameLoopAutoSave},
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},
