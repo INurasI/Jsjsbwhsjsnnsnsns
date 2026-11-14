@@ -129,6 +129,11 @@ class MainActivity : ComponentActivity() {
     external fun nativeInputGamepadButton(act: Int, pressed: Boolean)
     external fun nativeInputTick(): String
 
+    // Stage 12 — main game loop
+    external fun nativeLoopInit(): Boolean
+    external fun nativeLoopStep()
+    external fun nativeLoopPerfReport(): String
+
     companion object {
         private const val TAG = "TMNT2007"
         init {

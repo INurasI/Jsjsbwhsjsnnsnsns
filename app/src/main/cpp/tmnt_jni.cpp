@@ -1,9 +1,11 @@
 #include <jni.h>
 #include <string>
+#include <sstream>
 #include <android/log.h>
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
 #include "input/input.h"
+#include "game/game_loop.h"
 
 #define LOG_TAG "TMNT2007"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -14,6 +16,9 @@ static tmnt::renderer::Renderer* g_renderer = nullptr;
 // Stage 10 — touch + gamepad input wired through InputManager
 static tmnt::input::InputManager g_input(tmnt::input::InputConfig{});
 static int g_screenW = 0, g_screenH = 0;
+
+// Stage 12 — main game loop (owns its own InputManager + Gameplay)
+static tmnt::game::GameLoop* g_loop = nullptr;
 
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
@@ -108,6 +113,43 @@ Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*
     std::string d = g_input.debug();
     LOGI("Input tick: %s", d.c_str());
     return env->NewStringUTF(d.c_str());
+}
+
+// Stage 12 — main game loop
+
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopInit(JNIEnv* /*env*/, jobject /*thiz*/) {
+    if (g_loop) { LOGI("Loop already init"); return JNI_TRUE; }
+    tmnt::renderer::Config rcfg{};
+    rcfg.backend = tmnt::renderer::Backend::Stub;
+    rcfg.width = g_screenW > 0 ? (uint32_t)g_screenW : 800;
+    rcfg.height = g_screenH > 0 ? (uint32_t)g_screenH : 600;
+    tmnt::renderer::Renderer* r = tmnt::renderer::createRenderer(rcfg.backend);
+    if (!r || !r->init(rcfg)) {
+        LOGW("Loop init: renderer unavailable");
+        return JNI_FALSE;
+    }
+    g_loop = new tmnt::game::GameLoop();
+    std::string err;
+    bool ok = g_loop->init(r, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err);
+    if (!ok) { LOGW("Loop init: %s", err.c_str()); delete g_loop; g_loop = nullptr; }
+    else { LOGI("Loop init ok — %s renderer", r->name()); }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopStep(JNIEnv* /*env*/, jobject /*thiz*/) {
+    if (g_loop) g_loop->step();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopPerfReport(JNIEnv* env, jobject /*thiz*/) {
+    if (!g_loop) return env->NewStringUTF("loop not init");
+    auto p = g_loop->perf();
+    std::ostringstream oss;
+    oss << "frames=" << p.frames << " avg=" << p.avgMs << "ms p95=" << p.p95Ms << "ms fps=" << p.fps;
+    LOGI("Loop perf: %s", oss.str().c_str());
+    return env->NewStringUTF(oss.str().c_str());
 }
 
 } // extern "C"
