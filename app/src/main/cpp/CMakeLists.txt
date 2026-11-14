@@ -13,6 +13,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wno-unused-parameter)
 add_library(tmnt2007 SHARED
     tmnt_jni.cpp
     renderer/renderer.cpp
+    resources/bf_reader.cpp
 )
 
 # Android NDK libs: log + android. Vulkan / GLES / Oboe added in later stages.
