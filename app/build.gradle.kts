@@ -28,7 +28,6 @@ android {
     buildTypes {
         getByName("debug") {
             isDebuggable = true
-            isJniDebuggable = true
             packaging { jniLibs.keepDebugSymbols += "**/*.so" }
         }
         getByName("release") {

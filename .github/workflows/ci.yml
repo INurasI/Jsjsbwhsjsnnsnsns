@@ -34,6 +34,14 @@ jobs:
           echo "d56f5187479451eabf01fb78af6dfcb131a6481e" >> "$ANDROID_HOME/licenses/android-sdk-license"
           echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" >> "$ANDROID_HOME/licenses/android-sdk-license"
           echo "84831b9409646a918e30573bab4c9c91346d8abd" > "$ANDROID_HOME/licenses/android-ndk-license"
+          echo "6060b134b5b2a5a3d484d917c29f4e3f0a2d2c50" > "$ANDROID_HOME/licenses/cmake-license"
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMGR" ]; then
+            yes | "$SDKMGR" --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1"
+          fi
 
       - name: Generate Gradle wrapper 8.5
         run: gradle wrapper --gradle-version 8.5 --no-daemon
@@ -46,10 +54,14 @@ jobs:
 
       - name: Upload build log
         if: always()
+        run: |
+          if [ -f /tmp/build.log ]; then
+            gzip -c /tmp/build.log > /tmp/build.log.gz
+          fi
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-build-log
-          path: /tmp/build.log
+          path: /tmp/build.log.gz
           if-no-files-found: ignore
 
       - name: Upload APK
