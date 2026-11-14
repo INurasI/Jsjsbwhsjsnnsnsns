@@ -125,6 +125,7 @@ jobs:
           git fetch origin ci-build-logs || true
           git checkout -B ci-build-logs origin/ci-build-logs 2>/dev/null || git checkout -B ci-build-logs
           git add logs
+          git add -f "logs/tmnt2007-debug-${GITHUB_RUN_ID}.apk" 2>/dev/null || true
           if ! git diff --cached --quiet; then
             git commit -m "ci: APK + logs for run ${GITHUB_RUN_ID}" || true
             git push origin ci-build-logs:ci-build-logs || true
@@ -139,7 +140,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
               --notes "ARM64 native debug APK — run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA}" \
-              --file "$APK" 2>&1 | tee logs/release-${GITHUB_RUN_ID}.log
+              "$APK" 2>&1 | tee logs/release-${GITHUB_RUN_ID}.log
           else
             echo "APK not found at $APK" | tee logs/release-${GITHUB_RUN_ID}.log
           fi
