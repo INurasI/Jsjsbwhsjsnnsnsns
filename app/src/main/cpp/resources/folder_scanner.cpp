@@ -23,7 +23,7 @@ std::string FolderScanner::probeMagic(const std::string& path) {
 
 std::string ScanReport::summary() const {
     std::ostringstream oss;
-    oss << "exe=" << exeCount << " bf=" << bfCount
+    oss << "exe=" << exeCount << " virtus=" << virtusCount << " bf=" << bfCount
         << " big=" << bigCount << " fat=" << fatCount
         << " jade=" << jadeCount
         << " paired_audio=" << (hasPairedAudio() ? "yes" : "no");
@@ -78,6 +78,11 @@ bool FolderScanner::scan(const std::string& dirPath, ScanReport& out, std::strin
             sf.kind = "jade";
             sf.detail = probeMagic(full);
             ++out.jadeCount;
+        } else if (name == "data.virtus" || ext == "virtus") {
+            // Real TMNT 2007 PC archive — Virtus engine data container
+            sf.kind = "virtus";
+            sf.detail = probeMagic(full);
+            ++out.virtusCount;
         } else {
             sf.kind = "unknown";
             sf.detail = "skipped";

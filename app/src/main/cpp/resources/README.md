@@ -7,7 +7,7 @@
 | File | Stage | Purpose |
 |---|---|---|
 | `bf_reader.h/.cpp` | 5.0/5.1 | BIG v37 + BGEBF parser, 84-byte metadata names, diagnostics |
-| `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/BF/BIG/FAT/Jade), PE MZ magic probe |
+| `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
 
 ## BF reader
 
@@ -24,7 +24,8 @@ Parses `turtles.bf` per DarkArshyn BIG v37 spec:
 
 Scans a user-picked directory, classifies by extension:
 - `.exe`/`.dll` → EXE (PE MZ magic probe)
-- `.bf` → BF archive
+- `data.virtus` / `.virtus` → Virtus engine data container (the real TMNT 2007 PC archive — no public format spec; decoding pending the user's actual file)
+- `.bf` → BF archive (BIG v37 alternate)
 - `.big` → sound data blob
 - `.fat` → sound index
 - `jade*` → Jade engine data

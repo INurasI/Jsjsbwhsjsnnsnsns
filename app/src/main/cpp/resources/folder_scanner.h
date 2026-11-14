@@ -4,8 +4,9 @@
 // the user supplies their own legal PC install.
 //
 // Detected by extension + magic probe:
-//   .exe / PE  → TMNT2007.exe (or any PE)
-//   .bf        → turtles.bf (BIG/BF archive)
+//   .exe / PE  → TMNT2007.exe / setup.exe (PE executable)
+//   data.virtus → Virtus engine data container (real TMNT 2007 PC archive)
+//   .bf        → turtles.bf (BIG/BF archive, alternate)
 //   .big/.fat  → sound.big / sound.fat (paired audio)
 //   .jade*     → Jade engine data
 // Unknown files are skipped silently (diagnostic count only).
@@ -19,13 +20,13 @@ namespace tmnt::resources {
 struct ScannedFile {
     std::string name;        // basename
     uint64_t size = 0;
-    std::string kind;        // "exe" | "bf" | "big" | "fat" | "jade" | "unknown"
+    std::string kind;        // "exe" | "virtus" | "bf" | "big" | "fat" | "jade" | "unknown"
     std::string detail;      // magic probe result, e.g. "PE MZ" or "raw"
 };
 
 struct ScanReport {
     std::vector<ScannedFile> files;
-    uint32_t exeCount = 0, bfCount = 0, bigCount = 0, fatCount = 0, jadeCount = 0;
+    uint32_t exeCount = 0, virtusCount = 0, bfCount = 0, bigCount = 0, fatCount = 0, jadeCount = 0;
     bool hasPairedAudio() const { return bigCount > 0 && fatCount > 0; }
     std::string summary() const;
 };
