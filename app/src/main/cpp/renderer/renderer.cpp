@@ -11,13 +11,19 @@
 namespace tmnt::renderer {
 
 Renderer* createRenderer(Backend backend) {
-    // Stage 4.0 — тек Stub. Vulkan/GLES Stage 4.1-де қосылады.
-    // Task §6 талаптары: vertex/pixel shaders, texture formats, filtering, blending,
-    // depth/stencil, render targets, shadow, lighting, post-processing, camera, sync —
-    // бәрі бөлек зерттеліп қосылады, бірден емес.
     LOGI("createRenderer backend=%d (0=Vulkan,1=GLES,2=Stub)", (int)backend);
-    (void)backend; // future: switch
+    if (backend == Backend::GLES) {
+        // Forward declared — defined in gles_renderer.cpp if __ANDROID__, else stub fallback
+        extern Renderer* createGLESRenderer();
+        Renderer* g = createGLESRenderer();
+        if (g) return g;
+    }
     return new StubRenderer();
+}
+
+Renderer* createGLESRenderer() {
+    extern Renderer* createGLESRendererImpl();
+    return createGLESRendererImpl();
 }
 
 void destroyRenderer(Renderer* r) {
