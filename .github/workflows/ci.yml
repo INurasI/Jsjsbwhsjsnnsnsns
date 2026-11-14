@@ -54,11 +54,11 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
           exit ${PIPESTATUS[0]}
 
-      - name: Gzip build log
+      - name: Gzip build log (tailed)
         if: always()
         run: |
           if [ -f /tmp/build.log ]; then
-            gzip -c /tmp/build.log > /tmp/build.log.gz
+            tail -c 150000 /tmp/build.log | gzip -c > /tmp/build.log.gz
           fi
 
       - name: Upload build log
@@ -75,9 +75,10 @@ jobs:
           set -e
           git config user.email "ci@github.actions"
           git config user.name "CI"
-          git checkout -B ci-build-logs 2>/dev/null || true
+          git fetch origin ci-build-logs || true
+          git checkout -B ci-build-logs origin/ci-build-logs 2>/dev/null || git checkout -B ci-build-logs
           mkdir -p logs
-          tail -c 200000 /tmp/build.log > "logs/build-${GITHUB_RUN_ID}.log"
+          tail -c 150000 /tmp/build.log > "logs/build-${GITHUB_RUN_ID}.log"
           git add logs
           if git diff --cached --quiet; then
             echo "nothing to publish"
