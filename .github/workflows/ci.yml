@@ -1,0 +1,50 @@
+name: CI
+# Үнемді workflow — тек метадерек құралдарын тексереді, ауыр NDK/CMake build жоқ.
+on:
+  push:
+    branches: [main, "arena/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: ""
+
+      - name: Compile tools
+        run: python3 -m py_compile tools/*.py
+
+      - name: Inventory tool help
+        run: python3 tools/tmnt_inventory.py --help
+
+      - name: Self-test on synthetic data
+        run: |
+          mkdir -p /tmp/ci_tmnt
+          printf "MZ" > /tmp/ci_tmnt/TMNT.exe
+          printf "BIG\x00test" > /tmp/ci_tmnt/turtles.bf
+          python3 tools/tmnt_inventory.py /tmp/ci_tmnt --output /tmp/ci_tmnt.json
+          cat /tmp/ci_tmnt.json
+          python3 -c "import json; d=json.load(open('/tmp/ci_tmnt.json')); assert d['file_count']==2; assert d['candidate_count']==2; print('ci ok')"
+
+      - name: Check docs exist
+        run: |
+          test -f docs/TECHNICAL_BASELINE.md
+          test -f docs/RESEARCH_FINDINGS.md
+          test -f docs/ARCHITECTURE.md
+          test -f docs/BUILD_GUIDE.md
+          test -f docs/TESTING.md
+          echo "docs present"
