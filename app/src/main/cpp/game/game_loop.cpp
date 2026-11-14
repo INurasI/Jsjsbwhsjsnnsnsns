@@ -87,4 +87,21 @@ void GameLoop::setSaveConfig(const std::string& path, const std::string& levelId
     framesSinceSave_ = 0;
 }
 
+bool GameLoop::loadSave(const std::string& path, std::string& error) {
+    if (path.empty()) { error = "no save path"; return false; }
+    tmnt::game::SaveData d;
+    if (!save_.load(path, d, error)) return false;
+    // Restore position into Gameplay physics state
+    gameplay_->playerState().pos.x = d.pos[0];
+    gameplay_->playerState().pos.y = d.pos[1];
+    gameplay_->playerState().pos.z = d.pos[2];
+    gameplay_->playerState().vel = {0, 0, 0};
+    gameplay_->playerState().onGround = (d.pos[1] <= 0.0f);
+    // Restore turtle
+    if (d.turtle >= 0 && d.turtle <= 3) {
+        gameplay_->setTurtle(static_cast<tmnt::game::Turtle>(d.turtle));
+    }
+    return true;
+}
+
 } // namespace tmnt::game

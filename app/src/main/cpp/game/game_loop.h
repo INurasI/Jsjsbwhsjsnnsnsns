@@ -55,6 +55,11 @@ public:
     // Configure auto-save at runtime (path, levelId, interval in frames; 0 = disable)
     void setSaveConfig(const std::string& path, const std::string& levelId, uint32_t intervalFrames);
 
+    // Load a save file and restore position + turtle into Gameplay.
+    // Returns true if a save was loaded (file exists + checksum valid).
+    // If path is empty or file missing, returns false and leaves state unchanged.
+    bool loadSave(const std::string& path, std::string& error);
+
     // Optional audio integration — play sounds on input edges
     // (audio is not owned; caller keeps lifetime). Pass nullptr to disable.
     void setAudio(tmnt::audio::AudioEngine* audio, int32_t jumpSoundId, int32_t attackSoundId = -1) {

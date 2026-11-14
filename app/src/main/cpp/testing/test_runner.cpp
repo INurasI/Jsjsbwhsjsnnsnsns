@@ -325,6 +325,44 @@ bool testGameLoopAudioJump(std::string& detail) {
     return true;
 }
 
+bool testGameLoopLoadSave(std::string& detail) {
+    const std::string savePath = "/tmp/tmnt_loadsave_test.bin";
+    tmnt::game::GameLoopConfig cfg;
+    cfg.savePath = savePath;
+    cfg.saveLevelId = "load_test";
+    cfg.saveIntervalFrames = 0;
+    tmnt::game::GameLoop loop(cfg);
+    std::string err;
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed"; return false;
+    }
+    // move right, force save
+    for (int i = 0; i < 50; ++i) {
+        loop.input().onTouchDown(0, 0.24f, 0.82f);
+        loop.step();
+    }
+    float savedX = loop.gameplay().playerPos().x;
+    if (savedX < 0.5f) { detail = "did not move"; return false; }
+    if (!loop.saveNow(err)) { detail = "force save failed"; return false; }
+    // new loop, load save
+    tmnt::game::GameLoop loop2;
+    if (!loop2.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop2 init failed"; return false;
+    }
+    if (!loop2.loadSave(savePath, err)) { detail = "loadSave failed: " + err; return false; }
+    if (loop2.gameplay().playerPos().x != savedX) { detail = "position not restored"; return false; }
+    // missing file → false
+    std::string merr;
+    if (loop2.loadSave("/tmp/tmnt_no_such_save.bin", merr)) { detail = "missing file should fail"; return false; }
+    // empty path → false
+    if (loop2.loadSave("", merr)) { detail = "empty path should fail"; return false; }
+    delete stub;
+    detail = "position restored (" + std::to_string(savedX) + "), missing file + empty path error handled";
+    return true;
+}
+
 bool testGameLoopAutoSave(std::string& detail) {
     tmnt::game::GameLoopConfig cfg;
     cfg.savePath = "/tmp/tmnt_autosave_test.bin";
@@ -423,6 +461,7 @@ std::vector<TestResult> runAllStages() {
         {"stage12/game_loop_audio_jump", testGameLoopAudioJump},
         {"stage12/game_loop_audio_attack", testGameLoopAudioAttack},
         {"stage12/game_loop_autosave", testGameLoopAutoSave},
+        {"stage12/game_loop_loadsave", testGameLoopLoadSave},
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},
         {"stage5.2/sound_reader", testSoundReader},
