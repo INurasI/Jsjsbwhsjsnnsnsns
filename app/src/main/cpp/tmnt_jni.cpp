@@ -183,6 +183,18 @@ Java_com_tmnt2007_port_MainActivity_nativeLoopStep(JNIEnv* /*env*/, jobject /*th
     if (g_loop) g_loop->step();
 }
 
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoopSetSavePath(JNIEnv* env, jobject /*thiz*/, jstring path, jstring levelId, jint intervalFrames) {
+    if (!g_loop) return;
+    const char* cpath = env->GetStringUTFChars(path, nullptr);
+    const char* cid = env->GetStringUTFChars(levelId, nullptr);
+    if (cpath) g_loop->setSaveConfig(cpath, cid ? cid : "", (uint32_t)intervalFrames);
+    if (cpath) env->ReleaseStringUTFChars(path, cpath);
+    if (cid) env->ReleaseStringUTFChars(levelId, cid);
+    LOGI("nativeLoopSetSavePath: path=%s level=%s interval=%d",
+         cpath ? cpath : "<null>", cid ? cid : "<null>", (int)intervalFrames);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoopPerfReport(JNIEnv* env, jobject /*thiz*/) {
     if (!g_loop) return env->NewStringUTF("loop not init");

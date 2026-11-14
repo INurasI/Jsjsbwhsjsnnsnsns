@@ -51,6 +51,8 @@ public:
     const std::string& lastSaveError() const { return lastSaveError_; }
     // Force a save now (returns true on success)
     bool saveNow(std::string& error);
+    // Configure auto-save at runtime (path, levelId, interval in frames; 0 = disable)
+    void setSaveConfig(const std::string& path, const std::string& levelId, uint32_t intervalFrames);
 
 private:
     GameLoopConfig cfg_;

@@ -61,4 +61,11 @@ bool GameLoop::saveNow(std::string& error) {
     return ok;
 }
 
+void GameLoop::setSaveConfig(const std::string& path, const std::string& levelId, uint32_t intervalFrames) {
+    cfg_.savePath = path;
+    cfg_.saveLevelId = levelId;
+    cfg_.saveIntervalFrames = intervalFrames;
+    framesSinceSave_ = 0;
+}
+
 } // namespace tmnt::game
