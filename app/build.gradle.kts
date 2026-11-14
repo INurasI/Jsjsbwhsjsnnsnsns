@@ -28,7 +28,6 @@ android {
     buildTypes {
         getByName("debug") {
             isDebuggable = true
-            packaging { jniLibs.keepDebugSymbols += "**/*.so" }
         }
         getByName("release") {
             isMinifyEnabled = false
