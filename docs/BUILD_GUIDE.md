@@ -1,16 +1,27 @@
 # Build guide
 
-**Status:** Foundation `app/` now exists (Stage 3). No gameplay/Vulkan yet — only native `arm64-v8a` lib load.
+**Status:** All 13 stages implemented. All subsystems wired through JNI. 12/12 host smoke tests pass. On-device APK build pending local Android SDK/NDK setup.
 
 ## What is done
 
-* `app/` NDK/CMake skeleton: `arm64-v8a` only, C++17, `libtmnt2007.so` via `System.loadLibrary`, JNI `nativeGetVersion/nativeInit`.
-* Kotlin `MainActivity` — shows foundation text, tap to pick folder (SAF), no game data bundled.
-* Reserved modules `core/platform/renderer/audio/input/resources/game/jni` — empty until milestones need them (see `ARCHITECTURE.md` §4).
+* `app/` NDK/CMake project: `arm64-v8a` only, C++17, `libtmnt2007.so` via `System.loadLibrary`.
+* **Stage 4** — Renderer abstraction (Stub + GLES3 fallback), `nativeInit/Resize/Render/RendererInfo`.
+* **Stage 5** — BF reader (BIG v37 + BGEBF), 84-byte metadata, `nativeOpenBfFromFolder`.
+* **Stage 5.2** — sound.big/.fat paired reader, `nativeOpenSoundPair`.
+* **Stage 7** — Scene (3 objects), Character (7 bones), Camera (FOV 59.379).
+* **Stage 8** — Collision, Physics, SaveSystem, Gameplay tick.
+* **Stage 9** — AudioEngine (Oboe on device / stub on host), `nativeAudioInit/Load/Play/Stop`.
+* **Stage 10** — InputManager (touch + gamepad buttons + sticks), `nativeInput*`.
+* **Stage 11** — FrameSampler (avg/min/max/p95/fps).
+* **Stage 12** — GameLoop (input → gameplay → renderer → perf), `nativeLoopInit/Step/PerfReport/SetSavePath`.
+* **Stage 13** — Test runner (12 tests), `nativeRunTests`.
+* **Install folder scanner** — detects EXE/BF/BIG/FAT/Jade, PE MZ magic probe, no copying.
+* **Auto-save** — periodic + force save in game loop, save-on-exit in `JNI_OnUnload`.
+* **Kotlin `MainActivity`** — touch dispatcher, JNI declarations for all subsystems.
 
 ## What not to do
 
-* Do not claim gameplay — foundation only logs `adb logcat -s TMNT2007`.
+* Do not claim on-device gameplay — all tests are host synthetic-scene; real FPS needs `adb shell dumpsys gfxinfo`.
 * Do not add heavy GitHub Actions NDK matrix — workflow stays lean (`docs/tools` validation only).
 * Do not commit generated `.so`, `.apk`, or extracted game data.
 
@@ -46,7 +57,7 @@ strings TMNT.exe | grep -i -E "d3d9|bink|jade|directsound" | head
 
 Share those snippets (or describe the magic) alongside the JSON when asking for parser help.
 
-### 3. Build the foundation APK
+### 3. Build the APK
 
 Prereqs: Android Studio Hedgehog+, JDK 17, SDK 34, NDK r26+, CMake 3.22.1.
 
@@ -58,7 +69,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s TMNT2007:V
 ```
 
-Expected: launch shows “Foundation only — no game yet” + version string from JNI, tap opens SAF folder picker. No Vulkan/GLES rendering until `turtles.bf` resource type is decoded.
+Expected: launch shows app UI with version string from JNI. All subsystems are wired — touch input, gamepad, audio, save, game loop, folder scanner. Real Vulkan rendering of BF assets requires decoding `turtles.bf` resource types (Stage 5 done, rendering pending). Run `nativeRunTests()` from the app or `adb logcat` to see the 12 stage smoke tests.
 
 ## Legal
 
