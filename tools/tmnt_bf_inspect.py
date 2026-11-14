@@ -56,55 +56,76 @@ def inspect(path: Path, limit: int = 64) -> dict:
     # Raw header dump for manual triage (never commit game data)
     res["hexdump_head"] = hexdump(data, limit=min(limit*16, 512))
 
-    # Check BGEBF-style magic (Beyond Good and Evil, little-endian)
-    if size >= 4 and data[:4] == BGEBF_MAGIC:
-        res["magic_match"] = "BGEBF BIG\\x00 (panzi/bgebf) — probable Jade family"
-        if size >= BGEBF_HEADER_SIZE:
-            try:
-                fields = struct.unpack_from("<17I", data, 0)
-                # fields[0] is magic as int, skip compare
-                res["bgebf_header_le"] = {
-                    "magic": f"{data[0:4]!r}",
-                    "field_0x04_always_0x22": f"0x{fields[1]:08x} (expected 0x00000022)" if fields[1]==0x22 else f"0x{fields[1]:08x} (UNEXPECTED)",
-                    "file_count": fields[2],
-                    "dir_count": fields[3],
-                    "field_0x10_always_0": f"0x{fields[4]:08x}",
-                    "field_0x18_always_FFFFFFFF": f"0x{fields[6]:08x}",
-                    "offset_table_size": fields[8],
-                    "field_0x24_always_1": f"0x{fields[9]:08x}",
-                    "field_0x28_always_71003FF9": f"0x{fields[10]:08x}",
-                    "file_count_again": fields[11],
-                    "dir_count_again": fields[12],
-                    "offset_table_offset": fields[13],
-                    "last_index": fields[16],
+    # --- DarkArshyn BIG v37 check (PoP SoT GOG) — most precise published spec
+    if size >= 12 and data[:4] == BGEBF_MAGIC:
+        try:
+            ver, entry_cnt = struct.unpack_from("<II", data, 4)
+            if ver == 37:
+                res["magic_match"] = "BIG v37 (DarkArshyn/OpenJade) — PoP SoT GOG verified layout"
+                # Parse DarkArshyn table arithmetic
+                capacity = struct.unpack_from("<I", data, 32)[0] if size >= 36 else None
+                w36 = struct.unpack_from("<I", data, 36)[0] if size >= 40 else None
+                idx_off = struct.unpack_from("<I", data, 52)[0] if size >= 56 else None
+                res["big_v37"] = {
+                    "version": ver,
+                    "entry_count": entry_cnt,
+                    "capacity_at_32": capacity,
+                    "word_at_36_must_be_1": w36,
+                    "index_offset_at_52_must_be_68": idx_off,
+                    "note": "DarkArshyn: index at 68, each 8-byte (offset+ID), payload at block+4, metadata at 68+8*Capacity (84-byte records).",
+                    "ref": "docs/DARKARSHYN_STUDY.md §3 + docs/formats/BIG.md",
                 }
-                # Sanity
-                if fields[2] == fields[11] and fields[3] == fields[12]:
-                    res["bgebf_consistency"] = "file/dir counts repeat OK"
-                else:
-                    res["bgebf_consistency"] = "file/dir repeat MISMATCH — not BGEBF layout or variant"
-                # Predict table offsets (per bgebf spec)
-                ot_size = fields[8]
-                ot_off = fields[13]
-                fn_off = ot_off + ot_size * 8
-                dn_off = fn_off + ot_size * 0x54
-                res["bgebf_predicted_offsets"] = {
-                    "offset_table_offset": ot_off,
-                    "filename_table_offset": fn_off,
-                    "dirname_table_offset": dn_off,
-                    "filename_entry_size": "0x54 (84)",
-                    "offset_entry_size": "8",
-                    "note": "Valid only if this is BGEBF layout; TMNT PC variant may differ (see sally_bf.bms BIG/BUG tab logic)",
-                }
-            except struct.error as e:
-                res["bgebf_error"] = str(e)
-        else:
-            res["bgebf_note"] = f"File too small for 68-byte BGEBF header ({size} bytes)"
+                if w36 != 1 or idx_off != 68:
+                    res["big_v37_diag"] = "w36!=1 or idx_off!=68 — not pure BIG v37, treat as variant (TMNT may differ)"
+            else:
+                raise ValueError(f"version {ver} != 37")
+        except Exception:
+            pass  # fall through to BGEBF generic
+        if "big_v37" not in res:
+            # Fallback to generic BGEBF-style (Beyond Good and Evil) inspection
+            res["magic_match"] = "BGEBF BIG\\x00 (panzi/bgebf) — probable Jade family"
+            if size >= BGEBF_HEADER_SIZE:
+                try:
+                    fields = struct.unpack_from("<17I", data, 0)
+                    res["bgebf_header_le"] = {
+                        "magic": f"{data[0:4]!r}",
+                        "field_0x04_always_0x22": f"0x{fields[1]:08x} (expected 0x00000022)" if fields[1]==0x22 else f"0x{fields[1]:08x} (UNEXPECTED)",
+                        "file_count": fields[2],
+                        "dir_count": fields[3],
+                        "field_0x10_always_0": f"0x{fields[4]:08x}",
+                        "field_0x18_always_FFFFFFFF": f"0x{fields[6]:08x}",
+                        "offset_table_size": fields[8],
+                        "field_0x24_always_1": f"0x{fields[9]:08x}",
+                        "field_0x28_always_71003FF9": f"0x{fields[10]:08x}",
+                        "file_count_again": fields[11],
+                        "dir_count_again": fields[12],
+                        "offset_table_offset": fields[13],
+                        "last_index": fields[16],
+                    }
+                    if fields[2] == fields[11] and fields[3] == fields[12]:
+                        res["bgebf_consistency"] = "file/dir counts repeat OK"
+                    else:
+                        res["bgebf_consistency"] = "file/dir repeat MISMATCH — not BGEBF layout or variant"
+                    ot_size = fields[8]
+                    ot_off = fields[13]
+                    fn_off = ot_off + ot_size * 8
+                    dn_off = fn_off + ot_size * 0x54
+                    res["bgebf_predicted_offsets"] = {
+                        "offset_table_offset": ot_off,
+                        "filename_table_offset": fn_off,
+                        "dirname_table_offset": dn_off,
+                        "filename_entry_size": "0x54 (84)",
+                        "offset_entry_size": "8",
+                        "note": "Valid only if BGEBF layout; TMNT PC variant may differ (see sally_bf.bms BIG/BUG tab logic)",
+                    }
+                except struct.error as e:
+                    res["bgebf_error"] = str(e)
+            else:
+                res["bgebf_note"] = f"File too small for 68-byte BGEBF header ({size} bytes)"
     else:
-        res["magic_match"] = "No BGEBF BIG\\x00 at 0 — may be BUG variant, encrypted, or different Jade build (see sally_bf.bms)"
-        # Also check generic BIG without NUL (some docs use BIG\\x00 vs BIG)
+        res["magic_match"] = "No BIG\\x00 at 0 — may be BUG variant, encrypted, or different Jade build (see sally_bf.bms + DarkArshyn BIG v37)"
         if size >= 4 and data[:3] == b"BIG":
-            res["hint"] = "Starts with BIG prefix but not BIG\\x00 — check sally_bf.bms bigfile_parameters logic (0x24/0x2a/0x2b)"
+            res["hint"] = "Starts with BIG prefix but not BIG\\x00 — check sally_bf.bms bigfile_parameters logic (0x24/0x2a/0x2b) and DARKARSHYN_STUDY §3"
 
     # sally_bf.bms note: TMNT listed there under BIG/BUG group but script
     # uses tabbed tabs/file/folder trick — do not claim TMNT PC == BGEBF.
