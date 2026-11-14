@@ -12,6 +12,7 @@
 #include "perf/perf.h"
 #include "renderer/renderer.h"
 #include "resources/folder_scanner.h"
+#include "resources/bf_reader.h"
 
 namespace tmnt::testing {
 
@@ -190,6 +191,54 @@ bool testFolderScanner(std::string& detail) {
     return true;
 }
 
+bool testBfReader(std::string& detail) {
+    // Build a synthetic BIG v37 file (no proprietary data)
+    const std::string dir = "/tmp/tmnt_bf_test";
+    const std::string path = dir + "/synthetic.bf";
+    std::string mk = "rm -rf " + dir + " && mkdir -p " + dir;
+    if (system(mk.c_str()) != 0) { detail = "setup failed"; return false; }
+    // Write via Python one-liner: BIG\0 ver37, 3 entries, 84-byte metadata
+    std::string py =
+        "python3 -c \""
+        "import struct;N=3;io=68;mo=io+N*8;po=mo+N*84;"
+        "pl=[b'PAYLOAD0',b'PAYLOAD1',b'PAYLOAD2'];nm=[b'ground_mesh',b'sky_box',b'player_turtle'];"
+        "off=[po+i*(4+len(pl[i])) for i in range(N)];sz=po+sum(4+len(p) for p in pl);"
+        "b=bytearray(sz);b[0:4]=b'BIG\\0';"
+        "struct.pack_into('<I',b,4,37);struct.pack_into('<I',b,8,N);"
+        "struct.pack_into('<I',b,32,N);struct.pack_into('<I',b,36,1);"
+        "struct.pack_into('<I',b,52,68);"
+        "[struct.pack_into('<II',b,io+i*8,off[i],i) for i in range(N)];"
+        "[struct.pack_into('<I',b,mo+i*84,len(pl[i])) for i in range(N)];"
+        "[b.__setitem__(slice(mo+i*84+20,mo+i*84+20+len(nm[i])),nm[i]) for i in range(N)];"
+        "[struct.pack_into('<I',b,off[i],len(pl[i])) for i in range(N)];"
+        "[b.__setitem__(slice(off[i]+4,off[i]+4+len(pl[i])),pl[i]) for i in range(N)];"
+        "open('/tmp/tmnt_bf_test/synthetic.bf','wb').write(b)\"";
+    if (system(py.c_str()) != 0) { detail = "python bf setup failed"; return false; }
+
+    tmnt::resources::BfReader r;
+    std::string err;
+    if (!r.open(path, err)) { detail = "open failed: " + err; return false; }
+    tmnt::resources::BfHeader hdr;
+    tmnt::resources::BfDiagnostics dg;
+    if (!r.parseHeader(hdr, dg)) { detail = "header parse failed"; return false; }
+    if (hdr.type != tmnt::resources::BfType::BigV37 || hdr.version != 37) {
+        detail = "not BIG v37"; return false;
+    }
+    if (hdr.entryCount != 3 || hdr.w36 != 1 || hdr.indexOffset != 68) {
+        detail = "header fields wrong"; return false;
+    }
+    std::vector<tmnt::resources::BfEntry> entries;
+    if (!r.listEntries(entries, 100, dg) || entries.size() != 3) {
+        detail = "listEntries failed"; return false;
+    }
+    if (!r.readMetadata(entries, dg)) { detail = "readMetadata failed"; return false; }
+    if (!entries[0].hasName || entries[0].name != "ground_mesh") {
+        detail = "metadata name not parsed"; return false;
+    }
+    detail = "BIG v37 header + 3 entries + metadata names ok";
+    return true;
+}
+
 } // namespace
 
 std::vector<TestResult> runAllStages() {
@@ -205,6 +254,7 @@ std::vector<TestResult> runAllStages() {
         {"stage11/perf_sampler", testPerf},
         {"stage12/game_loop", testGameLoop},
         {"resources/folder_scanner", testFolderScanner},
+        {"stage5/bf_reader", testBfReader},
     };
     for (const auto& c : cases) {
         TestResult r;
