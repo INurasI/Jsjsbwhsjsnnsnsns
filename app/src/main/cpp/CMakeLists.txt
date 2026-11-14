@@ -17,6 +17,9 @@ add_library(tmnt2007 SHARED
     resources/bf_reader.cpp
     audio/sound_reader.cpp
     input/input.cpp
+    game/scene.cpp
+    game/character.cpp
+    game/camera.cpp
 )
 
 # Android NDK libs: log + android. Vulkan / GLES / Oboe added in later stages.
