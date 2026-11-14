@@ -12,11 +12,11 @@ Research and development project for a native ARM64 Android port of the **Window
 
 ## Current status
 
-**Research scaffold only.** No engine implementation, Android application, asset parser, or successful build exists yet.
+**Stage 2–3 done:** `RESEARCH_FINDINGS.md` and `ARCHITECTURE.md` select **Hybrid native (C)** — Jade-inspired reimplementation, Vulkan planned — and `app/` NDK/CMake foundation (arm64-v8a, C++17, JNI) now exists. No gameplay, rendering or audio yet; APK only proves native lib loads.
 
-The Windows PC release is documented as using Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. The game's archive layout includes a `turtles.bf` archive and separate `sound.big` / `sound.fat` files; the internal resource formats still need inspection.
+The Windows PC release is documented as using Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. The game's archive layout includes a `turtles.bf` archive and separate `sound.big` / `sound.fat` files; the internal resource formats still need inspection. BF header spec is now testable via `tools/tmnt_bf_inspect.py` (BGEBF `BIG\0` hypothesis, sally_bf.bms).
 
-OpenJade is not a ready-made TMNT port: its documented target is the Prince of Persia games, and its current compatibility claims do not establish TMNT support. See [the technical baseline](docs/TECHNICAL_BASELINE.md).
+OpenJade is not a ready-made TMNT port: its documented target is the Prince of Persia trilogy (with Android `openjade-arm64.apk` now validated on Adreno + Mali), and its PoP scope does not imply TMNT compatibility. See [POP Android reference](docs/POP_ANDROID_REFERENCE.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
 
 ## First milestones
 
@@ -30,8 +30,13 @@ OpenJade is not a ready-made TMNT port: its documented target is the Prince of P
 ## Documentation
 
 - [Technical baseline and evidence](docs/TECHNICAL_BASELINE.md)
+- [Research findings](docs/RESEARCH_FINDINGS.md)
+- [Architecture decision (A/B/C)](docs/ARCHITECTURE.md)
+- [PoP Android reference](docs/POP_ANDROID_REFERENCE.md)
+- [Build guide — foundation APK](docs/BUILD_GUIDE.md)
+- [Testing](docs/TESTING.md)
 - [Local installation inventory](docs/LOCAL_INVENTORY.md)
-- [Inventory script](tools/tmnt_inventory.py)
+- [Inventory script](tools/tmnt_inventory.py) + [BF inspector](tools/tmnt_bf_inspect.py)
 
 ## Legal and licensing
 

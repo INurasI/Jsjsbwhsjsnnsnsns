@@ -1,11 +1,17 @@
 # Build guide
 
-**Status:** No Android build exists yet. This is a research-scaffold instruction so contributors do not create a speculative NDK project before Stage 0 passes.
+**Status:** Foundation `app/` now exists (Stage 3). No gameplay/Vulkan yet — only native `arm64-v8a` lib load.
 
-## What not to do yet
+## What is done
 
-* Do not run a CMake/NDK build — `app/` does not exist until `RESEARCH_FINDINGS.md` Milestone 0 is met.
-* Do not add GitHub Actions workflows that compile C++ without native sources.
+* `app/` NDK/CMake skeleton: `arm64-v8a` only, C++17, `libtmnt2007.so` via `System.loadLibrary`, JNI `nativeGetVersion/nativeInit`.
+* Kotlin `MainActivity` — shows foundation text, tap to pick folder (SAF), no game data bundled.
+* Reserved modules `core/platform/renderer/audio/input/resources/game/jni` — empty until milestones need them (see `ARCHITECTURE.md` §4).
+
+## What not to do
+
+* Do not claim gameplay — foundation only logs `adb logcat -s TMNT2007`.
+* Do not add heavy GitHub Actions NDK matrix — workflow stays lean (`docs/tools` validation only).
 * Do not commit generated `.so`, `.apk`, or extracted game data.
 
 ## What you can do now
@@ -40,31 +46,19 @@ strings TMNT.exe | grep -i -E "d3d9|bink|jade|directsound" | head
 
 Share those snippets (or describe the magic) alongside the JSON when asking for parser help.
 
-### 3. Future Android build (when created)
+### 3. Build the foundation APK
 
-When `docs/RESEARCH_FINDINGS.md` and `docs/ARCHITECTURE.md` gates pass, the project will add:
-
-```
-app/
-  build.gradle.kts
-  src/main/AndroidManifest.xml
-  src/main/cpp/CMakeLists.txt
-  src/main/cpp/...
-```
-
-Target ABI: `arm64-v8a` only.
-
-Expected local build commands (to be documented when the NDK project lands):
+Prereqs: Android Studio Hedgehog+, JDK 17, SDK 34, NDK r26+, CMake 3.22.1.
 
 ```sh
 export ANDROID_SDK_ROOT=$HOME/Android/Sdk
-export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/<version>
+export ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/26.3.11579264
 ./gradlew assembleDebug
-adb install app/build/outputs/apk/debug/app-debug.apk
-adb logcat | grep -i tmnt
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb logcat -s TMNT2007:V
 ```
 
-Do not expect Vulkan/OpenGL ES rendering until at least one `turtles.bf` resource type is decoded and a native viewer exists.
+Expected: launch shows “Foundation only — no game yet” + version string from JNI, tap opens SAF folder picker. No Vulkan/GLES rendering until `turtles.bf` resource type is decoded.
 
 ## Legal
 
