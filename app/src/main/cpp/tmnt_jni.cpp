@@ -286,8 +286,8 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
     tmnt::resources::BfDiagnostics diag;
     if (!reader.parseHeader(hdr, diag)) {
         std::string msg = "Unsupported BF: " + tmnt::resources::BfReader::typeName(hdr.type);
-        for (const auto& e : diag.errors) msg += "\\nerror: " + e;
-        for (const auto& w : diag.warnings) msg += "\\nwarning: " + w;
+        for (const auto& e : diag.errors) msg += "\nerror: " + e;
+        for (const auto& w : diag.warnings) msg += "\nwarning: " + w;
         return env->NewStringUTF(msg.c_str());
     }
     std::vector<tmnt::resources::BfEntry> entries;
@@ -295,15 +295,15 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
     reader.readMetadata(entries, diag);
     std::ostringstream out;
     out << "BF: " << tmnt::resources::BfReader::typeName(hdr.type)
-        << "\\nsize=" << hdr.fileSize << " entries=" << hdr.entryCount
-        << " capacity=" << hdr.capacity << "\\n";
-    for (const auto& w : diag.warnings) out << "warning: " << w << "\\n";
+        << "\nsize=" << hdr.fileSize << " entries=" << hdr.entryCount
+        << " capacity=" << hdr.capacity << "\n";
+    for (const auto& w : diag.warnings) out << "warning: " << w << "\n";
     for (size_t i=0; i<entries.size(); ++i) {
         const auto& e=entries[i];
         out << "[" << i << "] id=" << e.id << " block=" << e.blockOffset << " size=" << e.storedSize;
         if (e.hasName) out << " name=" << e.name;
         if (!e.diagnostic.empty()) out << " diagnostic=" << e.diagnostic;
-        out << "\\n";
+        out << "\n";
     }
     return env->NewStringUTF(out.str().c_str());
 }
