@@ -1,5 +1,6 @@
 #include "testing/test_runner.h"
 
+#include <cstdlib>
 #include <sstream>
 
 #include "audio/audio_engine.h"
@@ -10,6 +11,7 @@
 #include "input/input.h"
 #include "perf/perf.h"
 #include "renderer/renderer.h"
+#include "resources/folder_scanner.h"
 
 namespace tmnt::testing {
 
@@ -162,6 +164,32 @@ bool testGameLoop(std::string& detail) {
     return true;
 }
 
+bool testFolderScanner(std::string& detail) {
+    // Build a dummy TMNT folder with fake files (synthetic — no real data)
+    const std::string dir = "/tmp/tmnt_scan_test";
+    std::string mk = "rm -rf " + dir + " && mkdir -p " + dir +
+                     " && printf 'MZ\\x00\\x00fake' > " + dir + "/TMNT2007.exe"
+                     " && printf 'BFARCHIVE' > " + dir + "/turtles.bf"
+                     " && printf 'BIGBLOB' > " + dir + "/sound.big"
+                     " && printf 'FATINDEX' > " + dir + "/sound.fat";
+    if (system(mk.c_str()) != 0) { detail = "setup failed"; return false; }
+    tmnt::resources::FolderScanner scanner;
+    tmnt::resources::ScanReport rep;
+    std::string err;
+    if (!scanner.scan(dir, rep, err)) { detail = "scan failed: " + err; return false; }
+    if (rep.exeCount != 1 || rep.bfCount != 1 || rep.bigCount != 1 || rep.fatCount != 1) {
+        detail = "counts wrong: " + rep.summary(); return false;
+    }
+    if (!rep.hasPairedAudio()) { detail = "paired audio not detected"; return false; }
+    bool exeMagic = false;
+    for (const auto& f : rep.files) {
+        if (f.name == "TMNT2007.exe" && f.detail == "PE MZ") exeMagic = true;
+    }
+    if (!exeMagic) { detail = "PE MZ magic not probed"; return false; }
+    detail = rep.summary() + ", PE magic probed";
+    return true;
+}
+
 } // namespace
 
 std::vector<TestResult> runAllStages() {
@@ -176,6 +204,7 @@ std::vector<TestResult> runAllStages() {
         {"stage9/audio_engine", testAudio},
         {"stage11/perf_sampler", testPerf},
         {"stage12/game_loop", testGameLoop},
+        {"resources/folder_scanner", testFolderScanner},
     };
     for (const auto& c : cases) {
         TestResult r;
