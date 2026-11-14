@@ -46,14 +46,15 @@ Wired to JNI as `nativeRunTests()` — callable from the app; log also goes to l
 [PASS] stage8/gameplay_loop — move+jump+land ok, landed frame 35
 [PASS] stage10/input_manager — stick in/out, attack zone, gamepad buttons + sticks ok
 [PASS] stage9/audio_engine — init/load/play/stop/pause-resume ok (PCM s16le, no resampler)
-[PASS] stage11/perf_sampler — 100 frames sampled, avg 0.000051ms, fps 19432567.0
+[PASS] stage11/perf_sampler — 100 frames sampled, avg 0.000055ms, fps 18244844.1
 [PASS] stage12/game_loop — 66 frames move+jump+land, perf sampled ok
 [PASS] stage12/game_loop_audio_jump — jump edge triggers audio, held no repeat, release stops, re-jump works
+[PASS] stage12/game_loop_audio_attack — attack edge triggers, held no repeat, combines with jump
 [PASS] stage12/game_loop_autosave — 3 saves (2 auto + 1 force), position verified, no-path error handled
 [PASS] resources/folder_scanner — exe=1 bf=1 big=1 fat=1 jade=0 paired_audio=yes, PE magic probed
 [PASS] stage5/bf_reader — BIG v37 header + 3 entries + metadata names ok
 [PASS] stage5.2/sound_reader — sound.big/.fat pair: 4 entries, entrySize 16 LE, probe ok
-=== summary: 13 pass, 0 fail, 13 total ===
+=== summary: 14 pass, 0 fail, 14 total ===
 ```
 
 All tests are synthetic — no proprietary game data. FPS numbers here are host

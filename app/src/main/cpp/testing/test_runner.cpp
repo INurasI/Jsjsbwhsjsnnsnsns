@@ -240,6 +240,49 @@ bool testBfReader(std::string& detail) {
     return true;
 }
 
+bool testGameLoopAudioAttack(std::string& detail) {
+    tmnt::audio::AudioEngine audio;
+    tmnt::audio::AudioConfig acfg;
+    acfg.sampleRate = 44100; acfg.channelCount = 2;
+    std::string err;
+    if (!audio.init(acfg, nullptr, err)) { detail = "audio init failed"; return false; }
+    tmnt::audio::PcmSound jump;
+    jump.id = 5; jump.sampleRate = 44100; jump.channelCount = 2;
+    jump.pcm.assign(4410, 0);
+    if (!audio.load(jump, err)) { detail = "jump sound load failed"; return false; }
+    tmnt::audio::PcmSound attack;
+    attack.id = 6; attack.sampleRate = 44100; attack.channelCount = 2;
+    attack.pcm.assign(4410, 0);
+    if (!audio.load(attack, err)) { detail = "attack sound load failed"; return false; }
+
+    tmnt::game::GameLoop loop;
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed"; return false;
+    }
+    loop.setAudio(&audio, 5, 6);
+
+    // no input → no audio
+    for (int i = 0; i < 5; ++i) loop.step();
+    if (audio.activeCount() != 0) { detail = "audio active without input"; return false; }
+    // attack edge → sound plays
+    loop.input().onTouchDown(0, 0.8f, 0.9f);
+    loop.step();
+    if (audio.activeCount() != 1) { detail = "attack edge did not trigger"; return false; }
+    // attack held → no repeat (one-shot)
+    loop.step();
+    if (audio.activeCount() != 1) { detail = "held attack repeated sound"; return false; }
+    // jump also triggers alongside attack
+    loop.input().onTouchUp(0);
+    loop.input().onTouchDown(0, 0.55f, 0.9f); // jump zone
+    loop.step();
+    if (audio.activeCount() != 2) { detail = "jump+attack not both active"; return false; }
+    delete stub;
+    detail = "attack edge triggers, held no repeat, combines with jump";
+    return true;
+}
+
 bool testGameLoopAudioJump(std::string& detail) {
     tmnt::audio::AudioEngine audio;
     tmnt::audio::AudioConfig acfg;
@@ -378,6 +421,7 @@ std::vector<TestResult> runAllStages() {
         {"stage11/perf_sampler", testPerf},
         {"stage12/game_loop", testGameLoop},
         {"stage12/game_loop_audio_jump", testGameLoopAudioJump},
+        {"stage12/game_loop_audio_attack", testGameLoopAudioAttack},
         {"stage12/game_loop_autosave", testGameLoopAutoSave},
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},

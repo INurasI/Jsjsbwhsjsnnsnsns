@@ -55,11 +55,12 @@ public:
     // Configure auto-save at runtime (path, levelId, interval in frames; 0 = disable)
     void setSaveConfig(const std::string& path, const std::string& levelId, uint32_t intervalFrames);
 
-    // Optional audio integration — play a sound when jump transitions false→true
+    // Optional audio integration — play sounds on input edges
     // (audio is not owned; caller keeps lifetime). Pass nullptr to disable.
-    void setAudio(tmnt::audio::AudioEngine* audio, int32_t jumpSoundId) {
+    void setAudio(tmnt::audio::AudioEngine* audio, int32_t jumpSoundId, int32_t attackSoundId = -1) {
         audio_ = audio;
         jumpSoundId_ = jumpSoundId;
+        attackSoundId_ = attackSoundId;
     }
 
 private:
@@ -77,7 +78,9 @@ private:
     // Optional audio integration
     tmnt::audio::AudioEngine* audio_ = nullptr;
     int32_t jumpSoundId_ = -1;
+    int32_t attackSoundId_ = -1;
     bool prevJump_ = false;
+    bool prevAttack_ = false;
 };
 
 } // namespace tmnt::game
