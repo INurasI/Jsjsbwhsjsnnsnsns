@@ -117,7 +117,7 @@ All stages below are implemented, host-tested (13/13), and wired through JNI. No
 ```
 app/src/main/cpp/
 ├── renderer/        Stage 4  — Renderer abstraction (Stub + GLES3 fallback)
-├── resources/       Stage 5  — BF reader (BIG v37 + BGEBF), folder scanner
+├── resources/       Stage 5  — BF reader (BIG v37 + BGEBF), Virtus reader (data.virtus probe), folder scanner
 ├── audio/           Stage 5.2 — sound.big/.fat reader; Stage 9 — AudioEngine (Oboe)
 ├── game/            Stage 7  — Scene, Character, Camera
 │                    Stage 8  — Collision, Physics, SaveSystem, Gameplay

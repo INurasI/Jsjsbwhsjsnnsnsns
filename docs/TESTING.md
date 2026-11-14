@@ -53,10 +53,11 @@ Wired to JNI as `nativeRunTests()` — callable from the app; log also goes to l
 [PASS] stage12/game_loop_autosave — 3 saves (2 auto + 1 force), position verified, no-path error handled
 [PASS] stage12/game_loop_loadsave — position restored (3.333333), missing file + empty path error handled
 [PASS] resources/folder_scanner — exe=1 virtus=1 bf=1 big=1 fat=1 jade=0 paired_audio=yes, PE magic + data.virtus probed
+[PASS] resources/virtus_reader — VIRTUS header probed, size=32, sig=VIRTUS, hex=56495254555300000100000002000000 ...
 [PASS] stage5/bf_reader — BIG v37 header + 3 entries + metadata names ok
 [PASS] stage5.2/sound_reader — sound.big/.fat pair: 4 entries, entrySize 16 LE, probe ok
 [PASS] pipeline/full_integration — scanner+bf+sound+loop+audio+save+load — full pipeline ok, x=2.800000
-=== summary: 16 pass, 0 fail, 16 total ===
+=== summary: 17 pass, 0 fail, 17 total ===
 ```
 
 All tests are synthetic — no proprietary game data. FPS numbers here are host

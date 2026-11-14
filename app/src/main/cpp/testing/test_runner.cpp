@@ -14,6 +14,7 @@
 #include "renderer/renderer.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
+#include "resources/virtus_reader.h"
 #include "audio/sound_reader.h"
 
 namespace tmnt::testing {
@@ -193,6 +194,46 @@ bool testFolderScanner(std::string& detail) {
     if (!exeMagic) { detail = "PE MZ magic not probed"; return false; }
     if (!virtusFound) { detail = "data.virtus not detected"; return false; }
     detail = rep.summary() + ", PE magic + data.virtus probed";
+    return true;
+}
+
+bool testVirtusReader(std::string& detail) {
+    // Synthetic Virtus-like container (no proprietary data): first bytes "VIRTUS",
+    // a fake index table, then payload. Probes must report size + signature.
+    const std::string dir = "/tmp/tmnt_virtus_test";
+    const std::string path = dir + "/synthetic.virtus";
+    std::string mk = "rm -rf " + dir + " && mkdir -p " + dir;
+    if (system(mk.c_str()) != 0) { detail = "setup failed"; return false; }
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) { detail = "cannot create fixture"; return false; }
+    // Header: VIRTUS magic + a few LE ints, then some payload bytes
+    const uint8_t head[] = {'V', 'I', 'R', 'T', 'U', 'S', 0, 0,
+                            1, 0, 0, 0,  2, 0, 0, 0,  // entryCount=1, payloadLen=2
+                            0xAA, 0xBB, 0xCC, 0xDD};
+    fwrite(head, 1, sizeof(head), f);
+    fwrite("payload-bytes", 1, 12, f);
+    fclose(f);
+
+    tmnt::resources::VirtusReader reader;
+    std::string err;
+    if (!reader.open(path, err)) { detail = "open failed: " + err; return false; }
+    tmnt::resources::VirtusHeader h;
+    tmnt::resources::VirtusDiagnostics dg;
+    if (!reader.probeHeader(h, dg)) { detail = "probe failed"; return false; }
+    if (h.fileSize != sizeof(head) + 12) { detail = "fileSize wrong: " + std::to_string(h.fileSize); return false; }
+    if (h.magicHex.rfind("564952545553", 0) != 0) { detail = "magic hex wrong: " + h.magicHex; return false; }
+    bool sig = false, sizeOk = false, hexOk = false;
+    for (const auto& p : h.probes) {
+        if (p.field == "signature" && p.value == "VIRTUS") sig = true;
+        if (p.field == "file_size" && p.value == std::to_string(h.fileSize)) sizeOk = true;
+        if (p.field == "header_hex") hexOk = true;
+    }
+    if (!sig) { detail = "VIRTUS signature not detected"; return false; }
+    if (!sizeOk) { detail = "size probe missing"; return false; }
+    if (!hexOk) { detail = "hex probe missing"; return false; }
+    if (h.hasKnownSignature != true) { detail = "hasKnownSignature not set"; return false; }
+    if (!dg.notes.empty() && dg.errors.empty()) { /* ok — diagnostics captured */ }
+    detail = "VIRTUS header probed, size=" + std::to_string(h.fileSize) + ", sig=VIRTUS, hex=" + h.magicHex;
     return true;
 }
 
@@ -587,6 +628,7 @@ std::vector<TestResult> runAllStages() {
         {"stage12/game_loop_autosave", testGameLoopAutoSave},
         {"stage12/game_loop_loadsave", testGameLoopLoadSave},
         {"resources/folder_scanner", testFolderScanner},
+        {"resources/virtus_reader", testVirtusReader},
         {"stage5/bf_reader", testBfReader},
         {"stage5.2/sound_reader", testSoundReader},
         {"pipeline/full_integration", testFullPipeline},

@@ -7,6 +7,7 @@
 | File | Stage | Purpose |
 |---|---|---|
 | `bf_reader.h/.cpp` | 5.0/5.1 | BIG v37 + BGEBF parser, 84-byte metadata names, diagnostics |
+| `virtus_reader.h/.cpp` | 5.x | `data.virtus` probe-only reader — size, magic scan, signature candidates, RE diagnostics (layout unknown until real file) |
 | `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
 
 ## BF reader
@@ -19,6 +20,19 @@ Parses `turtles.bf` per DarkArshyn BIG v37 spec:
 - BugVariant/encrypted → diagnostic, not parsed
 
 `BfType {BigV37, BgeBf, BugVariant, Unknown}` — never invents names.
+
+## Virtus reader (data.virtus)
+
+`data.virtus` is the real TMNT 2007 PC archive (Virtus engine container). No public
+format spec exists — the layout must be reverse-engineered from the real file.
+`VirtusReader` is a **probe-only** skeleton:
+
+- `open(path)` — reads first 4KB + total size
+- `probeHeader(header, diag)` — magic scan, known-signature candidates (PE MZ,
+  BIG\0, ZLIB, Ubisoft RDA/FORGE, Jade, VIRTUS), header hex dump, file size
+- Confidence marks on every probe (`verified` / `probable` / `unknown`)
+- Never invents entries or names — only diagnostics; real parsing follows the RE
+  of the actual file (user will supply a proper game download)
 
 ## Folder scanner
 
