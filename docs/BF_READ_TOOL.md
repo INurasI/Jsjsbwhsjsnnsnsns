@@ -74,6 +74,6 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \\
 \`\`\`
 
 The test uses generated synthetic archives only. It does not prove that the real
-TMNT PC turtles.bf uses this BIG v37 layout. The C++ reader currently opens a
-filesystem path; Android Storage Access Framework URI/file-descriptor integration
-is still required before it can read a folder selected through Android's system picker.
+TMNT PC turtles.bf uses this BIG v37 layout. The Android UI now lets the user select a single .bf file through the system picker;
+Kotlin passes its ParcelFileDescriptor to JNI and the native reader duplicates the FD.
+Recursive folder scanning and SAF-based sound.big/.fat access are not implemented yet.
