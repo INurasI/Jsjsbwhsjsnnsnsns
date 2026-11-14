@@ -62,14 +62,6 @@ jobs:
             tail -c 150000 /tmp/build.log | gzip -c > /tmp/build.log.gz
           fi
 
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tmnt2007-build-log
-          path: /tmp/build.log.gz
-          if-no-files-found: ignore
-
       - name: Publish build log to ci-build-logs branch on failure
         if: failure()
         run: |
@@ -90,11 +82,12 @@ jobs:
           fi
 
       - name: Upload APK
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-debug-arm64
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
   validate:
     runs-on: ubuntu-latest
