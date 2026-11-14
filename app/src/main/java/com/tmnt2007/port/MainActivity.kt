@@ -1,17 +1,42 @@
 package com.tmnt2007.port
 
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.widget.Toast
+import android.view.MotionEvent
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.github.junrar.Archive
+import java.io.File
+import java.util.Locale
 
 /**
- * Stage 3 foundation — native lib load + JNI bridge.
- * Does NOT bundle game data. User picks their own PC install via SAF later.
- * No gameplay, no rendering yet — only verifies arm64-v8a .so loads on device.
+ * Native Android foundation + read-only user archive inspection.
+ * Game assets stay outside the APK. RAR inspection lists metadata only;
+ * it does not extract, modify, or execute files from the archive.
  */
 class MainActivity : ComponentActivity() {
+
+    private lateinit var reportView: TextView
+
+    private val pickRarArchive = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("RAR selection cancelled")
+            Log.i(TAG, "RAR picker cancelled")
+        } else {
+            reportView.text = "RAR selected. Reading archive headers…"
+            Thread {
+                val report = inspectRarArchive(uri)
+                runOnUiThread { reportView.text = report }
+            }.start()
+        }
+    }
 
     private val pickBfArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -20,12 +45,12 @@ class MainActivity : ComponentActivity() {
             val msg = try {
                 contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     nativeInspectBfFd(pfd.fd, pfd.statSize)
-                } ?: "Could not open selected archive"
+                } ?: "Could not open selected BF archive"
             } catch (e: Exception) {
                 "BF open failed: ${e.message}"
             }
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-            Log.i(TAG, "BF archive inspected: $uri")
+            appendReport(msg)
+            Log.i(TAG, "BF archive inspected: $msg")
         } else {
             Log.i(TAG, "BF picker cancelled")
         }
@@ -37,86 +62,174 @@ class MainActivity : ComponentActivity() {
         val version = try {
             nativeGetVersion()
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "native lib not loaded", e)
+            Log.e(TAG, "native library unavailable", e)
             "native load failed: ${e.message}"
         }
 
-        Log.i(TAG, "TMNT2007 foundation: $version")
+        Log.i(TAG, "TMNT2007 native foundation: $version")
 
-        // Minimal UI — we avoid XML layout to keep foundation small.
-        // Next stages will add Vulkan SurfaceView + touch overlay.
-        val textView = android.widget.TextView(this).apply {
+        reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — Android Native Port
-                Foundation only — no game yet
+                TMNT (2007) — Native Android Port
+                Foundation build — full game rendering is not implemented yet
 
                 $version
 
-                • ABI: arm64-v8a
-                • Renderer: Vulkan (planned) / GLES fallback
-                • Game files: NOT bundled — tap to select turtles.bf
-                • See docs/RESEARCH_FINDINGS.md
+                Select your PC game RAR to list its contents.
+                The app reads archive headers only; it does not extract or run files.
             """.trimIndent()
-            textSize = 14f
-            setPadding(32, 48, 32, 32)
-            setOnClickListener { pickBfArchive.launch(arrayOf("*/*")) }
+            textSize = 13f
+            setPadding(24, 24, 24, 24)
         }
-        setContentView(textView)
 
-        // Report screen size to native InputManager (touch coords normalized in listener)
+        val rarButton = Button(this).apply {
+            text = "Select RAR — inspect contents"
+            setOnClickListener {
+                pickRarArchive.launch(arrayOf(
+                    "application/vnd.rar",
+                    "application/x-rar-compressed",
+                    "application/octet-stream",
+                    "*/*"
+                ))
+            }
+        }
+
+        val bfButton = Button(this).apply {
+            text = "Inspect standalone turtles.bf"
+            setOnClickListener {
+                pickBfArchive.launch(arrayOf("*/*"))
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            addView(reportView)
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+            addView(rarButton)
+            addView(bfButton)
+            addView(scroll, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+        }
+        setContentView(layout)
+
         val dm = resources.displayMetrics
-        try { nativeInputSetScreen(dm.widthPixels, dm.heightPixels) } catch (_: UnsatisfiedLinkError) {}
+        try { nativeInputSetScreen(dm.widthPixels, dm.heightPixels) }
+        catch (_: UnsatisfiedLinkError) { }
 
-        // Log native init (file picker not yet wired to loader)
-        try { nativeInit() } catch (_: UnsatisfiedLinkError) {}
+        try { nativeInit() }
+        catch (e: UnsatisfiedLinkError) { Log.e(TAG, "nativeInit failed", e) }
+    }
 
-        // Stage 10 — touch input dispatcher.
-        // Normalizes screen coords to 0..1 and forwards to native InputManager.
-        // Virtual stick zones are laid out per InputConfig (left-bottom stick,
-        // right-side buttons) in native code.
-        val root = textView
-        // Pointer ids currently claimed by the overlay (dragging a stick/button)
-        val claimed = mutableSetOf<Int>()
-        root.setOnTouchListener { _, event ->
-            val w = root.width.coerceAtLeast(1).toFloat()
-            val h = root.height.coerceAtLeast(1).toFloat()
-            val nx = event.x / w
-            val ny = event.y / h
-            // Pass taps through to the click listener unless a pointer is
-            // already claimed (dragging) or the touch starts on a control zone.
-            val inControlZone = nx < 0.6f && ny > 0.55f   // left stick region
-                    || nx > 0.45f && ny > 0.75f          // right button row
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN,
-                android.view.MotionEvent.ACTION_POINTER_DOWN -> {
-                    val id = if (event.action == android.view.MotionEvent.ACTION_DOWN)
-                        event.getPointerId(0) else event.getPointerId(event.actionIndex)
-                    if (inControlZone) {
-                        claimed.add(id)
-                        nativeInputTouchDown(id, nx, ny)
-                    }
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    for (i in 0 until event.pointerCount) {
-                        val id = event.getPointerId(i)
-                        if (claimed.contains(id)) {
-                            nativeInputTouchMove(id, event.getX(i) / w, event.getY(i) / h)
-                        } else if (inControlZone) {
-                            claimed.add(id)
-                            nativeInputTouchDown(id, nx, ny)
+    /**
+     * Copies the selected document to app cache (streaming, bounded memory),
+     * then asks Junrar to read its directory. No member data is extracted.
+     */
+    private fun inspectRarArchive(uri: Uri): String {
+        var temp: File? = null
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: return "ERROR: Android could not open this document."
+
+            temp = File.createTempFile("tmnt-inspect-", ".rar", cacheDir)
+            input.use { source ->
+                temp.outputStream().buffered().use { sink ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_ARCHIVE_BYTES) {
+                            throw IllegalArgumentException("Archive exceeds the 4 GiB inspection limit.")
                         }
+                        sink.write(buffer, 0, count)
                     }
-                }
-                android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_POINTER_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> {
-                    val id = if (event.action != android.view.MotionEvent.ACTION_POINTER_UP)
-                        event.getPointerId(0) else event.getPointerId(event.actionIndex)
-                    if (claimed.remove(id)) nativeInputTouchUp(id)
                 }
             }
-            claimed.isNotEmpty() // only consume while overlay controls are held
+
+            val lines = ArrayList<String>()
+            var exe = 0
+            var bf = 0
+            var big = 0
+            var fat = 0
+            var dll = 0
+            var crackFix = 0
+            var other = 0
+
+            Archive(temp).use { archive ->
+                val headers = archive.fileHeaders
+                lines += "RAR opened successfully"
+                lines += "Entries: ${headers.size}"
+                lines += "Archive size: ${formatBytes(temp.length())}"
+                lines += "---- CONTENTS ----"
+
+                headers.forEachIndexed { index, header ->
+                    val path = (header.fileName ?: "<unnamed>")
+                        .replace('\n', ' ').replace('\r', ' ')
+                    val lower = path.lowercase(Locale.ROOT)
+                    val isDirectory = header.isDirectory
+                    val size = header.fullUnpackSize
+                    val packed = header.fullPackSize
+
+                    if (lower.endsWith(".exe")) exe++
+                    if (lower.endsWith(".bf")) bf++
+                    if (lower.endsWith(".big")) big++
+                    if (lower.endsWith(".fat")) fat++
+                    if (lower.endsWith(".dll")) dll++
+                    if (lower.contains("crackfix")) crackFix++
+                    if (!isDirectory && !lower.endsWith(".exe") &&
+                        !lower.endsWith(".bf") && !lower.endsWith(".big") &&
+                        !lower.endsWith(".fat") && !lower.endsWith(".dll")) other++
+
+                    val line = String.format(
+                        Locale.ROOT,
+                        "%04d  %s%s  unpacked=%s  packed=%s",
+                        index + 1,
+                        path,
+                        if (isDirectory) "/" else "",
+                        formatBytes(size),
+                        formatBytes(packed)
+                    )
+                    Log.i(TAG, "RAR_ENTRY $line")
+                    if (index < MAX_VISIBLE_ENTRIES) lines += line
+                }
+
+                if (headers.size > MAX_VISIBLE_ENTRIES) {
+                    lines += "… ${headers.size - MAX_VISIBLE_ENTRIES} more entries are in Logcat (TMNT2007)."
+                }
+                lines += "---- TMNT CANDIDATES ----"
+                lines += "EXE=$exe  BF=$bf  BIG=$big  FAT=$fat  DLL=$dll"
+                lines += "CrackFIX path matches=$crackFix  other files=$other"
+                lines += "No files were extracted or executed."
+                Log.i(TAG, "RAR_SUMMARY entries=${headers.size} exe=$exe bf=$bf big=$big fat=$fat dll=$dll crackFix=$crackFix")
+            }
+
+            return lines.joinToString("\n")
+        } catch (e: Exception) {
+            Log.e(TAG, "RAR inspection failed", e)
+            return "RAR INSPECTION FAILED\n${e.javaClass.simpleName}: ${e.message ?: "no details"}\n\nIf the archive is split, damaged, or password-protected, this build may not be able to list it."
+        } finally {
+            temp?.delete()
         }
+    }
+
+    private fun appendReport(message: String) {
+        reportView.text = reportView.text.toString() + "\n\n" + message
+    }
+
+    private fun formatBytes(value: Long): String {
+        if (value < 1024L) return "$value B"
+        val units = arrayOf("KiB", "MiB", "GiB", "TiB")
+        var amount = value.toDouble()
+        var unit = -1
+        do {
+            amount /= 1024.0
+            unit++
+        } while (amount >= 1024.0 && unit < units.lastIndex)
+        return String.format(Locale.ROOT, "%.2f %s", amount, units[unit])
     }
 
     // JNI — implemented in app/src/main/cpp/tmnt_jni.cpp
@@ -145,20 +258,16 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoopSetAudio(jumpSoundId: Int, attackSoundId: Int)
     external fun nativeLoopLoadSave(path: String): Boolean
 
-    // Stage 13 — test runner (returns structured PASS/FAIL log)
+    // Stage 13 — test runner
     external fun nativeRunTests(): String
 
-    // Stage 8.13 — save system
+    // Save system
     external fun nativeSaveGame(path: String, levelId: String, x: Float, y: Float, turtle: Int): String
     external fun nativeLoadGame(path: String): String
-
-    // Stage 5+scanner — open .bf from picked folder
     external fun nativeOpenBfFromFolder(folder: String): String
-
-    // Stage 5.2 — open sound.big/.fat pair from picked folder
     external fun nativeOpenSoundPair(folder: String): String
 
-    // Stage 9 — audio engine
+    // Audio engine
     external fun nativeAudioInit(sampleRate: Int, channels: Int, volume: Float): Boolean
     external fun nativeAudioLoad(id: Int, sampleRate: Int, channels: Int, pcm: ByteArray, loop: Boolean): Boolean
     external fun nativeAudioPlay(id: Int): Boolean
@@ -167,6 +276,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TMNT2007"
+        private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
+        private const val MAX_VISIBLE_ENTRIES = 2500
+
         init {
             System.loadLibrary("tmnt2007")
         }
