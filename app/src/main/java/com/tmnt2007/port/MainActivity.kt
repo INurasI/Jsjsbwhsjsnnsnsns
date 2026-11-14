@@ -3,7 +3,6 @@ package com.tmnt2007.port
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.view.MotionEvent
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -133,9 +132,10 @@ class MainActivity : ComponentActivity() {
             val input = contentResolver.openInputStream(uri)
                 ?: return "ERROR: Android could not open this document."
 
-            temp = File.createTempFile("tmnt-inspect-", ".rar", cacheDir)
+            val tempFile = File.createTempFile("tmnt-inspect-", ".rar", cacheDir)
+            temp = tempFile
             input.use { source ->
-                temp.outputStream().buffered().use { sink ->
+                tempFile.outputStream().buffered().use { sink ->
                     val buffer = ByteArray(64 * 1024)
                     var total = 0L
                     while (true) {
@@ -159,11 +159,11 @@ class MainActivity : ComponentActivity() {
             var crackFix = 0
             var other = 0
 
-            Archive(temp).use { archive ->
+            Archive(tempFile).use { archive ->
                 val headers = archive.fileHeaders
                 lines += "RAR opened successfully"
                 lines += "Entries: ${headers.size}"
-                lines += "Archive size: ${formatBytes(temp.length())}"
+                lines += "Archive size: ${formatBytes(tempFile.length())}"
                 lines += "---- CONTENTS ----"
 
                 headers.forEachIndexed { index, header ->
