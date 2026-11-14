@@ -1,6 +1,7 @@
 #include "testing/test_runner.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 #include "audio/audio_engine.h"
@@ -444,6 +445,126 @@ bool testSoundReader(std::string& detail) {
     return true;
 }
 
+bool testFullPipeline(std::string& detail) {
+    // End-to-end: scan folder → BF → sound → loop → audio → save → load
+    const std::string dir = "/tmp/tmnt_pipeline";
+    std::string mk = "rm -rf " + dir + " && mkdir -p " + dir;
+    if (system(mk.c_str()) != 0) { detail = "setup failed"; return false; }
+
+    // Build synthetic files in C++ (avoids shell escaping issues with \0)
+    {
+        // BIG v37 with 3 entries + 84-byte metadata
+        const int N = 3;
+        const uint32_t io = 68, mo = io + N * 8, po = mo + N * 84;
+        std::vector<uint8_t> payloads[3] = {{'P','0'}, {'P','1'}, {'P','2'}};
+        std::vector<uint8_t> names[3] = {{'n','0'}, {'n','1'}, {'n','2'}};
+        uint32_t offs[3];
+        uint32_t cursor = po;
+        for (int i = 0; i < N; ++i) { offs[i] = cursor; cursor += 4 + payloads[i].size(); }
+        size_t sz = cursor;
+        std::vector<uint8_t> b(sz, 0);
+        memcpy(b.data(), "BIG\0", 4);
+        auto pk = [&](size_t pos, uint32_t v) {
+            b[pos] = v & 0xFF; b[pos+1] = (v>>8)&0xFF; b[pos+2] = (v>>16)&0xFF; b[pos+3] = (v>>24)&0xFF;
+        };
+        pk(4, 37); pk(8, N); pk(32, N); pk(36, 1); pk(52, 68);
+        for (int i = 0; i < N; ++i) {
+            pk(io + i*8, offs[i]); pk(io + i*8 + 4, (uint32_t)i);
+            pk(mo + i*84, (uint32_t)payloads[i].size());
+            memcpy(b.data() + mo + i*84 + 20, names[i].data(), names[i].size());
+            pk(offs[i], (uint32_t)payloads[i].size());
+            memcpy(b.data() + offs[i] + 4, payloads[i].data(), payloads[i].size());
+        }
+        FILE* f = fopen((dir + "/turtles.bf").c_str(), "wb");
+        fwrite(b.data(), 1, sz, f); fclose(f);
+    }
+    {
+        // sound.big + sound.fat (4 entries, 16-byte)
+        const int N = 4;
+        std::vector<uint8_t> fat(4 + N * 16, 0);
+        fat[0] = N & 0xFF; fat[1] = 0; fat[2] = 0; fat[3] = 0;
+        for (int i = 0; i < N; ++i) {
+            size_t rec = 4 + i * 16;
+            uint32_t off = 100 + i * 50;
+            fat[rec] = off & 0xFF; fat[rec+1] = (off>>8)&0xFF; fat[rec+2] = (off>>16)&0xFF; fat[rec+3] = (off>>24)&0xFF;
+            fat[rec+4] = 32; fat[rec+5] = 0; fat[rec+6] = 0; fat[rec+7] = 0;
+            fat[rec+8] = (uint32_t)i; fat[rec+9] = 0; fat[rec+10] = 0; fat[rec+11] = 0;
+        }
+        std::vector<uint8_t> big(100 + N * 50 + 100, 0);
+        for (int i = 0; i < N; ++i) {
+            memcpy(big.data() + 100 + i*50, "SND", 3);
+            big[100 + i*50 + 3] = (uint8_t)i;
+        }
+        FILE* f1 = fopen((dir + "/sound.fat").c_str(), "wb");
+        fwrite(fat.data(), 1, fat.size(), f1); fclose(f1);
+        FILE* f2 = fopen((dir + "/sound.big").c_str(), "wb");
+        fwrite(big.data(), 1, big.size(), f2); fclose(f2);
+    }
+
+    // 1. Folder scanner
+    tmnt::resources::FolderScanner scanner;
+    tmnt::resources::ScanReport rep;
+    std::string err;
+    if (!scanner.scan(dir, rep, err)) { detail = "scanner failed"; return false; }
+    if (rep.bfCount != 1 || rep.bigCount != 1 || rep.fatCount != 1) {
+        detail = "scanner counts wrong: " + rep.summary(); return false;
+    }
+    // 2. BF reader
+    std::string bfPath = dir + "/turtles.bf";
+    tmnt::resources::BfReader bf;
+    if (!bf.open(bfPath, err)) { detail = "bf open failed"; return false; }
+    tmnt::resources::BfHeader bh;
+    tmnt::resources::BfDiagnostics bd;
+    bf.parseHeader(bh, bd);
+    if (bh.type != tmnt::resources::BfType::BigV37 || bh.entryCount != 3) {
+        detail = "bf header wrong"; return false;
+    }
+    // 3. Sound reader
+    tmnt::audio::SoundReader sr;
+    if (!sr.openPair(dir + "/sound.big", dir + "/sound.fat", err)) { detail = "sound open failed"; return false; }
+    tmnt::audio::SoundFatHeader sh;
+    tmnt::audio::SoundDiagnostics sd;
+    sr.parseFatHeader(sh, sd);
+    if (sh.entryCount != 4) { detail = "sound header wrong"; return false; }
+    // 4. Game loop with audio + save
+    tmnt::audio::AudioEngine audio;
+    tmnt::audio::AudioConfig acfg; acfg.sampleRate = 44100; acfg.channelCount = 2;
+    if (!audio.init(acfg, nullptr, err)) { detail = "audio init failed"; return false; }
+    tmnt::audio::PcmSound jump; jump.id = 1; jump.sampleRate = 44100; jump.channelCount = 2; jump.pcm.assign(4410, 0);
+    if (!audio.load(jump, err)) { detail = "audio load failed"; return false; }
+    tmnt::game::GameLoopConfig gcfg;
+    gcfg.savePath = "/tmp/tmnt_pipeline_save.bin";
+    gcfg.saveLevelId = "pipeline";
+    gcfg.saveIntervalFrames = 0;
+    tmnt::game::GameLoop loop(gcfg);
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed"; return false;
+    }
+    loop.setAudio(&audio, 1, -1);
+    // 5. Step + move + jump
+    for (int i = 0; i < 40; ++i) { loop.input().onTouchDown(0, 0.24f, 0.82f); loop.step(); }
+    loop.input().onTouchDown(1, 0.55f, 0.9f); // jump
+    loop.step();
+    loop.input().onTouchUp(1);
+    loop.step(); // process the release edge → audio stop
+    if (audio.activeCount() > 0) { detail = "audio not stopped after jump release"; return false; }
+    // 6. Save
+    if (!loop.saveNow(err)) { detail = "save failed"; return false; }
+    // 7. Load in new loop
+    tmnt::game::GameLoop loop2;
+    if (!loop2.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop2 init failed"; return false;
+    }
+    if (!loop2.loadSave(gcfg.savePath, err)) { detail = "load failed"; return false; }
+    float restoredX = loop2.gameplay().playerPos().x;
+    if (restoredX < 0.5f) { detail = "position not restored"; return false; }
+    delete stub;
+    detail = "scanner+bf+sound+loop+audio+save+load — full pipeline ok, x=" + std::to_string(restoredX);
+    return true;
+}
+
 } // namespace
 
 std::vector<TestResult> runAllStages() {
@@ -465,6 +586,7 @@ std::vector<TestResult> runAllStages() {
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},
         {"stage5.2/sound_reader", testSoundReader},
+        {"pipeline/full_integration", testFullPipeline},
     };
     for (const auto& c : cases) {
         TestResult r;
