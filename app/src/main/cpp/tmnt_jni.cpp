@@ -428,6 +428,15 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /*vm*/, void* /*reserved*/) {
+    // Save-on-exit: persist player position before destroying the loop
+    if (g_loop) {
+        std::string serr;
+        if (g_loop->saveNow(serr)) {
+            LOGI("JNI_OnUnload: save-on-exit ok (total=%u)", g_loop->totalSaves());
+        } else {
+            LOGW("JNI_OnUnload: save-on-exit failed: %s", serr.c_str());
+        }
+    }
     // Cleanup order: loop (uses renderer) → audio → renderer
     if (g_loop) {
         delete g_loop;
