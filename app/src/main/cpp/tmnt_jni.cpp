@@ -153,20 +153,26 @@ Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*
 JNIEXPORT jboolean JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoopInit(JNIEnv* /*env*/, jobject /*thiz*/) {
     if (g_loop) { LOGI("Loop already init"); return JNI_TRUE; }
+    // Use the shared renderer created by nativeInit — if absent, create one.
+    // This way nativeResize() affects the loop's renderer (same instance).
     tmnt::renderer::Config rcfg{};
     rcfg.backend = tmnt::renderer::Backend::Stub;
     rcfg.width = g_screenW > 0 ? (uint32_t)g_screenW : 800;
     rcfg.height = g_screenH > 0 ? (uint32_t)g_screenH : 600;
-    tmnt::renderer::Renderer* r = tmnt::renderer::createRenderer(rcfg.backend);
-    if (!r || !r->init(rcfg)) {
-        LOGW("Loop init: renderer unavailable");
-        return JNI_FALSE;
+    tmnt::renderer::Renderer* r = g_renderer;
+    if (!r) {
+        r = tmnt::renderer::createRenderer(rcfg.backend);
+        if (!r || !r->init(rcfg)) {
+            LOGW("Loop init: renderer unavailable");
+            return JNI_FALSE;
+        }
+        g_renderer = r;
     }
     g_loop = new tmnt::game::GameLoop();
     std::string err;
     bool ok = g_loop->init(r, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err);
     if (!ok) { LOGW("Loop init: %s", err.c_str()); delete g_loop; g_loop = nullptr; }
-    else { LOGI("Loop init ok — %s renderer", r->name()); }
+    else { LOGI("Loop init ok — %s renderer (shared)", r->name()); }
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
