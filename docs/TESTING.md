@@ -63,3 +63,17 @@ Wired to JNI as `nativeRunTests()` — callable from the app; log also goes to l
 All tests are synthetic — no proprietary game data. FPS numbers here are host
 synthetic-scene only and are NOT device claims. Real on-device FPS comes from
 `adb shell dumpsys gfxinfo` + in-engine counter once a real scene renders.
+
+
+## Latest BF reader / Android picker checkpoint (2026-11-15)
+
+- Python BIG v37 candidate reader: synthetic unit tests pass in GitHub Actions.
+- Native C++ BIG v37 candidate reader: host compile and regression tests pass (4/4).
+- Android SAF file selection: Kotlin now opens one selected .bf document and passes
+  its file descriptor to JNI; native code duplicates the descriptor and reads it with
+  bounded positional reads.
+- Android APK build and on-device picker test: **not run** in this checkpoint.
+- Real TMNT PC turtles.bf validation: **pending**; synthetic fixtures do not confirm
+  the actual game archive format.
+- The full game is not playable yet: the renderer/game modules remain foundation
+  components and no real TMNT mesh, texture, animation or level has been decoded.
