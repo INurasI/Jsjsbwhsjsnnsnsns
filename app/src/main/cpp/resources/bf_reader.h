@@ -52,6 +52,8 @@ public:
     bool open(const std::string& path, std::string& error);
     bool parseHeader(BfHeader& out, BfDiagnostics& diag);
     bool listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagnostics& diag);
+    // 5.1: 84-byte metadata table — only if capacity valid; names validated per DarkArshyn contract
+    bool readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag);
 
     // Helpers
     static BfType detectType(const uint8_t* data, size_t size);

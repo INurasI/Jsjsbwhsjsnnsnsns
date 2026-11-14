@@ -104,8 +104,6 @@ bool BfReader::listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagn
         diag.warnings.push_back("listEntries supports only BIG v37 / BGEBF for now");
         return false;
     }
-    // Need to read index table — for host we can read from file
-    // For now, read up to maxEntries from file at offset 68
     std::ifstream f(path_, std::ios::binary);
     if (!f) { diag.errors.push_back("cannot reopen for index"); return false; }
     uint64_t indexOff = 68;
@@ -119,7 +117,6 @@ bool BfReader::listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagn
         BfEntry e;
         e.offset = readLE32(buf);
         e.id = readLE32(buf+4);
-        // Try to read stored size prefix at block (if within file)
         if ((uint64_t)e.offset+4 <= fileSize_) {
             f.seekg((std::streamoff)e.offset);
             uint8_t szbuf[4]; f.read((char*)szbuf,4);
@@ -127,10 +124,86 @@ bool BfReader::listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagn
         }
         out.push_back(e);
     }
-    // Check overlap diagnostic (simple)
     for (size_t i=1;i<out.size();i++) {
         if (out[i].offset < out[i-1].offset + out[i-1].storedSize && out[i-1].storedSize!=0) {
             diag.warnings.push_back("overlap detected at index " + std::to_string(i));
+        }
+    }
+    return true;
+}
+
+bool BfReader::readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag) {
+    if (entries.empty()) return true;
+    BfHeader hdr; BfDiagnostics hd; parseHeader(hdr, hd);
+    if (hdr.type != BfType::BigV37 && hdr.type != BfType::BgeBf) {
+        diag.warnings.push_back("readMetadata supports only BIG v37/BGEBF");
+        return false;
+    }
+    if (hdr.capacity == 0 || hdr.capacity > 500000) {
+        diag.warnings.push_back("capacity suspicious: " + std::to_string(hdr.capacity));
+        return false;
+    }
+    uint64_t metaBase = 68 + (uint64_t)hdr.capacity * 8;
+    if (metaBase >= fileSize_) {
+        diag.warnings.push_back("metadata table beyond EOF (no names)");
+        return true; // not fatal — header/index still valid
+    }
+    std::ifstream f(path_, std::ios::binary);
+    if (!f) { diag.errors.push_back("cannot reopen for metadata"); return false; }
+    for (size_t i=0;i<entries.size();i++) {
+        uint64_t recOff = metaBase + (uint64_t)i * 84;
+        if (recOff + 84 > fileSize_) {
+            diag.warnings.push_back("metadata entry " + std::to_string(i) + " beyond EOF");
+            break;
+        }
+        f.seekg((std::streamoff)recOff);
+        uint8_t rec[84]; f.read((char*)rec,84);
+        if (f.gcount()!=84) break;
+        uint32_t rawSize = readLE32(rec+0);
+        entries[i].rawSizeMeta = rawSize & 0x7FFFFFFF;
+        bool highBit = (rawSize & 0x80000000) != 0;
+        if (highBit) entries[i].diagnostic = "high-bit set (not proof of compression)";
+        // 20..83 is 64-byte name slot per DarkArshyn spec
+        const uint8_t* namePtr = rec + 20;
+        // Find NUL
+        size_t namelen = 0;
+        while (namelen < 64 && namePtr[namelen] != 0) namelen++;
+        if (namelen == 0 || namelen == 64) {
+            // invalid — keep hex diagnostic
+            std::ostringstream oss;
+            oss << "invalid name (empty or no NUL) raw=";
+            for(int k=0;k<64;k++) oss<< std::hex<< std::setw(2)<< std::setfill('0')<<(int)namePtr[k];
+            entries[i].hasName = false;
+            entries[i].name = "";
+            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
+            entries[i].diagnostic += oss.str();
+            diag.warnings.push_back("entry " + std::to_string(i) + " invalid name");
+            continue;
+        }
+        // Validate printable ASCII
+        bool printable = true;
+        for(size_t k=0;k<namelen;k++){
+            uint8_t c = namePtr[k];
+            if (c < 32 || c > 126) { printable=false; break; }
+        }
+        if (!printable) {
+            std::ostringstream oss;
+            oss << "non-printable name raw=";
+            for(size_t k=0;k<namelen;k++) oss<< std::hex<< std::setw(2)<< std::setfill('0')<<(int)namePtr[k];
+            entries[i].hasName = false;
+            entries[i].name = "";
+            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
+            entries[i].diagnostic += oss.str();
+            diag.warnings.push_back("entry " + std::to_string(i) + " non-printable name");
+            continue;
+        }
+        entries[i].name.assign((const char*)namePtr, namelen);
+        entries[i].hasName = true;
+        // Verify rawSize low 31 bits vs storedSize prefix if available
+        if (entries[i].storedSize != 0 && entries[i].rawSizeMeta != entries[i].storedSize) {
+            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
+            entries[i].diagnostic += "rawSizeMeta != storedSize";
+            diag.warnings.push_back("entry " + std::to_string(i) + " size mismatch");
         }
     }
     return true;
