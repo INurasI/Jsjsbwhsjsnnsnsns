@@ -3,6 +3,10 @@
 #include <cctype>
 #include <cstring>
 #include <cstdio>
+#include <algorithm>
+#include <cerrno>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace tmnt::resources {
 
@@ -73,6 +77,28 @@ bool VirtusReader::open(const std::string& path, std::string& error) {
     fclose(f);
     opened_ = true;
     return true;
+}
+
+bool VirtusReader::openFd(int fd, uint64_t sizeHint, std::string& error) {
+    opened_ = false; headBuf_.clear(); fileSize_ = 0;
+    if (fd < 0) { error = "invalid file descriptor"; return false; }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || st.st_size < 0) { error = "cannot stat file descriptor"; return false; }
+    const uint64_t actual = static_cast<uint64_t>(st.st_size);
+    if (sizeHint != UINT64_MAX && actual != 0 && sizeHint != actual) {
+        error = "file size hint mismatch"; return false;
+    }
+    fileSize_ = sizeHint == UINT64_MAX ? actual : sizeHint;
+    const size_t wanted = static_cast<size_t>(std::min<uint64_t>(fileSize_, 4096));
+    headBuf_.resize(wanted);
+    size_t done = 0;
+    while (done < wanted) {
+        const ssize_t n = ::pread(fd, headBuf_.data() + done, wanted - done, static_cast<off_t>(done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { headBuf_.resize(done); error = "short read from file descriptor"; return false; }
+        done += static_cast<size_t>(n);
+    }
+    opened_ = true; return true;
 }
 
 bool VirtusReader::probeHeader(VirtusHeader& out, VirtusDiagnostics& diag) {

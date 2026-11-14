@@ -13,7 +13,7 @@
 | EXE architecture | Public sources report 32-bit x86 PE32. Not yet verified from a local `tmnt.exe`. | Need `tmnt_inventory.py` run on a legally obtained PC install to confirm machine `0x014C`, PE32 vs PE32+, sections, imports. |
 | Graphics API | Reported as Direct3D 9.0c. Consistent with Jade-era Ubisoft titles. | Need import table (`d3d9.dll`, `d3dx9_*.dll`) and strings in EXE. |
 | Audio / Video | Reported as DirectSound3D + Bink Video. Sound stored in `sound.big` + `sound.fat`. | Need `sound.big` header bytes and `sound.fat` index structure. |
-| Archives | `turtles.bf` is the main content archive. Forum reports extracting `.dat` entries with a QuickBMS script, but that script is indexed for **PS2**, not verified for PC. | Need `turtles.bf` magic/header + first 1-4 KB dump, file count, entry table. |
+| Archives | `turtles.bf` and `data.virtus` are both candidate containers in project notes; their roles are not reconciled and no local install has been inspected. | Inventory the user's PC install and probe both files before choosing the primary resource path. |
 | Engine | Developer interview says Jade, with TMNT-specific movement/animation changes. PCGamingWiki and MobyGames list Jade. | Need version-specific Jade file formats; do not assume PoP:Sands of Time layouts equal TMNT. |
 | Next gate | Run the inventory tool, publish metadata-only JSON, inspect headers, then choose architecture. | No Android NDK/CMake project until Milestone 0 passes. |
 

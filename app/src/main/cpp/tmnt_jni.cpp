@@ -8,6 +8,7 @@
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
+#include "resources/virtus_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -285,10 +286,24 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
     tmnt::resources::BfHeader hdr;
     tmnt::resources::BfDiagnostics diag;
     if (!reader.parseHeader(hdr, diag)) {
-        std::string msg = "Unsupported BF: " + tmnt::resources::BfReader::typeName(hdr.type);
-        for (const auto& e : diag.errors) msg += "\nerror: " + e;
-        for (const auto& w : diag.warnings) msg += "\nwarning: " + w;
-        return env->NewStringUTF(msg.c_str());
+        tmnt::resources::VirtusReader virtus;
+        std::string virtusError;
+        if (!virtus.openFd((int)fd, size < 0 ? UINT64_MAX : (uint64_t)size, virtusError))
+            return env->NewStringUTF(("Archive probe failed: " + virtusError).c_str());
+        tmnt::resources::VirtusHeader vh;
+        tmnt::resources::VirtusDiagnostics vd;
+        if (!virtus.probeHeader(vh, vd))
+            return env->NewStringUTF("Unknown archive: BIG v37 rejected; Virtus probe failed");
+        std::ostringstream probe;
+        probe << "No confirmed BIG v37 layout. Virtus diagnostic probe only"
+              << "\nsize=" << vh.fileSize << " header=" << vh.magicHex << "\n";
+        for (const auto& p : vh.probes)
+            probe << p.field << ": " << p.value << " (confidence="
+                  << (p.conf == tmnt::resources::Confidence::Verified ? "verified" :
+                      p.conf == tmnt::resources::Confidence::Probable ? "probable" : "unknown")
+                  << ")\n";
+        for (const auto& note : vd.notes) probe << "note: " << note << "\n";
+        return env->NewStringUTF(probe.str().c_str());
     }
     std::vector<tmnt::resources::BfEntry> entries;
     reader.listEntries(entries, 100, diag);

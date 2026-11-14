@@ -43,6 +43,7 @@ public:
 
     // POSIX path (host test). On Android, caller passes FD + size via SAF.
     bool open(const std::string& path, std::string& error);
+    bool openFd(int fd, uint64_t sizeHint, std::string& error);
     // Probe the container: size, magic scan, known-signature candidates.
     // Purely diagnostic — no structural claims without the real file.
     bool probeHeader(VirtusHeader& out, VirtusDiagnostics& diag);
