@@ -66,12 +66,12 @@ rules as the Python report tool:
 
 Host regression test:
 
-\`\`\`sh
+```sh
 g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
   app/src/main/cpp/resources/bf_reader.cpp tests/test_bf_reader.cpp \
   -o /tmp/test_bf_reader
 /tmp/test_bf_reader
-\`\`\`
+```
 
 The test uses generated synthetic archives only. It does not prove that the real
 TMNT PC turtles.bf uses this BIG v37 layout. The Android UI now lets the user select a single .bf file through the system picker;
