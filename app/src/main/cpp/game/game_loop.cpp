@@ -4,6 +4,8 @@ namespace tmnt::game {
 
 GameLoop::GameLoop() = default;
 
+GameLoop::GameLoop(const GameLoopConfig& cfg) : cfg_(cfg) {}
+
 GameLoop::~GameLoop() {
     // subsystems constructed on the heap in init() — free in reverse order
     if (gameplay_) { delete gameplay_; gameplay_ = nullptr; }
@@ -35,6 +37,28 @@ void GameLoop::step() {
     }
     sampler_.endFrame();
     perf_ = sampler_.compute();
+
+    // Auto-save at configured interval
+    if (cfg_.saveIntervalFrames > 0) {
+        ++framesSinceSave_;
+        if (framesSinceSave_ >= cfg_.saveIntervalFrames) {
+            framesSinceSave_ = 0;
+            saveNow(lastSaveError_);
+        }
+    }
+}
+
+bool GameLoop::saveNow(std::string& error) {
+    if (cfg_.savePath.empty()) { error = "no save path configured"; return false; }
+    tmnt::game::SaveData d;
+    d.levelId = cfg_.saveLevelId;
+    d.pos[0] = gameplay_->playerPos().x;
+    d.pos[1] = gameplay_->playerPos().y;
+    d.pos[2] = gameplay_->playerPos().z;
+    d.turtle = static_cast<int>(gameplay_->character().turtle());
+    bool ok = save_.save(cfg_.savePath, d, error);
+    if (ok) ++totalSaves_;
+    return ok;
 }
 
 } // namespace tmnt::game

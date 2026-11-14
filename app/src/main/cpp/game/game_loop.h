@@ -8,6 +8,7 @@
 #include <string>
 
 #include "game/gameplay.h"
+#include "game/save.h"
 #include "input/input.h"
 #include "perf/perf.h"
 #include "renderer/renderer.h"
@@ -17,11 +18,16 @@ namespace tmnt::game {
 struct GameLoopConfig {
     float tickDt = 1.0f / 60.0f;   // fixed-step 60Hz
     bool renderEveryTick = true;
+    // Auto-save: path + interval in frames (0 = disabled)
+    std::string savePath = "";
+    uint32_t saveIntervalFrames = 0; // 0 = no auto-save
+    std::string saveLevelId = "synthetic_menu";
 };
 
 class GameLoop {
 public:
     GameLoop();
+    explicit GameLoop(const GameLoopConfig& cfg);
     ~GameLoop();
 
     // Bind subsystems (renderer is not owned — external lifetime)
@@ -40,6 +46,12 @@ public:
     // Reset perf samples (keep loop running)
     void resetPerf() { sampler_.reset(); }
 
+    // Auto-save diagnostics
+    uint32_t totalSaves() const { return totalSaves_; }
+    const std::string& lastSaveError() const { return lastSaveError_; }
+    // Force a save now (returns true on success)
+    bool saveNow(std::string& error);
+
 private:
     GameLoopConfig cfg_;
     tmnt::renderer::Renderer* renderer_ = nullptr;
@@ -48,6 +60,10 @@ private:
     tmnt::perf::FrameSampler sampler_;
     tmnt::perf::PerfStats perf_;
     bool initialized_ = false;
+    tmnt::game::SaveSystem save_;
+    uint32_t framesSinceSave_ = 0;
+    uint32_t totalSaves_ = 0;
+    std::string lastSaveError_;
 };
 
 } // namespace tmnt::game

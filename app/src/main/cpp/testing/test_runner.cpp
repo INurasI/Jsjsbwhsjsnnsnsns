@@ -240,6 +240,43 @@ bool testBfReader(std::string& detail) {
     return true;
 }
 
+bool testGameLoopAutoSave(std::string& detail) {
+    tmnt::game::GameLoopConfig cfg;
+    cfg.savePath = "/tmp/tmnt_autosave_test.bin";
+    cfg.saveIntervalFrames = 30;
+    cfg.saveLevelId = "auto_test";
+    tmnt::game::GameLoop loop(cfg);
+    std::string err;
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed: " + err; return false;
+    }
+    for (int i = 0; i < 65; ++i) {
+        loop.input().onTouchDown(0, 0.24f, 0.82f);
+        loop.step();
+    }
+    uint32_t saves = loop.totalSaves();
+    if (saves != 2) { detail = "expected 2 auto-saves, got " + std::to_string(saves); return false; }
+    // verify saved file loads with correct position
+    tmnt::game::SaveData d;
+    if (!tmnt::game::SaveSystem{}.load(cfg.savePath, d, err)) { detail = "saved file unreadable"; return false; }
+    if (d.levelId != "auto_test" || d.pos[0] < 0.5f) { detail = "saved data wrong"; return false; }
+    // force save
+    std::string ferr;
+    if (!loop.saveNow(ferr)) { detail = "force save failed"; return false; }
+    if (loop.totalSaves() != 3) { detail = "force save not counted"; return false; }
+    // no path → error
+    tmnt::game::GameLoop loop2;
+    if (!loop2.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop2 init failed"; return false;
+    }
+    if (loop2.saveNow(ferr)) { detail = "save without path should fail"; return false; }
+    delete stub;
+    detail = "3 saves (2 auto + 1 force), position verified, no-path error handled";
+    return true;
+}
+
 bool testSoundReader(std::string& detail) {
     // Build synthetic sound.big + sound.fat pair (no proprietary data)
     const std::string dir = "/tmp/tmnt_sound_test";
@@ -298,6 +335,7 @@ std::vector<TestResult> runAllStages() {
         {"stage9/audio_engine", testAudio},
         {"stage11/perf_sampler", testPerf},
         {"stage12/game_loop", testGameLoop},
+        {"stage12/game_loop_autosave", testGameLoopAutoSave},
         {"resources/folder_scanner", testFolderScanner},
         {"stage5/bf_reader", testBfReader},
         {"stage5.2/sound_reader", testSoundReader},
