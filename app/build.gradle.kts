@@ -57,4 +57,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    // Read-only RAR listing (RAR4/RAR5/RAR7); no extraction into the APK.
+    implementation("com.github.junrar:junrar:8.1.2")
 }
