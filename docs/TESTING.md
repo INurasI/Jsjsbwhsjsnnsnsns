@@ -1,0 +1,32 @@
+# Testing
+
+**Status:** No executable to test yet. This plan defines what "tested" will mean so the project does not log fake FPS or builds.
+
+## Stages (from task §10)
+
+| Stage | How to test | Log |
+|---|---|---|
+| Android ARM64 lib compilation | `./gradlew assembleDebug` succeeds for `arm64-v8a` on a clean checkout | CI log or `build/output` hash, not a screenshot |
+| APK install | `adb install ...` on at least one real Adreno and one Mali device | `adb devices` output |
+| Native library load | Launch APK, check `adb logcat` for `System.loadLibrary` success/failure | logcat snippet |
+| Game file picker | User selects their own PC folder; app lists candidate files but does not copy them to repo | picker screenshot (no game data shown) |
+| Archive read | Native BF/FAT header parser enumerates entries, validates one offset into `.big` | parser log: magic, entry count, one offset/size |
+| Menu display | First native Activity shows menu background + Vulkan/GL frame (even if incomplete) | device video or frame dump, device model + GPU |
+| 3D test scene | One decoded mesh + texture rendered | screenshot, resolution, FPS from `logcat`, not claimed numbers |
+| Character model | Isolated turtle mesh displayed | same as above |
+| Animation | Skeletal animation ticks | log of bone count, animation time |
+| Input | Virtual joystick + gamepad move character | input event log |
+| Audio | `sound.big/.fat` layer plays via AAudio/Oboe | audio log, no copyrighted audio committed |
+| Full gameplay | Complete level loop | full device run log |
+
+## Rules
+
+* Every "pass" must attach the raw log + device model. No log = not tested.
+* No `FPS` claim without `adb shell dumpsys gfxinfo` or in-engine counter log.
+* Do not edit multiple files to hide a failure — identify the single cause first.
+* Keep proprietary game data out of logs: truncate file contents, share only headers/offsets.
+
+## Current state
+
+* `tools/tmnt_inventory.py` was self-tested on a dummy folder (`/tmp/tmnt_test`): 2 files found, PE correctly flagged as `Missing DOS MZ header` for a 0-byte fake EXE. Real EXE test is pending a local TMNT install.
+* No Android compilation test has been run — there is no `app/` project yet, which is intentional.
