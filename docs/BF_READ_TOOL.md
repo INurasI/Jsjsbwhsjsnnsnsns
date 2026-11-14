@@ -67,8 +67,8 @@ rules as the Python report tool:
 Host regression test:
 
 \`\`\`sh
-g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \\
-  app/src/main/cpp/resources/bf_reader.cpp tests/test_bf_reader.cpp \\
+g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+  app/src/main/cpp/resources/bf_reader.cpp tests/test_bf_reader.cpp \
   -o /tmp/test_bf_reader
 /tmp/test_bf_reader
 \`\`\`
