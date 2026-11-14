@@ -32,13 +32,17 @@ add_library(tmnt2007 SHARED
     game/game_loop.cpp
 )
 
-# Android NDK libs: log + android. Vulkan / GLES / Oboe added in later stages.
+# Android NDK libs: log + android + EGL/GLES (GLES renderer backend)
 find_library(log-lib log)
 find_library(android-lib android)
+find_library(egl-lib EGL)
+find_library(glesv3-lib GLESv3)
 
 target_link_libraries(tmnt2007
     ${log-lib}
     ${android-lib}
+    ${egl-lib}
+    ${glesv3-lib}
 )
 
 target_include_directories(tmnt2007 PRIVATE
