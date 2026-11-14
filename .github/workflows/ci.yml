@@ -109,6 +109,16 @@ jobs:
       - name: Compile tools
         run: python3 -m py_compile tools/*.py
 
+      - name: Run Python archive reader tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Build and run native BF reader tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/bf_reader.cpp tests/test_bf_reader.cpp \
+            -o /tmp/test_bf_reader
+          /tmp/test_bf_reader
+
       - name: Inventory tool help
         run: python3 tools/tmnt_inventory.py --help
 

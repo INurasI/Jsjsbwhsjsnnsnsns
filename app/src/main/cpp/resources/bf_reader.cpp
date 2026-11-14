@@ -1,212 +1,137 @@
 #include "bf_reader.h"
-#include <fstream>
+#include <algorithm>
 #include <cstring>
-#include <cstdio>
+#include <fstream>
 #include <iomanip>
+#include <set>
 #include <sstream>
-
-#ifdef __ANDROID__
-#include <android/log.h>
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TMNT2007-Resources", __VA_ARGS__)
-#else
-#define LOGI(...) do{ printf(__VA_ARGS__); printf("\n"); }while(0)
-#endif
+#include <tuple>
 
 namespace tmnt::resources {
-
-static inline uint32_t readLE32(const uint8_t* p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1]<<8) | ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24);
+namespace {
+constexpr uint64_t H=68, I=8, M=84;
+constexpr uint32_t MAX_CAPACITY=1000000;
+uint32_t le32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1])<<8) | (uint32_t(p[2])<<16) | (uint32_t(p[3])<<24);
 }
-
-BfType BfReader::detectType(const uint8_t* data, size_t size) {
-    if (size < 4) return BfType::Unknown;
-    if (memcmp(data, "BIG\0", 4) != 0) {
-        // Check BUG variant (sally_bf.bms)
-        if (size >= 4 && memcmp(data, "BUG\0", 4) == 0) return BfType::BugVariant;
-        if (size >= 3 && memcmp(data, "BIG", 3) == 0) return BfType::BugVariant;
-        return BfType::Unknown;
-    }
-    if (size < 12) return BfType::Unknown;
-    uint32_t v = readLE32(data+4);
-    if (v == 37) return BfType::BigV37;
-    if (v == 0x22) return BfType::BgeBf; // panzi header second word
-    // Fallback: try BGEBF layout second field 0x22
-    return BfType::BgeBf;
+std::string hex(const uint8_t* p,size_t n) {
+    std::ostringstream s; s<<std::hex<<std::setfill('0');
+    for(size_t i=0;i<n;i++) s<<std::setw(2)<<unsigned(p[i]);
+    return s.str();
 }
-
+void add(std::string& s,const std::string& v) { if(!s.empty()) s+="; "; s+=v; }
+}
+BfType BfReader::detectType(const uint8_t* p,size_t n) {
+    if(!p || n<4) return BfType::Unknown;
+    if(std::memcmp(p,"BUG\0",4)==0) return BfType::BugVariant;
+    if(std::memcmp(p,"BIG\0",4)!=0 || n<8) return BfType::Unknown;
+    // Only the observed v37 layout is implemented; unknown versions are refused.
+    return le32(p+4)==37 ? BfType::BigV37 : BfType::Unknown;
+}
 std::string BfReader::typeName(BfType t) {
-    switch(t){
-        case BfType::BigV37: return "BIG v37 (DarkArshyn/PoP SoT GOG)";
-        case BfType::BgeBf: return "BGEBF BIG\\0 0x22 (panzi/bgebf)";
-        case BfType::BugVariant: return "BUG/variant (sally_bf.bms 0x24/0x2a/0x2b)";
-        default: return "Unknown";
+    switch(t) {
+        case BfType::BigV37:return "BIG v37 candidate";
+        case BfType::BgeBf:return "BGEBF (not implemented)";
+        case BfType::BugVariant:return "BUG variant (not implemented)";
+        default:return "Unknown/unsupported";
     }
 }
-
-bool BfReader::open(const std::string& path, std::string& error) {
-    path_ = path;
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    if (!f) { error = "cannot open: " + path; return false; }
-    fileSize_ = (uint64_t)f.tellg();
-    f.seekg(0);
-    size_t toRead = (size_t)std::min<uint64_t>(fileSize_, 4096);
-    headerBuf_.resize(toRead);
-    f.read((char*)headerBuf_.data(), toRead);
-    if ((size_t)f.gcount() != toRead) { error = "short read header"; return false; }
-    opened_ = true;
-    LOGI("BfReader open %s size=%llu",  path.c_str(), (unsigned long long)fileSize_);
+bool BfReader::open(const std::string& path,std::string& error) {
+    path_=path; opened_=false;
+    std::ifstream f(path_,std::ios::binary|std::ios::ate);
+    if(!f){error="cannot open file";return false;}
+    auto end=f.tellg(); if(end<0){error="cannot determine file size";return false;}
+    fileSize_=static_cast<uint64_t>(end); opened_=true; return true;
+}
+bool BfReader::readAt(uint64_t off,void* dst,size_t len) const {
+    if(!opened_ || off>fileSize_ || len>fileSize_-off) return false;
+    std::ifstream f(path_,std::ios::binary); if(!f)return false;
+    f.seekg(static_cast<std::streamoff>(off)); if(!f)return false;
+    f.read(static_cast<char*>(dst),static_cast<std::streamsize>(len));
+    return static_cast<size_t>(f.gcount())==len;
+}
+bool BfReader::parseHeader(BfHeader& h,BfDiagnostics& d) {
+    h=BfHeader{}; d=BfDiagnostics{};
+    if(!opened_){d.errors.push_back("archive is not open");return false;}
+    if(fileSize_<H){d.errors.push_back("truncated header: expected 68 bytes");return false;}
+    uint8_t b[H]{}; if(!readAt(0,b,sizeof(b))){d.errors.push_back("short header read");return false;}
+    h.fileSize=fileSize_; h.magicHex=hex(b,4); h.type=detectType(b,sizeof(b));
+    if(h.type!=BfType::BigV37){d.warnings.push_back("unsupported signature/version; layout not guessed");return false;}
+    h.version=le32(b+4); h.entryCount=le32(b+8); h.capacity=le32(b+32);
+    h.w36=le32(b+36); h.indexOffset=le32(b+52);
+    if(h.capacity>MAX_CAPACITY)d.errors.push_back("capacity exceeds safe parser limit");
+    if(h.entryCount>h.capacity)d.errors.push_back("entryCount exceeds capacity");
+    if(h.entryCount && !h.capacity)d.errors.push_back("non-empty archive has zero capacity");
+    h.indexEnd=H+uint64_t(h.entryCount)*I;
+    h.metadataBase=H+uint64_t(h.capacity)*I;
+    h.metadataEnd=h.metadataBase+uint64_t(h.entryCount)*M;
+    if(h.indexEnd>fileSize_)d.errors.push_back("index extends beyond end of file");
+    if(h.w36!=1 || h.indexOffset!=H)d.warnings.push_back("metadata descriptor mismatch; names disabled");
+    d.headerOk=d.errors.empty(); return d.headerOk;
+}
+bool BfReader::listEntries(std::vector<BfEntry>& out,size_t limit,BfDiagnostics& d) {
+    out.clear(); BfHeader h; BfDiagnostics hd;
+    if(!parseHeader(h,hd)){d=std::move(hd);return false;} d=std::move(hd);
+    size_t count=std::min<size_t>(h.entryCount,limit);
+    if(count<h.entryCount)d.warnings.push_back("entry output limited to "+std::to_string(count)+" of "+std::to_string(h.entryCount));
+    std::set<uint32_t> ids;
+    std::vector<std::tuple<uint64_t,uint64_t,size_t>> ranges;
+    for(size_t i=0;i<count;i++){
+        uint8_t raw[8]{}; uint64_t pos=H+uint64_t(i)*I;
+        if(!readAt(pos,raw,8)){d.errors.push_back("index entry read failed");return false;}
+        BfEntry e; e.blockOffset=le32(raw); e.id=le32(raw+4);
+        if(!ids.insert(e.id).second)add(e.diagnostic,"duplicate resource ID");
+        uint64_t block=e.blockOffset;
+        if(block>fileSize_ || fileSize_-block<4)add(e.diagnostic,"size prefix is outside file");
+        else {
+            uint8_t sz[4]{}; if(!readAt(block,sz,4))add(e.diagnostic,"size prefix read failed");
+            else {
+                e.storedSize=le32(sz); uint64_t payload=block+4;
+                if(e.storedSize>fileSize_-payload){add(e.diagnostic,"stored payload extends beyond file");e.storedSize=0;}
+                else {e.offset=static_cast<uint32_t>(payload);ranges.emplace_back(block,payload+e.storedSize,i);}
+            }
+        }
+        if(h.w36==1 && h.indexOffset==H && block<h.metadataEnd)add(e.diagnostic,"block starts before end of metadata table");
+        out.push_back(std::move(e));
+    }
+    std::sort(ranges.begin(),ranges.end()); bool overlap=false;
+    for(size_t i=1;i<ranges.size();i++) if(std::get<0>(ranges[i])<std::get<1>(ranges[i-1])){
+        overlap=true; add(out[std::get<2>(ranges[i])].diagnostic,"overlapping resource blocks");
+        add(out[std::get<2>(ranges[i-1])].diagnostic,"overlapping resource blocks");
+    }
+    if(overlap)d.warnings.push_back("overlapping blocks; metadata decoding will be skipped");
     return true;
 }
-
-bool BfReader::parseHeader(BfHeader& out, BfDiagnostics& diag) {
-    if (!opened_ || headerBuf_.size() < 4) { diag.errors.push_back("not opened or too small"); return false; }
-    out.fileSize = fileSize_;
-    char hex[9]; snprintf(hex, sizeof(hex), "%02x%02x%02x%02x", headerBuf_[0], headerBuf_[1], headerBuf_[2], headerBuf_[3]);
-    out.magicHex = hex;
-
-    out.type = detectType(headerBuf_.data(), headerBuf_.size());
-    if (out.type == BfType::Unknown) {
-        diag.warnings.push_back("Unknown magic — not BIG\\0 nor BUG; TMNT variant may differ");
-        return false;
+bool BfReader::readMetadata(std::vector<BfEntry>& entries,BfDiagnostics& d) {
+    if(entries.empty())return true;
+    BfHeader h; BfDiagnostics hd; if(!parseHeader(h,hd)){d=std::move(hd);return false;} d=std::move(hd);
+    if(h.w36!=1 || h.indexOffset!=H){d.warnings.push_back("metadata descriptor mismatch; names omitted");return true;}
+    if(h.metadataEnd>fileSize_){d.warnings.push_back("metadata table extends beyond file; names omitted");return true;}
+    std::vector<std::pair<uint64_t,uint64_t>> ranges;
+    for(const auto& e:entries)if(e.storedSize && e.offset>=4)
+        ranges.emplace_back(uint64_t(e.offset)-4,uint64_t(e.offset)+e.storedSize);
+    std::sort(ranges.begin(),ranges.end());
+    for(size_t i=1;i<ranges.size();i++)if(ranges[i].first<ranges[i-1].second){
+        d.warnings.push_back("overlapping blocks; metadata omitted");return true;
     }
-    if (out.type == BfType::BigV37) {
-        if (headerBuf_.size() < 68) { diag.errors.push_back("BIG v37 header needs 68 bytes"); return false; }
-        out.version = readLE32(headerBuf_.data()+4);
-        out.entryCount = readLE32(headerBuf_.data()+8);
-        out.capacity = readLE32(headerBuf_.data()+32);
-        out.w36 = readLE32(headerBuf_.data()+36);
-        out.indexOffset = readLE32(headerBuf_.data()+52);
-        if (out.w36 != 1) diag.warnings.push_back("BIG v37 w36 !=1 (expected 1)");
-        if (out.indexOffset != 68) diag.warnings.push_back("BIG v37 indexOffset !=68 (expected 68)");
-        if (out.entryCount > out.capacity) diag.errors.push_back("entryCount > capacity");
-        diag.headerOk = diag.errors.empty();
-        return diag.headerOk || !diag.errors.empty(); // still report
+    for(const auto& r:ranges)if(r.first<h.metadataEnd && r.second>h.metadataBase){
+        d.warnings.push_back("resource block intersects metadata; names omitted");return true;
     }
-    if (out.type == BfType::BgeBf) {
-        if (headerBuf_.size() < 68) { diag.errors.push_back("BGEBF header needs 68 bytes"); return false; }
-        out.version = readLE32(headerBuf_.data()+32); // capacity reuse
-        out.capacity = readLE32(headerBuf_.data()+32);
-        out.entryCount = readLE32(headerBuf_.data()+8);
-        out.w36 = readLE32(headerBuf_.data()+36);
-        out.indexOffset = readLE32(headerBuf_.data()+52);
-        diag.headerOk = true;
-        return true;
-    }
-    diag.warnings.push_back("BugVariant — encrypted or split BF, needs sally_bf decrypt path (not implemented yet)");
-    return false;
-}
-
-bool BfReader::listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagnostics& diag) {
-    out.clear();
-    if (!opened_ || headerBuf_.size() < 68) { diag.errors.push_back("no header"); return false; }
-    BfHeader hdr; BfDiagnostics hd; parseHeader(hdr, hd);
-    if (hdr.type != BfType::BigV37 && hdr.type != BfType::BgeBf) {
-        diag.warnings.push_back("listEntries supports only BIG v37 / BGEBF for now");
-        return false;
-    }
-    std::ifstream f(path_, std::ios::binary);
-    if (!f) { diag.errors.push_back("cannot reopen for index"); return false; }
-    uint64_t indexOff = 68;
-    size_t count = std::min<size_t>(hdr.entryCount, maxEntries);
-    for (size_t i=0;i<count;i++) {
-        uint64_t pos = indexOff + i*8;
-        if (pos+8 > fileSize_) { diag.warnings.push_back("index beyond EOF"); break; }
-        f.seekg((std::streamoff)pos);
-        uint8_t buf[8]; f.read((char*)buf,8);
-        if (f.gcount()!=8) break;
-        BfEntry e;
-        e.offset = readLE32(buf);
-        e.id = readLE32(buf+4);
-        if ((uint64_t)e.offset+4 <= fileSize_) {
-            f.seekg((std::streamoff)e.offset);
-            uint8_t szbuf[4]; f.read((char*)szbuf,4);
-            if (f.gcount()==4) e.storedSize = readLE32(szbuf);
-        }
-        out.push_back(e);
-    }
-    for (size_t i=1;i<out.size();i++) {
-        if (out[i].offset < out[i-1].offset + out[i-1].storedSize && out[i-1].storedSize!=0) {
-            diag.warnings.push_back("overlap detected at index " + std::to_string(i));
-        }
-    }
-    return true;
-}
-
-bool BfReader::readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag) {
-    if (entries.empty()) return true;
-    BfHeader hdr; BfDiagnostics hd; parseHeader(hdr, hd);
-    if (hdr.type != BfType::BigV37 && hdr.type != BfType::BgeBf) {
-        diag.warnings.push_back("readMetadata supports only BIG v37/BGEBF");
-        return false;
-    }
-    if (hdr.capacity == 0 || hdr.capacity > 500000) {
-        diag.warnings.push_back("capacity suspicious: " + std::to_string(hdr.capacity));
-        return false;
-    }
-    uint64_t metaBase = 68 + (uint64_t)hdr.capacity * 8;
-    if (metaBase >= fileSize_) {
-        diag.warnings.push_back("metadata table beyond EOF (no names)");
-        return true; // not fatal — header/index still valid
-    }
-    std::ifstream f(path_, std::ios::binary);
-    if (!f) { diag.errors.push_back("cannot reopen for metadata"); return false; }
-    for (size_t i=0;i<entries.size();i++) {
-        uint64_t recOff = metaBase + (uint64_t)i * 84;
-        if (recOff + 84 > fileSize_) {
-            diag.warnings.push_back("metadata entry " + std::to_string(i) + " beyond EOF");
-            break;
-        }
-        f.seekg((std::streamoff)recOff);
-        uint8_t rec[84]; f.read((char*)rec,84);
-        if (f.gcount()!=84) break;
-        uint32_t rawSize = readLE32(rec+0);
-        entries[i].rawSizeMeta = rawSize & 0x7FFFFFFF;
-        bool highBit = (rawSize & 0x80000000) != 0;
-        if (highBit) entries[i].diagnostic = "high-bit set (not proof of compression)";
-        // 20..83 is 64-byte name slot per DarkArshyn spec
-        const uint8_t* namePtr = rec + 20;
-        // Find NUL
-        size_t namelen = 0;
-        while (namelen < 64 && namePtr[namelen] != 0) namelen++;
-        if (namelen == 0 || namelen == 64) {
-            // invalid — keep hex diagnostic
-            std::ostringstream oss;
-            oss << "invalid name (empty or no NUL) raw=";
-            for(int k=0;k<64;k++) oss<< std::hex<< std::setw(2)<< std::setfill('0')<<(int)namePtr[k];
-            entries[i].hasName = false;
-            entries[i].name = "";
-            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
-            entries[i].diagnostic += oss.str();
-            diag.warnings.push_back("entry " + std::to_string(i) + " invalid name");
-            continue;
-        }
-        // Validate printable ASCII
-        bool printable = true;
-        for(size_t k=0;k<namelen;k++){
-            uint8_t c = namePtr[k];
-            if (c < 32 || c > 126) { printable=false; break; }
-        }
-        if (!printable) {
-            std::ostringstream oss;
-            oss << "non-printable name raw=";
-            for(size_t k=0;k<namelen;k++) oss<< std::hex<< std::setw(2)<< std::setfill('0')<<(int)namePtr[k];
-            entries[i].hasName = false;
-            entries[i].name = "";
-            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
-            entries[i].diagnostic += oss.str();
-            diag.warnings.push_back("entry " + std::to_string(i) + " non-printable name");
-            continue;
-        }
-        entries[i].name.assign((const char*)namePtr, namelen);
-        entries[i].hasName = true;
-        // Verify rawSize low 31 bits vs storedSize prefix if available
-        if (entries[i].storedSize != 0 && entries[i].rawSizeMeta != entries[i].storedSize) {
-            if (!entries[i].diagnostic.empty()) entries[i].diagnostic += "; ";
-            entries[i].diagnostic += "rawSizeMeta != storedSize";
-            diag.warnings.push_back("entry " + std::to_string(i) + " size mismatch");
-        }
+    for(size_t i=0;i<entries.size();i++){
+        uint8_t rec[M]{}; uint64_t pos=h.metadataBase+uint64_t(i)*M;
+        if(!readAt(pos,rec,sizeof(rec))){d.warnings.push_back("metadata record read failed");continue;}
+        uint32_t raw=le32(rec); entries[i].rawSizeMeta=raw&0x7fffffffU;
+        entries[i].highBitSet=(raw&0x80000000U)!=0;
+        entries[i].metadataWords={le32(rec+4),le32(rec+8),le32(rec+12),le32(rec+16)};
+        if(entries[i].highBitSet)add(entries[i].diagnostic,"high bit set; compression not inferred");
+        if(entries[i].storedSize && entries[i].rawSizeMeta!=entries[i].storedSize)
+            add(entries[i].diagnostic,"metadata raw size differs from stored size");
+        const uint8_t* name=rec+20; size_t n=0; while(n<64 && name[n])n++;
+        bool valid=n>0 && n<64;
+        for(size_t j=0;valid && j<n;j++)valid=name[j]>=0x20 && name[j]<=0x7e;
+        if(!valid){add(entries[i].diagnostic,"invalid name field raw="+hex(name,64));entries[i].name.clear();entries[i].hasName=false;}
+        else {entries[i].name.assign(reinterpret_cast<const char*>(name),n);entries[i].hasName=true;}
     }
     return true;
 }
-
 } // namespace tmnt::resources

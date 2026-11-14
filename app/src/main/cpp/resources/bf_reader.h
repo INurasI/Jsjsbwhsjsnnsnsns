@@ -1,69 +1,41 @@
 #pragma once
-// Stage 5 — Resource loader. Metadata-only, no game data bundled.
-// Follows DarkArshyn BIG v37 + panzi/bgebf specs, with diagnostics (no invented names).
-// TMNT PC variant unknown — parser reports type & diagnostics, does not assume.
-
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace tmnt::resources {
-
-enum class BfType {
-    Unknown,
-    BigV37,   // DarkArshyn: BIG\0 ver37, index 68, 84-byte metadata
-    BgeBf,    // panzi: BIG\0 0x22 ... 0x71003FF9
-    BugVariant // sally_bf.bms BUG / 0x24/0x2a/0x2b variants (encrypted)
-};
-
+enum class BfType { Unknown, BigV37, BgeBf, BugVariant };
 struct BfHeader {
     BfType type = BfType::Unknown;
-    uint32_t version = 0;      // for v37
-    uint32_t entryCount = 0;   // active entries
-    uint32_t capacity = 0;     // table size at 32
-    uint32_t w36 = 0;          // must be 1 for v37
-    uint32_t indexOffset = 0;  // must be 68 for v37
-    uint64_t fileSize = 0;
-    std::string magicHex; // first 4 bytes hex
+    uint32_t version = 0, entryCount = 0, capacity = 0, w36 = 0, indexOffset = 0;
+    uint64_t fileSize = 0, indexEnd = 0, metadataBase = 0, metadataEnd = 0;
+    std::string magicHex;
 };
-
 struct BfEntry {
-    uint32_t offset = 0;      // PayloadOffset = BlockOffset+4
-    uint32_t id = 0;          // numeric ID (v37) or file index
-    uint32_t storedSize = 0;  // size prefix at block
-    uint32_t rawSizeMeta = 0; // metadata[0] raw size (high bit separate)
-    std::string name;         // only if valid ASCII NUL-terminated, else hex diagnostic
-    bool hasName = false;
-    std::string diagnostic;   // e.g., overlap, invalid name, high-bit
+    uint32_t blockOffset = 0;
+    uint32_t offset = 0; // payload offset = blockOffset + 4
+    uint32_t id = 0, storedSize = 0, rawSizeMeta = 0;
+    bool highBitSet = false, hasName = false;
+    std::vector<uint32_t> metadataWords;
+    std::string name, diagnostic;
 };
-
 struct BfDiagnostics {
     bool headerOk = false;
-    std::vector<std::string> warnings;
-    std::vector<std::string> errors;
+    std::vector<std::string> warnings, errors;
 };
-
 class BfReader {
 public:
-    BfReader() = default;
-    ~BfReader() = default;
-
-    // POSIX path (host test). On Android, caller passes FD + size via SAF.
     bool open(const std::string& path, std::string& error);
     bool parseHeader(BfHeader& out, BfDiagnostics& diag);
     bool listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagnostics& diag);
-    // 5.1: 84-byte metadata table — only if capacity valid; names validated per DarkArshyn contract
     bool readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag);
-
-    // Helpers
     static BfType detectType(const uint8_t* data, size_t size);
-    static std::string typeName(BfType t);
-
+    static std::string typeName(BfType type);
 private:
+    bool readAt(uint64_t offset, void* destination, size_t length) const;
     std::string path_;
-    std::vector<uint8_t> headerBuf_; // first 4KB
     uint64_t fileSize_ = 0;
     bool opened_ = false;
 };
-
 } // namespace tmnt::resources
