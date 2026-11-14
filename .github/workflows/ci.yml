@@ -81,12 +81,35 @@ jobs:
             echo "log published"
           fi
 
+      - name: Locate APK outputs
+        if: always()
+        id: locate
+        run: |
+          set -e
+          mkdir -p logs
+          {
+            echo "run=${GITHUB_RUN_ID}"
+            find app/build/outputs -type f -name "*.apk" -exec ls -la {} \;
+          } > "logs/apk-list-${GITHUB_RUN_ID}.txt"
+          APK=$(find app/build/outputs -type f -name "*.apk" | head -1 || true)
+          echo "apk=${APK}" >> "logs/apk-list-${GITHUB_RUN_ID}.txt"
+          echo "path=${APK}" >> "$GITHUB_OUTPUT"
+          git config user.email "ci@github.actions"
+          git config user.name "CI"
+          git fetch origin ci-build-logs || true
+          git checkout -B ci-build-logs origin/ci-build-logs 2>/dev/null || git checkout -B ci-build-logs
+          git add logs
+          if ! git diff --cached --quiet; then
+            git commit -m "ci: apk listing for run ${GITHUB_RUN_ID}" || true
+            git push origin ci-build-logs:ci-build-logs || true
+          fi
+
       - name: Upload APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-debug-arm64
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.locate.outputs.path }}
           if-no-files-found: error
 
   validate:
