@@ -16,7 +16,7 @@ The target is the **Windows PC release**, not the Xbox 360, PS2, PSP, DS, or Gam
 | Executable | 32-bit x86 | [PCGamingWiki technical information](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Audio | DirectSound3D | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Video | Bink | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
-| Config | `TMNTConfig.ini`; hardware settings under `%APPDATA%\\TMNT\\Hardware.ini` | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
+| Config | `TMNTConfig.ini`; hardware settings under `%APPDATA%\TMNT\Hardware.ini` | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 
 A developer interview explicitly refers to the Jade engine and says it provided a head start, while noting that the game's movement and animation/input mechanics were adapted for TMNT. That is a warning against assuming that another Jade game's gameplay systems can simply be reused.
 
