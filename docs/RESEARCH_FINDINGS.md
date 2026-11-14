@@ -109,7 +109,13 @@ Task asks: structure, `.dat` inner layout.
 
 `.dat` is a *payload* extension inside the BF, not a format by itself. Each `.dat` can hold different resource types (models, textures, scripts). One extractor cannot be assumed universal across regions/releases — per-task note: *"Один ойын нұсқасына арналған extractor басқа нұсқамен үйлеседі деп болжама"*.
 
-**Status:** `turtles.bf` existence is probable; internal layout is **unknown**.
+**Internet-learned update (2026-11-14, no local file — from public specs only):**
+
+* `panzi/bgebf` documents the **Beyond Good and Evil** BF layout extracted from `bfbs.c` (hcs64): `BIG\0` magic, 68-byte little-endian header (`0x22`, file/dir counts repeated, `0x71003FF9`, offset table at 68), 8-byte offset entries, `0x54`-byte filename entries with 64-char names — BSD-licensed reference, not a claim that TMNT PC uses identical offsets [panzi/bgebf](https://github.com/panzi/bgebf).
+* `RetingencyPlan/le_quickbms_script_compendium/sally_bf.bms` (54 KB, 1340 lines) explicitly lists **TMNT** among Jade BigFile titles handling `BIG`/`BUG` with tabbed `file`/`folder` fields, `entry_info_size 0x54`, `bigfile_parameters` variants `0x24`/`0x2a`/`0x2b` (extra header bytes for encrypted/fat variants) — but that list is a *candidate set*, not proof of byte-identical PC `turtles.bf` layout, and the script handles split-BF Xbox cases TMNT PC likely does not use [sally_bf.bms](https://github.com/RetingencyPlan/le_quickbms_script_compendium/blob/master/sally_bf.bms).
+* New tool `tools/tmnt_bf_inspect.py` implements a **read-only** header check against the BGEBF spec and prints predicted table offsets only as *hypotheses*; a non-`BIG\0` result is treated as potential `BUG` encrypted or TMNT variant, not an error. No game data is dumped or committed.
+
+**Status:** `turtles.bf` existence is probable; internal layout is **unknown** (now with a testable BGEBF hypothesis and inspector).
 
 ### 4.2 `sound.big` + `sound.fat`
 

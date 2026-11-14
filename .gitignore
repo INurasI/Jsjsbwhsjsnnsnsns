@@ -1,0 +1,31 @@
+# Build outputs — never commit
+build/
+out/
+dist/
+*.apk
+*.aab
+*.so
+*.o
+*.a
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+.venv/
+venv/
+.idea/
+.gradle/
+local.properties
+
+# Game data — proprietary, user-supplied only
+*.bf
+*.big
+*.fat
+*.bik
+*.dat
+tmnt-inventory.json
+*.inventory.json
+
+# Tool temp
+/tmp/
+/tmp_*/
