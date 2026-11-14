@@ -29,4 +29,28 @@
 ## Current state
 
 * `tools/tmnt_inventory.py` was self-tested on a dummy folder (`/tmp/tmnt_test`): 2 files found, PE correctly flagged as `Missing DOS MZ header` for a 0-byte fake EXE. Real EXE test is pending a local TMNT install.
-* No Android compilation test has been run — there is no `app/` project yet, which is intentional.
+* No Android compilation test has been run on device yet — `./gradlew assembleDebug` is pending a local Android SDK/NDK setup.
+
+## Stage 13 — host smoke tests (implemented)
+
+A single test runner (`app/src/main/cpp/testing/test_runner.cpp`) executes every
+stage's smoke test in one process and emits a structured PASS/FAIL log.
+Wired to JNI as `nativeRunTests()` — callable from the app; log also goes to logcat.
+
+**Latest host run (2026-11-14):**
+
+```
+[PASS] stage7/scene_character_camera — 3 objects, 7 bones, fov 59.379082
+[PASS] stage8/collision_physics — fall from 1.87m lands y=0 at frame 27
+[PASS] stage8/save_system — save/load roundtrip levelId+pos ok, checksum verified by load
+[PASS] stage8/gameplay_loop — move+jump+land ok, landed frame 35
+[PASS] stage10/input_manager — stick in/out, attack zone, gamepad buttons ok
+[PASS] stage9/audio_engine — init/load/play/stop/pause-resume ok (PCM s16le, no resampler)
+[PASS] stage11/perf_sampler — 100 frames sampled, avg 0.000071ms, fps 14092447.8
+[PASS] stage12/game_loop — 66 frames move+jump+land, perf sampled ok
+=== summary: 8 pass, 0 fail, 8 total ===
+```
+
+All tests are synthetic — no proprietary game data. FPS numbers here are host
+synthetic-scene only and are NOT device claims. Real on-device FPS comes from
+`adb shell dumpsys gfxinfo` + in-engine counter once a real scene renders.

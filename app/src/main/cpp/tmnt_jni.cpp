@@ -6,6 +6,7 @@
 #include "renderer/stub_renderer.h"
 #include "input/input.h"
 #include "game/game_loop.h"
+#include "testing/test_runner.h"
 
 #define LOG_TAG "TMNT2007"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -150,6 +151,14 @@ Java_com_tmnt2007_port_MainActivity_nativeLoopPerfReport(JNIEnv* env, jobject /*
     oss << "frames=" << p.frames << " avg=" << p.avgMs << "ms p95=" << p.p95Ms << "ms fps=" << p.fps;
     LOGI("Loop perf: %s", oss.str().c_str());
     return env->NewStringUTF(oss.str().c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeRunTests(JNIEnv* env, jobject /*thiz*/) {
+    auto results = tmnt::testing::runAllStages();
+    std::string log = tmnt::testing::formatLog(results);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", log.c_str());
+    return env->NewStringUTF(log.c_str());
 }
 
 } // extern "C"

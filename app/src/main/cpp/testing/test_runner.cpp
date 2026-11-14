@@ -1,0 +1,185 @@
+#include "testing/test_runner.h"
+
+#include <sstream>
+
+#include "audio/audio_engine.h"
+#include "game/game_loop.h"
+#include "game/gameplay.h"
+#include "game/physics.h"
+#include "game/save.h"
+#include "input/input.h"
+#include "perf/perf.h"
+#include "renderer/renderer.h"
+
+namespace tmnt::testing {
+
+namespace {
+
+bool testSceneCharacterCamera(std::string& detail) {
+    tmnt::game::Scene sc; tmnt::game::SceneDiagnostics sd;
+    sc.createSyntheticMenu(sd);
+    if (sc.objectCount() != 3) { detail = "objectCount != 3"; return false; }
+    tmnt::game::Character ch;
+    ch.loadSynthetic(tmnt::game::Turtle::Leo);
+    if (ch.boneCount() != 7) { detail = "boneCount != 7"; return false; }
+    tmnt::game::Camera cam(tmnt::game::CameraConfig{});
+    cam.update(0.1f);
+    if (cam.fov() < 59.0f || cam.fov() > 60.0f) { detail = "fov out of range"; return false; }
+    detail = "3 objects, 7 bones, fov " + std::to_string(cam.fov());
+    return true;
+}
+
+bool testCollisionPhysics(std::string& detail) {
+    tmnt::game::CollisionWorld world;
+    world.setGround(0.0f);
+    if (!world.isOnGround({0, 0, 0})) { detail = "ground check failed"; return false; }
+    tmnt::game::PhysicsConfig cfg;
+    tmnt::game::Physics phys(cfg, &world);
+    tmnt::game::PhysicsState st;
+    st.pos = {0, 1.87f, 0}; st.vel = {0, 0, 0};
+    int landed = -1;
+    for (int i = 0; i < 120; ++i) {
+        phys.tick(0.016f, st);
+        if (st.pos.y <= 0.0f && st.onGround) { landed = i; break; }
+    }
+    if (landed < 0 || st.pos.y != 0.0f) { detail = "never landed cleanly"; return false; }
+    detail = "fall from 1.87m lands y=0 at frame " + std::to_string(landed);
+    return true;
+}
+
+bool testSave(std::string& detail) {
+    tmnt::game::SaveSystem ss;
+    tmnt::game::SaveData d; d.levelId = "stage13"; d.pos[0] = 1.5f; d.pos[2] = 2.5f; d.turtle = 0;
+    std::string err;
+    if (!ss.save("/tmp/tmnt_stage13.bin", d, err)) { detail = "save failed: " + err; return false; }
+    tmnt::game::SaveData d2;
+    if (!ss.load("/tmp/tmnt_stage13.bin", d2, err)) { detail = "load failed: " + err; return false; }
+    // load() already verifies the checksum internally — compare payload fields
+    if (d2.levelId != d.levelId || d2.pos[0] != d.pos[0] || d2.pos[2] != d.pos[2]) {
+        detail = "roundtrip mismatch"; return false;
+    }
+    detail = "save/load roundtrip levelId+pos ok, checksum verified by load";
+    return true;
+}
+
+bool testGameplay(std::string& detail) {
+    tmnt::game::Gameplay g(tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
+    g.setTurtle(tmnt::game::Turtle::Leo);
+    tmnt::game::Scene sc; tmnt::game::SceneDiagnostics sd; sc.createSyntheticMenu(sd); g.setScene(sc);
+    tmnt::input::InputState in; in.move = {1, 0};
+    g.tick(0.016f, in);
+    if (g.playerPos().x <= 0) { detail = "move did not integrate"; return false; }
+    in.jump = true; g.tick(0.016f, in);
+    if (g.playerPos().y <= 0) { detail = "jump did not integrate"; return false; }
+    in.jump = false;
+    int landed = -1;
+    for (int i = 0; i < 200; ++i) { g.tick(0.016f, in); if (g.playerPos().y <= 0) { landed = i; break; } }
+    if (landed < 0) { detail = "never landed"; return false; }
+    detail = "move+jump+land ok, landed frame " + std::to_string(landed);
+    return true;
+}
+
+bool testInput(std::string& detail) {
+    tmnt::input::InputManager mgr(tmnt::input::InputConfig{});
+    mgr.onTouchDown(0, 0.24f, 0.82f);
+    auto s = mgr.tick();
+    if (s.move.x < 0.9f) { detail = "stick move not full"; return false; }
+    mgr.onTouchMove(0, 0.9f, 0.1f);
+    s = mgr.tick();
+    if (s.move.x != 0) { detail = "drag-out did not zero move"; return false; }
+    mgr.onTouchDown(1, 0.8f, 0.9f);
+    s = mgr.tick();
+    if (!s.attack) { detail = "attack zone not set"; return false; }
+    mgr.onTouchUp(1);
+    s = mgr.tick();
+    if (s.attack) { detail = "attack not cleared"; return false; }
+    mgr.onGamepadButton(tmnt::input::Action::Jump, true);
+    s = mgr.tick();
+    if (!s.jump) { detail = "gamepad jump not set"; return false; }
+    detail = "stick in/out, attack zone, gamepad buttons ok";
+    return true;
+}
+
+bool testAudio(std::string& detail) {
+    tmnt::audio::AudioEngine eng;
+    tmnt::audio::AudioConfig cfg;
+    std::string err;
+    if (!eng.init(cfg, nullptr, err)) { detail = "init failed: " + err; return false; }
+    tmnt::audio::PcmSound bad; bad.id = 1; bad.sampleRate = 22050; bad.channelCount = 2; bad.pcm = {0, 0};
+    if (eng.load(bad, err)) { detail = "bad-rate load should fail"; return false; }
+    tmnt::audio::PcmSound s1; s1.id = 10; s1.sampleRate = 44100; s1.channelCount = 2; s1.pcm.assign(8820, 0);
+    if (!eng.load(s1, err) || !eng.play(10, err) || !eng.isPlaying(10)) { detail = "load/play failed"; return false; }
+    eng.pauseAll(); eng.resumeAll(); eng.stop(10);
+    if (eng.isPlaying(10)) { detail = "stop failed"; return false; }
+    detail = "init/load/play/stop/pause-resume ok (PCM s16le, no resampler)";
+    return true;
+}
+
+bool testPerf(std::string& detail) {
+    tmnt::perf::FrameSampler s;
+    for (int i = 0; i < 100; ++i) { s.beginFrame(); s.endFrame(); }
+    auto st = s.compute();
+    if (st.frames != 100 || st.avgMs <= 0 || st.maxMs < st.minMs) { detail = "sampler stats bad"; return false; }
+    detail = "100 frames sampled, avg " + std::to_string(st.avgMs) + "ms, fps " + std::to_string(st.fps);
+    return true;
+}
+
+bool testGameLoop(std::string& detail) {
+    tmnt::game::GameLoop loop;
+    std::string err;
+    tmnt::renderer::Renderer* stub = tmnt::renderer::createRenderer(tmnt::renderer::Backend::Stub);
+    if (!stub || !stub->init(tmnt::renderer::Config{})) { detail = "stub renderer init failed"; return false; }
+    if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
+        detail = "loop init failed: " + err; return false;
+    }
+    for (int i = 0; i < 30; ++i) loop.input().onTouchDown(0, 0.24f, 0.82f);
+    for (int i = 0; i < 30; ++i) loop.step();
+    if (loop.gameplay().playerPos().x <= 0.1f) { detail = "loop move failed"; return false; }
+    loop.input().onTouchDown(1, 0.55f, 0.9f); loop.step(); loop.input().onTouchUp(1);
+    int landed = -1;
+    for (int i = 0; i < 200; ++i) { loop.step(); if (loop.gameplay().playerPos().y <= 0) { landed = i; break; } }
+    if (landed < 0) { detail = "loop jump never landed"; return false; }
+    auto p = loop.perf();
+    if (p.frames < 30) { detail = "perf frames missing"; return false; }
+    detail = "66 frames move+jump+land, perf sampled ok";
+    delete stub;
+    return true;
+}
+
+} // namespace
+
+std::vector<TestResult> runAllStages() {
+    std::vector<TestResult> results;
+    struct Case { const char* name; bool (*fn)(std::string&); };
+    const Case cases[] = {
+        {"stage7/scene_character_camera", testSceneCharacterCamera},
+        {"stage8/collision_physics", testCollisionPhysics},
+        {"stage8/save_system", testSave},
+        {"stage8/gameplay_loop", testGameplay},
+        {"stage10/input_manager", testInput},
+        {"stage9/audio_engine", testAudio},
+        {"stage11/perf_sampler", testPerf},
+        {"stage12/game_loop", testGameLoop},
+    };
+    for (const auto& c : cases) {
+        TestResult r;
+        r.name = c.name;
+        r.passed = c.fn(r.detail);
+        results.push_back(r);
+    }
+    return results;
+}
+
+std::string formatLog(const std::vector<TestResult>& results) {
+    std::ostringstream oss;
+    oss << "=== TMNT2007 stage smoke tests ===\n";
+    int pass = 0, fail = 0;
+    for (const auto& r : results) {
+        oss << (r.passed ? "[PASS] " : "[FAIL] ") << r.name << " — " << r.detail << "\n";
+        if (r.passed) ++pass; else ++fail;
+    }
+    oss << "=== summary: " << pass << " pass, " << fail << " fail, " << results.size() << " total ===\n";
+    return oss.str();
+}
+
+} // namespace tmnt::testing

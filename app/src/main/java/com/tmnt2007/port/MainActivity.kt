@@ -134,6 +134,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoopStep()
     external fun nativeLoopPerfReport(): String
 
+    // Stage 13 — test runner (returns structured PASS/FAIL log)
+    external fun nativeRunTests(): String
+
     companion object {
         private const val TAG = "TMNT2007"
         init {

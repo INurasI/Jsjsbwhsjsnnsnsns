@@ -19,6 +19,7 @@ add_library(tmnt2007 SHARED
     audio/audio_engine.cpp
     input/input.cpp
     perf/perf.cpp
+    testing/test_runner.cpp
     game/scene.cpp
     game/character.cpp
     game/camera.cpp
