@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
                 содержимое ресурсов не декодируется, оригинальный игровой процесс ещё не работает.
             """.trimIndent()
             textSize = 13f
-            textIsSelectable = true
+            setTextIsSelectable(true)
             setPadding(24, 24, 24, 24)
         }
 
