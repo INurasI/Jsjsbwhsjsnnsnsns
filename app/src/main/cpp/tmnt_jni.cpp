@@ -448,7 +448,8 @@ Java_com_tmnt2007_port_MainActivity_nativeOpenBfFromFolder(JNIEnv* env, jobject 
                 if (!dg.warnings.empty())
                     for (const auto& w : dg.warnings) oss << "  warn: " << w << "\n";
                 msg = oss.str();
-                LOGI("nativeOpenBfFromFolder: %s", tmnt::resources::BfReader::typeName(hdr.type));
+                const std::string typeName = tmnt::resources::BfReader::typeName(hdr.type);
+                LOGI("nativeOpenBfFromFolder: %s", typeName.c_str());
             }
         }
     }
