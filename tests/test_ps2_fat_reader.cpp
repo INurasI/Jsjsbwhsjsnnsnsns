@@ -32,6 +32,21 @@ std::string parse(const std::vector<uint8_t>& bytes, bool& ok) {
     close(fd); unlink(name);
     return ok ? tmnt::resources::Ps2FatReader::formatReport(report, UINT64_MAX) : error;
 }
+std::string parseRange(const std::vector<uint8_t>& bytes, uint64_t base, bool& ok) {
+    char name[] = "/tmp/tmnt-ps2-fat-range-XXXXXX";
+    const int fd = mkstemp(name);
+    assert(fd >= 0);
+    std::vector<uint8_t> wrapped;
+    if (base < 1024 * 1024) wrapped.assign(static_cast<size_t>(base), 0xa5);
+    wrapped.insert(wrapped.end(), bytes.begin(), bytes.end());
+    assert(write(fd, wrapped.data(), wrapped.size()) == static_cast<ssize_t>(wrapped.size()));
+    tmnt::resources::Ps2FatReader reader;
+    tmnt::resources::Ps2FatReport report;
+    std::string error;
+    ok = reader.parseFdRange(fd, base, bytes.size(), report, error);
+    close(fd); unlink(name);
+    return ok ? tmnt::resources::Ps2FatReader::formatReport(report, UINT64_MAX) : error;
+}
 }
 
 int main() {
@@ -57,6 +72,11 @@ int main() {
     truncated.pop_back();
     const std::string truncatedError = parse(truncated, ok);
     assert(!ok && truncatedError.find("длина имени") != std::string::npos);
+
+    const std::string ranged = parseRange(record(0, 0, 10, "sound/range.sb1"), 777, ok);
+    assert(ok && ranged.find("sound/range.sb1") != std::string::npos);
+    const std::string overflow = parseRange(record(0, 0, 10, "sound/a.sb1"), UINT64_MAX - 5, ok);
+    assert(!ok && overflow.find("переполняет") != std::string::npos);
     std::puts("PS2 SOUNDPS2.FAT reader tests passed");
     return 0;
 }

@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
 
         reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — нативный порт для Android
+                TMNT (2007) — исследовательский прототип Android
                 Игровой прототип. Оригинальные ресурсы игры ещё не подключены.
 
                 $version

@@ -126,7 +126,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with Russian UI and direct SAF ISO9660 metadata inspection (no 4 GB extraction). This is not yet a playable TMNT port: the PS2 ELF is never executed and original game assets are not rendered. Commit ${GITHUB_SHA}." \
+            --notes "ARM64 debug APK with Russian UI and direct SAF ISO9660 inspection. It reads SOUNDPS2.FAT and probes the TURTLES.BF index inside the ISO by file ranges; no 4 GB copy/extraction. This is not yet a playable TMNT port: the PS2 ELF is never executed and original game assets are not rendered. Commit ${GITHUB_SHA}." \
             "$APK"
 
   validate:
@@ -162,7 +162,8 @@ jobs:
             -o /tmp/test_ps2_fat_reader
           /tmp/test_ps2_fat_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
-            app/src/main/cpp/resources/ps2_iso_reader.cpp tests/test_ps2_iso_reader.cpp \
+            app/src/main/cpp/resources/ps2_iso_reader.cpp app/src/main/cpp/resources/bf_reader.cpp \
+            app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_iso_reader.cpp \
             -o /tmp/test_ps2_iso_reader
           /tmp/test_ps2_iso_reader
           mkdir -p /tmp/unshield-objects

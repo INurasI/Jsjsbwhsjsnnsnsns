@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <sstream>
+#include <sys/stat.h>
 #include <utility>
 #include <unistd.h>
 
@@ -21,6 +22,10 @@ bool readExactAt(int fd, uint64_t offset, void* target, size_t bytes) {
     }
     return true;
 }
+bool readExactAtRange(int fd, uint64_t baseOffset, uint64_t offset, void* target, size_t bytes) {
+    if (baseOffset > UINT64_MAX - offset) return false;
+    return readExactAt(fd, baseOffset + offset, target, bytes);
+}
 bool safeRelativePath(const std::string& path) {
     if (path.empty() || path.front() == '/' || path.front() == '\\') return false;
     if (path.size() >= 2 && path[1] == ':') return false;
@@ -37,11 +42,21 @@ bool safeRelativePath(const std::string& path) {
 }
 
 bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::string& error) const {
+    return parseFdRange(fd, 0, tableSize, out, error);
+}
+
+bool Ps2FatReader::parseFdRange(int fd, uint64_t baseOffset, uint64_t tableSize,
+                                Ps2FatReport& out, std::string& error) const {
     out = Ps2FatReport{};
     out.tableBytes = tableSize;
     if (fd < 0) { error = "Неверный файловый дескриптор SOUNDPS2.FAT."; return false; }
+    if (baseOffset > UINT64_MAX - tableSize) { error = "Диапазон SOUNDPS2.FAT переполняет смещение."; return false; }
     if (tableSize < 20) { error = "Файл SOUNDPS2.FAT короче одной записи."; return false; }
     if (tableSize > kMaxTableBytes) { error = "SOUNDPS2.FAT превышает лимит разбора 64 МиБ."; return false; }
+    struct stat st{};
+    if (::fstat(fd, &st) == 0 && st.st_size > 0 && baseOffset + tableSize > static_cast<uint64_t>(st.st_size)) {
+        error = "Диапазон SOUNDPS2.FAT выходит за границы файла."; return false;
+    }
 
     uint64_t position = 0;
     while (position < tableSize) {
@@ -54,7 +69,7 @@ bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::s
             return false;
         }
         uint8_t header[20]{};
-        if (!readExactAt(fd, position, header, sizeof(header))) {
+        if (!readExactAtRange(fd, baseOffset, position, header, sizeof(header))) {
             error = "Не удалось прочитать заголовок FAT по смещению " + std::to_string(position) + ".";
             return false;
         }
@@ -72,7 +87,7 @@ bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::s
             return false;
         }
         std::string name(nameBytes, '\0');
-        if (!readExactAt(fd, position + 20, name.data(), nameBytes)) {
+        if (!readExactAtRange(fd, baseOffset, position + 20, name.data(), nameBytes)) {
             error = "Не удалось прочитать путь из записи FAT.";
             return false;
         }

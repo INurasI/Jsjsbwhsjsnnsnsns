@@ -1,4 +1,6 @@
 #include "ps2_iso_reader.h"
+#include "bf_reader.h"
+#include "ps2_fat_reader.h"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -46,6 +48,10 @@ std::string trimIsoField(const uint8_t* p, size_t n) {
     size_t start = 0;
     while (start < n && p[start] == ' ') ++start;
     return std::string(reinterpret_cast<const char*>(p + start), n - start);
+}
+std::string leafName(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 std::string normalizeName(std::string name) {
     for (char& c : name) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
@@ -225,8 +231,62 @@ bool Ps2IsoReader::inspectFd(int fd, uint64_t imageBytes, Ps2IsoReport& out, std
     }
 
     const auto cnf = std::find_if(out.recognized.begin(), out.recognized.end(), [](const Ps2IsoFile& f) {
-        return !f.directory && normalizeName(f.path.substr(f.path.find_last_of('/') == std::string::npos ? 0 : f.path.find_last_of('/') + 1)) == "SYSTEM.CNF";
+        return !f.directory && normalizeName(leafName(f.path)) == "SYSTEM.CNF";
     });
+    const auto soundFat = std::find_if(out.recognized.begin(), out.recognized.end(), [](const Ps2IsoFile& f) {
+        return !f.directory && normalizeName(leafName(f.path)) == "SOUNDPS2.FAT";
+    });
+    const auto soundBig = std::find_if(out.recognized.begin(), out.recognized.end(), [](const Ps2IsoFile& f) {
+        return !f.directory && normalizeName(leafName(f.path)) == "SOUNDPS2.BIG";
+    });
+    if (soundFat != out.recognized.end()) {
+        const uint64_t offset = uint64_t(soundFat->extentLba) * blockLe;
+        Ps2FatReader fatReader;
+        Ps2FatReport fatReport;
+        std::string fatError;
+        if (fatReader.parseFdRange(fd, offset, soundFat->sizeBytes, fatReport, fatError)) {
+            const uint64_t bigBytes = soundBig == out.recognized.end() ? UINT64_MAX : soundBig->sizeBytes;
+            out.soundIndexReport = Ps2FatReader::formatReport(fatReport, bigBytes, 24);
+        } else {
+            out.soundIndexReport = "Индекс звука SOUNDPS2.FAT не разобран: " + fatError + "\n";
+        }
+    }
+    const auto turtlesBf = std::find_if(out.recognized.begin(), out.recognized.end(), [](const Ps2IsoFile& f) {
+        return !f.directory && normalizeName(leafName(f.path)) == "TURTLES.BF";
+    });
+    if (turtlesBf != out.recognized.end()) {
+        const uint64_t offset = uint64_t(turtlesBf->extentLba) * blockLe;
+        BfReader archive;
+        std::string openError;
+        if (!archive.openFdRange(fd, offset, turtlesBf->sizeBytes, openError)) {
+            out.turtlesBfReport = "TURTLES.BF: не удалось открыть диапазон внутри ISO: " + openError + "\n";
+        } else {
+            BfHeader header;
+            BfDiagnostics diagnostics;
+            if (!archive.parseHeader(header, diagnostics)) {
+                out.turtlesBfReport = "TURTLES.BF: формат не распознан поддерживаемым парсером (сигнатура " + header.magicHex +
+                    ", версия " + std::to_string(header.version) + "). Заголовок не интерпретирован.\n";
+            } else {
+                std::vector<BfEntry> entries;
+                if (!archive.listEntries(entries, 24, diagnostics)) {
+                    out.turtlesBfReport = "TURTLES.BF: заголовок BIG v37 распознан, но индекс не прочитан.\n";
+                } else {
+                    BfDiagnostics metadataDiagnostics;
+                    archive.readMetadata(entries, metadataDiagnostics);
+                    std::ostringstream details;
+                    details << "TURTLES.BF: кандидат BIG v" << header.version << "; ресурсов в индексе: "
+                            << header.entryCount << "; показаны первые " << entries.size() << " записей:\n";
+                    for (const auto& entry : entries) {
+                        details << "  ID=" << entry.id << " смещение=" << entry.offset << " размер=" << entry.storedSize;
+                        if (entry.hasName) details << " имя=" << entry.name;
+                        if (!entry.diagnostic.empty()) details << " [" << entry.diagnostic << "]";
+                        details << "\n";
+                    }
+                    out.turtlesBfReport = details.str();
+                }
+            }
+        }
+    }
     if (cnf != out.recognized.end() && cnf->sizeBytes <= 4096) {
         std::vector<uint8_t> data(cnf->sizeBytes);
         const uint64_t offset = uint64_t(cnf->extentLba) * blockLe;
@@ -251,8 +311,10 @@ std::string Ps2IsoReader::formatReport(const Ps2IsoReport& report) {
         if (file.flags & 0x80) out << "  [многочастный файл: пока не поддержан]";
         out << "\n";
     }
+    if (!report.soundIndexReport.empty()) out << "\n" << report.soundIndexReport;
+    if (!report.turtlesBfReport.empty()) out << "\n" << report.turtlesBfReport;
     if (report.scanLimited) out << "\nДостигнут лимит безопасного обхода; часть содержимого могла остаться непроверенной.\n";
-    out << "\nФайлы не распаковывались. ELF PS2 не запускался; это только проверка структуры ISO.\n";
+    out << "\nФайлы не распаковывались. Считаны только метаданные FAT/BF и SYSTEM.CNF; ELF PS2 не запускался.\n";
     return out.str();
 }
 } // namespace tmnt::resources

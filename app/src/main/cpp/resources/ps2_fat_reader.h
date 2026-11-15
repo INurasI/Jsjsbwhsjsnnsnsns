@@ -30,6 +30,8 @@ public:
     static constexpr size_t kMaxEntries = 100000;
 
     bool parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::string& error) const;
+    bool parseFdRange(int fd, uint64_t baseOffset, uint64_t tableSize,
+                      Ps2FatReport& out, std::string& error) const;
     static std::string formatReport(const Ps2FatReport& report, uint64_t bigSize,
                                     size_t maxVisibleEntries = 120);
 };

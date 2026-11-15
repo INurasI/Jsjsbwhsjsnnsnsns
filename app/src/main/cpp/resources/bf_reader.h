@@ -34,6 +34,7 @@ public:
     BfReader& operator=(BfReader&& other) noexcept;
     bool open(const std::string& path, std::string& error);
     bool openFd(int fd, uint64_t sizeHint, std::string& error);
+    bool openFdRange(int fd, uint64_t offset, uint64_t length, std::string& error);
     bool parseHeader(BfHeader& out, BfDiagnostics& diag);
     bool listEntries(std::vector<BfEntry>& out, size_t maxEntries, BfDiagnostics& diag);
     bool readMetadata(std::vector<BfEntry>& entries, BfDiagnostics& diag);
@@ -43,6 +44,7 @@ private:
     bool readAt(uint64_t offset, void* destination, size_t length) const;
     int fd_ = -1;
     uint64_t fileSize_ = 0;
+    uint64_t baseOffset_ = 0;
     bool opened_ = false;
 };
 } // namespace tmnt::resources

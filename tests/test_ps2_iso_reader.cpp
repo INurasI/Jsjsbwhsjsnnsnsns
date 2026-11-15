@@ -16,6 +16,9 @@ void putLeBe32(uint8_t* p, uint32_t value) {
 void putLeBe16(uint8_t* p, uint16_t value) {
     p[0] = value; p[1] = value >> 8; p[2] = value >> 8; p[3] = value;
 }
+void put32(uint8_t* p, uint32_t value) {
+    p[0] = value; p[1] = value >> 8; p[2] = value >> 16; p[3] = value >> 24;
+}
 size_t dirRecord(uint8_t* p, uint32_t lba, uint32_t bytes, uint8_t flags, const std::string& name) {
     const size_t padding = name.size() % 2 == 0 ? 1 : 0;
     const size_t size = 33 + name.size() + padding;
@@ -48,14 +51,31 @@ std::vector<uint8_t> makeIso() {
     pos += dirRecord(root + pos, 21, 64, 0, "SYSTEM.CNF;1");
     pos += dirRecord(root + pos, 22, 128, 0, "SLUS_215.95;1");
     pos += dirRecord(root + pos, 23, kBlock, 2, "DATA");
+    const std::string fatName = "SOUNDPS2.FAT;1";
+    const std::string bigName = "SOUNDPS2.BIG;1";
+    pos += dirRecord(root + pos, 25, 20 + 15, 0, fatName);
+    pos += dirRecord(root + pos, 26, 128, 0, bigName);
     const std::string cnf = "BOOT2 = cdrom0:\\SLUS_215.95;1\nVER = 1.01\nVMODE = NTSC\n";
     std::memcpy(iso.data() + 21 * kBlock, cnf.data(), cnf.size());
     std::memcpy(iso.data() + 22 * kBlock, "ELF-TEST", 8);
+
+    uint8_t* bf = iso.data() + 24 * kBlock;
+    std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 37); put32(bf + 8, 1);
+    put32(bf + 32, 1); put32(bf + 36, 1); put32(bf + 52, 68);
+    put32(bf + 68, 168); put32(bf + 72, 42);
+    put32(bf + 76, 4); std::memcpy(bf + 96, "level01", 7);
+    put32(bf + 168, 4); std::memcpy(bf + 172, "DATA", 4);
+
+    uint8_t* fat = iso.data() + 25 * kBlock;
+    const std::string audioPath = "sound/test.sb1";
+    put32(fat, 0); put32(fat + 4, 0); put32(fat + 8, 100); put32(fat + 12, 0);
+    put32(fat + 16, static_cast<uint32_t>(audioPath.size() + 1));
+    std::memcpy(fat + 20, audioPath.c_str(), audioPath.size() + 1);
     uint8_t* data = iso.data() + 23 * kBlock;
     size_t dpos = 0;
     dpos += dirRecord(data + dpos, 23, kBlock, 2, std::string(1, '\0'));
     dpos += dirRecord(data + dpos, 20, kBlock, 2, std::string(1, '\1'));
-    dpos += dirRecord(data + dpos, 24, 4096, 0, "TURTLES.BF;1");
+    dpos += dirRecord(data + dpos, 24, kBlock, 0, "TURTLES.BF;1");
     return iso;
 }
 std::string run(const std::vector<uint8_t>& bytes, bool& ok) {
@@ -82,6 +102,10 @@ int main() {
     assert(report.find("SYSTEM.CNF;1") != std::string::npos);
     assert(report.find("DATA/") != std::string::npos);
     assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
+    assert(report.find("TURTLES.BF: кандидат BIG v37") != std::string::npos);
+    assert(report.find("имя=level01") != std::string::npos);
+    assert(report.find("sound/test.sb1") != std::string::npos);
+    assert(report.find("Проверка диапазонов FAT: пройдена") != std::string::npos);
     assert(report.find("не распаковывались") != std::string::npos);
 
     auto invalid = makeIso();

@@ -21,6 +21,8 @@ struct Ps2IsoReport {
     std::string volumeId;
     std::string boot2;
     std::string version;
+    std::string turtlesBfReport;
+    std::string soundIndexReport;
     size_t directoriesVisited = 0;
     size_t filesVisited = 0;
     uint64_t directoryBytesRead = 0;
