@@ -10,6 +10,7 @@ struct Ps2BigEntry {
     uint32_t offset = 0;
     uint32_t size = 0;
     std::string name;
+    std::string prefixHex;
 };
 
 struct Ps2BigReport {

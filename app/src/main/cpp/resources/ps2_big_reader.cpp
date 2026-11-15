@@ -31,6 +31,15 @@ std::string formatHex(uint64_t value) {
     out << "0x" << std::hex << value;
     return out.str();
 }
+std::string bytesHex(const uint8_t* bytes, size_t length) {
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (size_t i = 0; i < length; ++i) {
+        if (i) out << ' ';
+        out << std::setw(2) << static_cast<unsigned>(bytes[i]);
+    }
+    return out.str();
+}
 }
 
 bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
@@ -99,9 +108,15 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
             for (unsigned char c : name) if (c < 0x20 || c > 0x7e) printable = false;
             if (!printable) name.clear();
             std::replace(name.begin(), name.end(), '_', '/');
+            uint8_t payloadPrefix[16]{};
+            const uint64_t payloadBytes = nextOffset - currentOffset;
+            const size_t prefixBytes = static_cast<size_t>(std::min<uint64_t>(payloadBytes, sizeof(payloadPrefix)));
+            if (prefixBytes && !readExactAt(fd, baseOffset, currentOffset, payloadPrefix, prefixBytes)) {
+                error = "Не удалось прочитать сигнатуру ресурса TURTLES.BF."; return false;
+            }
             out.entries.push_back({static_cast<uint32_t>(currentOffset),
-                                   static_cast<uint32_t>(nextOffset - currentOffset),
-                                   std::move(name)});
+                                   static_cast<uint32_t>(payloadBytes),
+                                   std::move(name), bytesHex(payloadPrefix, prefixBytes)});
         }
         currentOffset = nextOffset;
     }
@@ -119,6 +134,7 @@ std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
         const auto& entry = report.entries[i];
         out << "  " << i << "  смещение=" << entry.offset << " размер=" << entry.size;
         if (!entry.name.empty()) out << " имя=" << entry.name;
+        if (!entry.prefixHex.empty()) out << " начало=" << entry.prefixHex;
         out << "\n";
     }
     if (report.truncatedListing) out << "… пропущено ресурсов в отчёте: " << (report.entryCount - report.entries.size()) << "\n";
