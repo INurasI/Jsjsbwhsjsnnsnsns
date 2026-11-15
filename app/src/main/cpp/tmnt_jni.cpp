@@ -1,6 +1,10 @@
 #include <jni.h>
+#include <cerrno>
+#include <cstdlib>
 #include <string>
 #include <sstream>
+#include <utility>
+#include <vector>
 #include <android/log.h>
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
@@ -82,10 +86,15 @@ Java_com_tmnt2007_port_MainActivity_nativeRendererInfo(JNIEnv* env, jobject /*th
 
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobject /*thiz*/, jstring uri) {
+    if (uri == nullptr) return env->NewStringUTF("Empty folder reference");
     const char* cstr = env->GetStringUTFChars(uri, nullptr);
-    std::string dir = cstr ? cstr : "";
+    if (cstr == nullptr || env->ExceptionCheck()) return nullptr;
+    std::string dir(cstr);
     std::string msg;
-    if (!dir.empty()) {
+    if (dir.rfind("content://", 0) == 0) {
+        // SAF URIs are not POSIX filesystem paths. Only DocumentFile enumeration may handle them.
+        msg = "SAF URI must be enumerated through DocumentFile; raw opendir/fopen is not supported.";
+    } else if (!dir.empty()) {
         tmnt::resources::FolderScanner scanner;
         tmnt::resources::ScanReport rep;
         std::string err;
@@ -110,6 +119,79 @@ Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobjec
     if (cstr) env->ReleaseStringUTFChars(uri, cstr);
     jstring out = env->NewStringUTF(msg.c_str());
     return out;
+}
+
+// SAF metadata batches only: each line is a validated relative-path|signed-size pair.
+// No file descriptor or content URI reaches the filesystem scanner; CAB contents are never read.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeScanFolderEntries(JNIEnv* env, jobject /*thiz*/, jstring entries) {
+    if (entries == nullptr) return env->NewStringUTF("scan rejected: null input");
+    constexpr jsize kMaxUtfBytes = 2 * 1024 * 1024;
+    constexpr size_t kMaxEntries = 20000;
+    const jsize byteLength = env->GetStringUTFLength(entries);
+    if (env->ExceptionCheck()) return nullptr;
+    if (byteLength < 0 || byteLength > kMaxUtfBytes) {
+        LOGW("SAF batch rejected: input bytes=%d limit=%d", (int)byteLength, (int)kMaxUtfBytes);
+        return env->NewStringUTF("scan rejected: batch too large");
+    }
+    const char* chars = env->GetStringUTFChars(entries, nullptr);
+    if (chars == nullptr || env->ExceptionCheck()) return nullptr;
+
+    std::vector<std::pair<std::string, int64_t>> rows;
+    rows.reserve(256);
+    std::istringstream input(chars);
+    std::string line;
+    size_t lineNumber = 0;
+    size_t invalidRows = 0;
+    while (std::getline(input, line)) {
+        ++lineNumber;
+        if (line.empty()) continue;
+        if (line.size() > 4096) {
+            ++invalidRows;
+            LOGW("SAF row %zu rejected: line exceeds 4096 bytes", lineNumber);
+            continue;
+        }
+        const size_t separator = line.rfind('|');
+        if (separator == std::string::npos || separator == 0 || separator + 1 >= line.size()) {
+            ++invalidRows;
+            LOGW("SAF row %zu rejected: malformed path/size record", lineNumber);
+            continue;
+        }
+        const std::string path = line.substr(0, separator);
+        const std::string sizeText = line.substr(separator + 1);
+        errno = 0;
+        char* end = nullptr;
+        const long long size = std::strtoll(sizeText.c_str(), &end, 10);
+        if (errno != 0 || end == sizeText.c_str() || *end != '\0' || size < -1) {
+            ++invalidRows;
+            LOGW("SAF row %zu rejected: invalid size", lineNumber);
+            continue;
+        }
+        rows.emplace_back(path, static_cast<int64_t>(size));
+        if (rows.size() >= kMaxEntries) {
+            LOGW("SAF batch row limit reached (%zu)", kMaxEntries);
+            break;
+        }
+    }
+    env->ReleaseStringUTFChars(entries, chars);
+
+    tmnt::resources::FolderScanner scanner;
+    tmnt::resources::ScanReport report;
+    std::string error;
+    if (!scanner.scanEntries(rows, report, error)) {
+        LOGW("SAF native scan failed: %s", error.c_str());
+        return env->NewStringUTF("scan failed: native metadata validation error");
+    }
+    for (const auto& file : report.files) {
+        LOGI("SAF_FILE path=%s name=%s size=%lld ext=%s kind=%s detail=%s",
+             file.path.c_str(), file.name.c_str(), (long long)file.size,
+             file.extension.c_str(), file.kind.c_str(), file.detail.c_str());
+    }
+    for (const auto& issue : report.issues) LOGW("SAF_SCAN_ISSUE %s", issue.c_str());
+    std::ostringstream result;
+    result << "batch files=" << report.files.size() << " " << report.summary()
+           << " malformed_rows=" << invalidRows;
+    return env->NewStringUTF(result.str().c_str());
 }
 
 JNIEXPORT void JNICALL

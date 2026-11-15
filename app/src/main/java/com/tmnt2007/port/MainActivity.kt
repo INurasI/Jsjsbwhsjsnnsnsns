@@ -9,9 +9,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 import com.github.junrar.Archive
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Native Android foundation + read-only user archive inspection.
@@ -21,6 +23,30 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private lateinit var reportView: TextView
+    private val scanExecutor = Executors.newSingleThreadExecutor()
+
+    private val pickGameFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) {
+            Log.i(TAG, "SAF folder picker cancelled")
+            appendReport("Folder selection cancelled")
+        } else {
+            reportView.text = "Scanning folder metadata… Large CAB files are not opened."
+            Log.i(TAG, "SAF tree selected (URI redacted)")
+            scanExecutor.execute {
+                val message = try {
+                    scanGameFolder(uri)
+                } catch (e: Exception) {
+                    Log.e(TAG, "SAF scan failed unexpectedly", e)
+                    "Folder scan stopped safely: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) reportView.text = message
+                }
+            }
+        }
+    }
 
     private val pickRarArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -74,11 +100,16 @@ class MainActivity : ComponentActivity() {
 
                 $version
 
-                Select your PC game RAR to list its contents.
-                The app reads archive headers only; it does not extract or run files.
+                Select the installed game folder for a metadata-only inventory.
+                Installer CAB files are identified by name and size only; no contents are read.
             """.trimIndent()
             textSize = 13f
             setPadding(24, 24, 24, 24)
+        }
+
+        val folderButton = Button(this).apply {
+            text = "Select game folder — metadata only"
+            setOnClickListener { pickGameFolder.launch(null) }
         }
 
         val rarButton = Button(this).apply {
@@ -106,6 +137,7 @@ class MainActivity : ComponentActivity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(folderButton)
             addView(rarButton)
             addView(bfButton)
             addView(scroll, LinearLayout.LayoutParams(
@@ -216,11 +248,108 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private class DocumentFileNode(private val document: DocumentFile) : SafTreeNode {
+        override val uri: String get() = document.uri.toString()
+        override val name: String? get() = document.name
+        override val isDirectory: Boolean get() = document.isDirectory
+        override val isFile: Boolean get() = document.isFile
+        override val sizeBytes: Long get() = document.length()
+        override fun listChildren(): List<SafTreeNode> =
+            document.listFiles().map { child -> DocumentFileNode(child) }
+    }
+
+    /** Traverse SAF nodes off the UI thread; only names, relative paths, sizes and extensions cross JNI. */
+    private fun scanGameFolder(uri: Uri): String {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            Log.i(TAG, "SAF read permission persisted")
+        } catch (e: Exception) {
+            // Some providers do not offer persistable grants; the immediate picker grant may still work.
+            Log.w(TAG, "Could not persist SAF permission; trying current grant: ${e.javaClass.simpleName}: ${e.message}")
+        }
+
+        val root = try {
+            DocumentFile.fromTreeUri(this, uri)
+        } catch (e: Exception) {
+            Log.e(TAG, "Cannot create SAF root document", e)
+            null
+        }
+        val scan = SafTreeScanner.scan(root?.let { DocumentFileNode(it) })
+
+        for (issue in scan.issues) {
+            Log.e(TAG, "SAF_SCAN_ERROR operation=${issue.operation} path=${issue.path} message=${issue.message}")
+        }
+        if (scan.suppressedIssueCount > 0) {
+            Log.w(TAG, "SAF_SCAN_ERROR ${scan.suppressedIssueCount} further item errors suppressed")
+        }
+
+        // Full details go to Logcat; only small batches cross JNI, and no document bytes are opened.
+        for (entry in scan.files) {
+            Log.i(TAG, "SAF_FILE path=${entry.path} name=${entry.name} size=${entry.sizeBytes} " +
+                "extension=${entry.extension.ifEmpty { "<none>" }} kind=${folderEntryKind(entry)}")
+        }
+        val nativeReports = ArrayList<String>()
+        scan.files.chunked(NATIVE_SCAN_BATCH_SIZE).forEachIndexed { batchIndex, batch ->
+            val payload = batch.joinToString("\n") { "${it.path}|${it.sizeBytes}" }
+            try {
+                nativeReports += nativeScanFolderEntries(payload)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "SAF JNI scanner unavailable at batch $batchIndex", e)
+            } catch (e: Exception) {
+                Log.e(TAG, "SAF JNI batch $batchIndex failed; continuing", e)
+            }
+        }
+
+        val output = ArrayList<String>()
+        output += "Folder scan complete — metadata only"
+        output += "Files=${scan.files.size}, folders=${scan.directoryCount}, duplicate URIs skipped=${scan.duplicateCount}"
+        output += "Installer items=${scan.files.count { it.extension in INSTALLER_EXTENSIONS || folderEntryKind(it).startsWith("installer") }}"
+        output += "No CAB or other file contents were read."
+        if (scan.truncated) output += "Scan limits reached; remaining items were not visited."
+        if (scan.issues.isNotEmpty()) output += "Item errors=${scan.issues.size + scan.suppressedIssueCount}; see Logcat tag $TAG."
+        if (scan.files.isEmpty()) output += "No files listed (empty, inaccessible, or unsupported folder)."
+
+        scan.files.take(MAX_VISIBLE_FOLDER_ENTRIES).forEach { entry ->
+            output += "[${folderEntryKind(entry)}] ${entry.path} — ${formatBytes(entry.sizeBytes)} — .${entry.extension.ifEmpty { "?" }}"
+        }
+        if (scan.files.size > MAX_VISIBLE_FOLDER_ENTRIES) {
+            output += "… ${scan.files.size - MAX_VISIBLE_FOLDER_ENTRIES} more files logged in Logcat."
+        }
+        if (nativeReports.isNotEmpty()) {
+            output += "Native metadata validation: ${nativeReports.size} batch(es); details in Logcat."
+        }
+        if (root == null) output += "SAF root was unavailable; check the selected folder permission."
+        return output.joinToString("\n")
+    }
+
+    private fun folderEntryKind(entry: SafFileEntry): String = when (entry.extension) {
+        "cab" -> "installer CAB (not opened)"
+        "hdr", "inx", "isn", "ini" -> "installer metadata"
+        "exe" -> if (entry.name.equals("setup.exe", true) || entry.name.equals("launch.exe", true))
+            "installer executable" else "executable candidate"
+        "dll" -> if (entry.name.equals("setup.dll", true) || entry.name.equals("issetup.dll", true))
+            "installer component" else "library candidate"
+        "bf" -> "BF candidate"
+        "big" -> "BIG candidate"
+        "fat" -> "FAT candidate"
+        "virtus" -> "Virtus candidate"
+        else -> "other file"
+    }
+
+    override fun onDestroy() {
+        scanExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun appendReport(message: String) {
         reportView.text = reportView.text.toString() + "\n\n" + message
     }
 
     private fun formatBytes(value: Long): String {
+        if (value < 0L) return "unknown size"
         if (value < 1024L) return "$value B"
         val units = arrayOf("KiB", "MiB", "GiB", "TiB")
         var amount = value.toDouble()
@@ -236,6 +365,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeGetVersion(): String
     external fun nativeInit()
     external fun nativeOnGameFolderPicked(uri: String): String
+    external fun nativeScanFolderEntries(entries: String): String
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
@@ -278,6 +408,9 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "TMNT2007"
         private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_VISIBLE_ENTRIES = 2500
+        private const val MAX_VISIBLE_FOLDER_ENTRIES = 500
+        private const val NATIVE_SCAN_BATCH_SIZE = 128
+        private val INSTALLER_EXTENSIONS = setOf("cab", "hdr", "inx", "isn", "ini", "bin")
 
         init {
             System.loadLibrary("tmnt2007")
