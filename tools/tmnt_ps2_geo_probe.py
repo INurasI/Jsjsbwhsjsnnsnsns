@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded structural probe for the observed TMNT PS2 type-1 GEO payload.
 
-This is a research aid, not a general Jade parser or a mesh/VIF decoder. The
+This is a research aid, not a general Jade parser, VIF executor, or mesh decoder. The
 header offset and 72-byte bone-record stride are hypotheses matching the
 Black Gator sample and must be revalidated for other assets/versions.
 Python 3.10+; standard library only.
@@ -61,6 +61,113 @@ def unwrap_file_entry(raw: bytes) -> bytes:
             raise ProbeError("FileEntry wrapper length does not exactly match the supplied bytes")
         return raw[12:]
     return raw
+
+
+def parse_vif_program(program: bytes, element_index: int) -> dict[str, Any]:
+    """Parse the VIF command/data stream assembled from one observed DMA program.
+
+    This validates command framing and unpack input lengths; it does not apply
+    unpacked words to VU memory or run a VU microprogram.
+    """
+    if len(program) % 4:
+        raise ProbeError(f"element {element_index} assembled VIF stream is not 4-byte aligned")
+    cursor = 0
+    cycle_length = 1
+    write_length = 1
+    opcode_counts: dict[str, int] = {}
+    unpack_patterns: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+    def record(opcode: str) -> None:
+        opcode_counts[opcode] = opcode_counts.get(opcode, 0) + 1
+
+    while cursor < len(program):
+        _need(program, cursor, 4, f"element {element_index} VIF code")
+        word = _u32(program, cursor, f"element {element_index} VIF code")
+        command = (word >> 24) & 0x7F
+        number = (word >> 16) & 0xFF
+        immediate = word & 0xFFFF
+        cursor += 4
+
+        if command == 0x00:
+            record("NOP")
+        elif command == 0x01:  # STCYCL
+            cycle_length = immediate & 0xFF
+            write_length = (immediate >> 8) & 0xFF
+            record("STCYCL")
+        elif command in (0x02, 0x03, 0x04, 0x05):
+            record({0x02: "OFFSET", 0x03: "BASE", 0x04: "ITOP", 0x05: "STMOD"}[command])
+        elif command in (0x06, 0x07):
+            record({0x06: "MSKPATH3", 0x07: "MARK"}[command])
+        elif command in (0x10, 0x11, 0x13, 0x14, 0x15, 0x17):
+            record({0x10: "FLUSHE", 0x11: "FLUSH", 0x13: "FLUSHA", 0x14: "MSCAL", 0x15: "MSCALF", 0x17: "MSCNT"}[command])
+        elif command == 0x20:  # STMASK has one following u32.
+            _need(program, cursor, 4, f"element {element_index} VIF STMASK data")
+            cursor += 4
+            record("STMASK")
+        elif command in (0x30, 0x31):  # STROW / STCOL each carry four u32 values.
+            _need(program, cursor, 16, f"element {element_index} VIF register data")
+            cursor += 16
+            record("STROW" if command == 0x30 else "STCOL")
+        elif command in (0x50, 0x51):  # DIRECT / DIRECTHL carry immediate quadwords.
+            direct_bytes = immediate * 16
+            _need(program, cursor, direct_bytes, f"element {element_index} VIF DIRECT data")
+            cursor += direct_bytes
+            record("DIRECT" if command == 0x50 else "DIRECTHL")
+        elif command == 0x4A:  # MPG copies 64-bit micro-instructions.
+            micro_count = number or 256
+            micro_bytes = micro_count * 8
+            _need(program, cursor, micro_bytes, f"element {element_index} VIF MPG data")
+            cursor += micro_bytes
+            record("MPG")
+        elif 0x60 <= command <= 0x7F:
+            masked = bool(command & 0x10)
+            if masked:
+                raise ProbeError(f"element {element_index} uses masked UNPACK; mask-dependent sizing is not implemented")
+            vector_components = ((command >> 2) & 0x3) + 1
+            format_code = command & 0x3
+            if format_code == 0:
+                component_bytes, format_name = 4, "32"
+            elif format_code == 1:
+                component_bytes, format_name = 2, "16"
+            elif format_code == 2:
+                component_bytes, format_name = 1, "8"
+            else:
+                if vector_components != 4:
+                    raise ProbeError(f"element {element_index} has unsupported UNPACK 5-bit vector format")
+                component_bytes, format_name = 2, "V4_5"
+            count = number or 256
+            cl = cycle_length or 256
+            wl = write_length or 256
+            vectors_with_input = count if wl <= cl else cl * (count // wl) + min(count % wl, cl)
+            bytes_per_vector = 2 if format_code == 3 else vector_components * component_bytes
+            input_bytes = vectors_with_input * bytes_per_vector
+            data_start = cursor
+            _need(program, cursor, input_bytes, f"element {element_index} UNPACK input")
+            cursor = (cursor + input_bytes + 3) & ~3
+            _need(program, data_start, cursor - data_start, f"element {element_index} UNPACK alignment")
+            opcode = f"UNPACK_V{vector_components}_{format_name}"
+            record(opcode)
+            key = (opcode, count, immediate & 0x3FF, bool(immediate & 0x4000), bool(immediate & 0x8000))
+            item = unpack_patterns.setdefault(key, {
+                "format": opcode,
+                "count": count,
+                "address": immediate & 0x3FF,
+                "unsigned": bool(immediate & 0x4000),
+                "top_relative": bool(immediate & 0x8000),
+                "commands": 0,
+                "source_bytes": 0,
+            })
+            item["commands"] += 1
+            item["source_bytes"] += input_bytes
+        else:
+            raise ProbeError(f"element {element_index} has unhandled VIF command 0x{command:02x} at 0x{cursor - 4:x}")
+
+    return {
+        "assembled_bytes": len(program),
+        "consumed_bytes": cursor,
+        "command_counts": opcode_counts,
+        "unpack_patterns": list(unpack_patterns.values()),
+    }
 
 
 def parse_payload(raw: bytes) -> dict[str, Any]:
@@ -130,13 +237,16 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                 raise ProbeError(f"DMA program {program_index} size {program_size} is not a whole 16-byte command")
             program_end = cursor + program_size
             command_count = 0
+            assembled_vif = bytearray()
             while cursor < program_end:
                 tag = struct.unpack_from("<Q", data, cursor)[0]
                 qwc = tag & 0xFFFF
                 tag_id = (tag >> 28) & 0x7
                 address = (tag >> 32) & 0x7FFFFFFF
+                inline_vif = data[cursor + 8:cursor + 16]
                 cursor += 16  # 8-byte DMA tag plus the observed 8-byte command payload.
                 command_count += 1
+                assembled_vif.extend(inline_vif)
                 if tag_id == 3:  # REF: references bytes in a VIF data stream.
                     stream_id = (address >> 24) & 0xFF
                     byte_offset = address & 0xFFFFFF
@@ -149,6 +259,7 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                             f"DMA REF range [{byte_offset}, {byte_offset + requested}) exceeds VIF {stream_id} "
                             f"({len(stream)} bytes) in element {element_index}"
                         )
+                    assembled_vif.extend(stream[byte_offset:byte_offset + requested])
                     total_refs += 1
                 elif tag_id == 6:  # RET, the only other tag observed in this sample.
                     if qwc != 0:
@@ -157,7 +268,16 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                     raise ProbeError(f"unhandled DMA tag ID {tag_id}; refusing to guess its layout")
             if cursor != program_end:
                 raise ProbeError(f"DMA program {program_index} command parsing crossed its declared end")
-            dma_summaries.append({"id": program_id, "bytes": program_size, "commands": command_count})
+            vif_summary = parse_vif_program(bytes(assembled_vif), element_index)
+            dma_summaries.append({
+                "id": program_id,
+                "bytes": program_size,
+                "commands": command_count,
+                "vif_bytes": vif_summary["assembled_bytes"],
+                "vif_commands_consumed": vif_summary["consumed_bytes"],
+                "vif_command_counts": vif_summary["command_counts"],
+                "unpack_patterns": vif_summary["unpack_patterns"],
+            })
 
         elements.append({
             "index": element_index,

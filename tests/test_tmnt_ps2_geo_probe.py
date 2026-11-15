@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from tmnt_ps2_geo_probe import ProbeError, parse_payload  # noqa: E402
+from tmnt_ps2_geo_probe import ProbeError, parse_payload, parse_vif_program  # noqa: E402
 
 
 def make_payload(ref_qwc: int = 2) -> bytes:
@@ -21,7 +21,9 @@ def make_payload(ref_qwc: int = 2) -> bytes:
     # One REF (stream ID 2, byte offset zero), then the observed zero-QWC RET.
     ref_tag = ref_qwc | (3 << 28) | (2 << 56)
     ret_tag = 6 << 28
-    program = struct.pack("<Q8sQ8s", ref_tag, bytes(8), ret_tag, bytes(8))
+    unpack_v3_16_5 = (0x69 << 24) | (5 << 16) | 0x807B
+    ref_vif_codes = struct.pack("<II", 0, unpack_v3_16_5)
+    program = struct.pack("<Q8sQ8s", ref_tag, ref_vif_codes, ret_tag, bytes(8))
     element += struct.pack("<I", 1) + struct.pack("<iI", 1, len(program)) + program
     element_buffer = struct.pack("<II", 0xF0CEFACE, 1) + element + struct.pack("<I", 0xDEADBEEF)
     return bytes(header) + bone_table + struct.pack("<I", 4 + len(element_buffer)) + element_buffer
@@ -35,6 +37,10 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         self.assertEqual(result["candidate_buffer_size_offset"], 0x1C + 72)
         self.assertEqual(result["element_count"], 1)
         self.assertEqual(result["elements"][0]["bounded_dma_refs"], 1)
+        dma = result["elements"][0]["dma_programs"][0]
+        self.assertEqual(dma["vif_bytes"], dma["vif_commands_consumed"])
+        self.assertEqual(dma["vif_command_counts"]["UNPACK_V3_16"], 1)
+        self.assertEqual(dma["unpack_patterns"][0]["count"], 5)
         self.assertEqual(result["elements"][0]["triangle_count_field"], 1)
         self.assertEqual(result["trailing_bytes_after_end_marker"], 0)
 
@@ -46,6 +52,21 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
     def test_rejects_dma_ref_past_vif_end(self) -> None:
         with self.assertRaisesRegex(ProbeError, "exceeds VIF"):
             parse_payload(make_payload(ref_qwc=3))
+
+    def test_vif_parser_accounts_packed_v4_5_source_words(self) -> None:
+        code = (0x6F << 24) | (5 << 16) | 0x8000
+        result = parse_vif_program(struct.pack("<I", code) + bytes(12), 0)
+        self.assertEqual(result["unpack_patterns"][0]["source_bytes"], 10)
+        self.assertEqual(result["consumed_bytes"], 16)
+
+    def test_vif_parser_rejects_unknown_command(self) -> None:
+        with self.assertRaisesRegex(ProbeError, "unhandled VIF command"):
+            parse_vif_program(struct.pack("<I", 0x08000000), 0)
+
+    def test_vif_parser_rejects_truncated_unpack_data(self) -> None:
+        code = (0x69 << 24) | (5 << 16) | 0x807B
+        with self.assertRaisesRegex(ProbeError, "UNPACK input"):
+            parse_vif_program(struct.pack("<I", code) + bytes(4), 0)
 
     def test_rejects_declared_buffer_size_mismatch(self) -> None:
         payload = bytearray(make_payload())
