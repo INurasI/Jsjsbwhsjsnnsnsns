@@ -66,8 +66,8 @@ std::vector<uint8_t> makeIso() {
     put32(bf + 0x44, 1590000); // first resource payload offset
     put32(bf + 1590000, kBfBytes - 1590000 - 4); // observed length prefix = payload bytes - 4
     put32(bf + 0x182670 + 12, 3); // opaque file-table field (often folder index)
-    std::memcpy(bf + 0x182670 + 20, "model_player", 12);
-    std::memcpy(bf + 0x182670 + 88, "0123456789abcdef0123456789abcdef", 32);
+    std::memcpy(bf + 0x182670 + 20, "0123456789ABCDEF0123456789ABCDEF", 32);
+    std::memcpy(bf + 0x182670 + 88, "model_player.bin", 16);
 
     uint8_t* fat = iso.data() + 25 * kBlock;
     const std::string audioPath = "sound/test.sb1";
@@ -106,9 +106,10 @@ int main() {
     assert(report.find("DATA/") != std::string::npos);
     assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
     assert(report.find("ресурсов: 1") != std::string::npos);
-    assert(report.find("model_player") != std::string::npos);
-    assert(report.find("30 31 32 33 34 35 36 37") != std::string::npos);
-    assert(report.find("meta[0..4]") != std::string::npos);
+    assert(report.find("0123456789ABCDEF0123456789ABCDEF") != std::string::npos);
+    assert(report.find("model_player.bin") != std::string::npos);
+    assert(report.find("hex-подобные строки на +20") != std::string::npos);
+    assert(report.find("прежняя трактовка их как имени и hash была неверной") != std::string::npos);
     assert(report.find("len+4? | первые байты") != std::string::npos);
     assert(report.find(" | да | ") != std::string::npos);
     assert(report.find("sound/test.sb1") != std::string::npos);

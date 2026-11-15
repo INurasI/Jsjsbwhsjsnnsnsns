@@ -12,8 +12,8 @@ android {
         applicationId = "com.tmnt2007.port"
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.7.0-jade-index-controls-preview"
+        versionCode = 2
+        versionName = "0.7.1-jade-field-correction-preview"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"

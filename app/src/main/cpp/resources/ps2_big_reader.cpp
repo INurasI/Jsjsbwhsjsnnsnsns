@@ -40,17 +40,14 @@ std::string bytesHex(const uint8_t* bytes, size_t length) {
     }
     return out.str();
 }
-bool looksLikePath(const std::string& value) {
-    if (value.empty()) return false;
-    bool hasAlphaNumeric = false;
-    for (unsigned char c : value) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-            hasAlphaNumeric = true;
-        } else if (c != '_' && c != '-' && c != '.' && c != '/') {
-            return false;
-        }
+std::string readAsciiField(const uint8_t* bytes, size_t capacity) {
+    size_t length = 0;
+    while (length < capacity && bytes[length] != 0) {
+        if (bytes[length] < 0x20 || bytes[length] > 0x7e || bytes[length] == '|') return {};
+        ++length;
     }
-    return hasAlphaNumeric;
+    while (length && bytes[length - 1] == ' ') --length;
+    return std::string(reinterpret_cast<const char*>(bytes), length);
 }
 }
 
@@ -116,29 +113,23 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
 
         if (i < listed) {
             const uint8_t* metadata = namesBlock.data() + size_t(i) * kNameRecordBytes;
-            const uint8_t* rawName = metadata + kNameFieldOffset;
-            size_t nameLength = 0;
-            while (nameLength < kNameFieldBytes && rawName[nameLength] != 0) ++nameLength;
-            while (nameLength && (rawName[nameLength - 1] == ' ')) --nameLength;
-            std::string name(reinterpret_cast<const char*>(rawName), nameLength);
-            if (!looksLikePath(name)) name.clear();
+            const std::string resourceId = readAsciiField(metadata + kIdTailOffset, kIdTailBytes);
+            const std::string storedName = readAsciiField(metadata + kStoredNameOffset, kStoredNameBytes);
             uint8_t payloadPrefix[16]{};
             const uint64_t payloadBytes = nextOffset - currentOffset;
             const size_t prefixBytes = static_cast<size_t>(std::min<uint64_t>(payloadBytes, sizeof(payloadPrefix)));
             if (prefixBytes && !readExactAt(fd, baseOffset, currentOffset, payloadPrefix, prefixBytes)) {
                 error = "Не удалось прочитать сигнатуру ресурса TURTLES.BF."; return false;
             }
-            uint8_t rawHash[32]{};
-            std::memcpy(rawHash, metadata + kHashFieldOffset, sizeof(rawHash));
             const uint32_t lengthField = prefixBytes >= 4 ? le32(payloadPrefix) : 0;
-            std::array<uint32_t, 5> opaqueFields{};
-            for (size_t field = 0; field < opaqueFields.size(); ++field)
-                opaqueFields[field] = le32(metadata + field * 4);
+            std::array<uint32_t, 5> prefixWords{};
+            for (size_t field = 0; field < prefixWords.size(); ++field)
+                prefixWords[field] = le32(metadata + field * 4);
             out.entries.push_back({static_cast<uint32_t>(currentOffset),
                                    static_cast<uint32_t>(payloadBytes),
-                                   std::move(name), bytesHex(payloadPrefix, prefixBytes),
+                                   resourceId, storedName, bytesHex(payloadPrefix, prefixBytes),
                                    lengthField, payloadBytes >= 4 && uint64_t(lengthField) + 4 == payloadBytes,
-                                   opaqueFields, bytesHex(rawHash, sizeof(rawHash))});
+                                   prefixWords, le32(metadata + kRecordWord84Offset)});
         }
         currentOffset = nextOffset;
     }
@@ -148,7 +139,9 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
 
 std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
     const size_t named = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
-        [](const Ps2BigEntry& entry) { return !entry.name.empty(); }));
+        [](const Ps2BigEntry& entry) { return !entry.storedName.empty(); }));
+    const size_t identified = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
+        [](const Ps2BigEntry& entry) { return !entry.resourceId.empty(); }));
     const size_t lengthMatches = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
         [](const Ps2BigEntry& entry) { return entry.payloadLengthMatches; }));
     std::ostringstream out;
@@ -158,23 +151,22 @@ std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
         << "; таблица имён/записей заканчивается на " << formatHex(report.namesTableEnd) << "\n"
         << "Проверка префиксов: поле длины + 4 совпало с размером у " << lengthMatches
         << " из " << report.entries.size() << " прочитанных блоков. Это наблюдение, не подтверждённый тип/кодек.\n"
-        << "Имя из поля записи: правдоподобных ASCII-идентификаторов " << named
-        << "; также показаны 5 неизвестных u32-полей и 32-байтовое hash-поле.\n"
-        << "Для BIG parameter 0x2a generic Jade layout задаёт имя на +20, hash на +88, stride 124; смещения диапазонов относительные к TURTLES.BF.\n"
-        << "Сами блоки не распаковывались. Поля метаданных не интерпретируются как пути без подтверждения.\n"
-        << "Формат: индекс | смещение | байты | id/имя | len32 | len+4? | первые байты | meta[0..4] | hash32\n";
+        << "Записи: непустых печатных строк в поле +20: " << identified
+        << "; в поле +88: " << named << ". Это значения из индекса, семантика не подтверждена.\n"
+        << "Фактические данные этого диска показывают hex-подобные строки на +20 и имена/фрагменты имён на +88; прежняя трактовка их как имени и hash была неверной. Stride: 124 байта.\n"
+        << "Сами блоки не распаковывались. Идентификаторы и строки не считаются путями/хэшами без подтверждения.\n"
+        << "Формат: индекс | смещение | байты | +20 строка | len32 | len+4? | первые байты | первые u32 | +84 | +88 строка\n";
     for (size_t i = 0; i < report.entries.size(); ++i) {
         const auto& entry = report.entries[i];
         out << i << " | " << entry.offset << " | " << entry.size << " | ";
-        if (!entry.name.empty()) out << entry.name;
-        out << " | " << formatHex(entry.payloadLengthField) << " | "
+        out << entry.resourceId << " | " << formatHex(entry.payloadLengthField) << " | "
             << (entry.payloadLengthMatches ? "да" : "нет") << " | "
             << entry.prefixHex << " | ";
-        for (size_t field = 0; field < entry.recordFields.size(); ++field) {
+        for (size_t field = 0; field < entry.recordPrefixWords.size(); ++field) {
             if (field) out << ',';
-            out << formatHex(entry.recordFields[field]);
+            out << formatHex(entry.recordPrefixWords[field]);
         }
-        out << " | " << entry.metadataHashHex << "\n";
+        out << " | " << formatHex(entry.recordWord84) << " | " << entry.storedName << "\n";
     }
     if (report.truncatedListing) out << "ПРЕДУПРЕЖДЕНИЕ: список ограничен безопасным лимитом; не показано "
         << (report.entryCount - report.entries.size()) << " записей.\n";

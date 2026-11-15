@@ -10,12 +10,13 @@ namespace tmnt::resources {
 struct Ps2BigEntry {
     uint32_t offset = 0;
     uint32_t size = 0;
-    std::string name;
+    std::string resourceId;
+    std::string storedName;
     std::string prefixHex;
     uint32_t payloadLengthField = 0;
     bool payloadLengthMatches = false;
-    std::array<uint32_t, 5> recordFields{};
-    std::string metadataHashHex;
+    std::array<uint32_t, 5> recordPrefixWords{};
+    uint32_t recordWord84 = 0;
 };
 
 struct Ps2BigReport {
@@ -36,9 +37,11 @@ public:
     static constexpr uint64_t kOffsetTable = 0x44;
     static constexpr uint64_t kNamesTable = 0x182670;
     static constexpr uint64_t kNameRecordBytes = 124; // BIG parameter 0x2a file tab
-    static constexpr size_t kNameFieldOffset = 20;
-    static constexpr size_t kNameFieldBytes = 64;
-    static constexpr size_t kHashFieldOffset = 88;
+    static constexpr size_t kIdTailOffset = 20;
+    static constexpr size_t kIdTailBytes = 64;
+    static constexpr size_t kStoredNameOffset = 88;
+    static constexpr size_t kStoredNameBytes = 32;
+    static constexpr size_t kRecordWord84Offset = 84;
     static constexpr uint32_t kMaxEntries = 100000;
     // A full PS2 index is small enough to inspect; cap still protects malformed archives.
     static constexpr size_t kMaxListedEntries = 2500;
