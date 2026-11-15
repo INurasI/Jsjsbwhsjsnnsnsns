@@ -12,12 +12,12 @@ Research and development project for a native ARM64 Android port of TMNT (2007),
 
 ## Current status
 
-**Current status: native gameplay prototype and full PS2 resource-index lab, not a complete game port.** The app has a GLES2 surface rendered from C++, native game-loop ticks, and touch movement/jump/attack controls. The on-screen turtle and arena are placeholder geometry, not extracted game assets. The new ISO report is substantially more detailed but is reverse-engineering support, not a runtime for the original game.
+**Current status: native gameplay/control prototype and full PS2 resource-index lab, not a complete game port.** The prototype now has visible aspect-correct dual sticks, independent multitouch Attack/Jump/Dodge/Special/Pause controls, gamepad and keyboard input, camera-relative movement, one-shot jump and short dodge behavior. The on-screen turtle and arena are still placeholder geometry, not extracted game assets; these controls do not yet reproduce TMNT's original animation/combat or level logic. The ISO report is reverse-engineering support, not a runtime for the original game.
 
 | Area | Status |
 |---|---|
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
-| Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
+| Native gameplay foundation | Aspect-correct touch/gamepad/keyboard controls, camera-relative movement, jump/dodge actions and frame loop; synthetic scene only |
 | Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
 | PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |

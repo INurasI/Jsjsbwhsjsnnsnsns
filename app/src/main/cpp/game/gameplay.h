@@ -21,6 +21,9 @@ public:
     // Called each frame
     void tick(float dt, const tmnt::input::InputState& input);
     Vec3 playerPos() const { return phyState_.pos; }
+    float cameraYaw() const { return cameraYaw_; }
+    bool dodging() const { return dodgeTimer_ > 0.0f; }
+    bool specialActive() const { return specialTimer_ > 0.0f; }
 private:
     Character character_;
     PhysicsState phyState_;
@@ -28,6 +31,12 @@ private:
     Physics physics_;
     Camera camera_;
     Scene scene_;
+    float cameraYaw_ = 0.0f;
+    float dodgeTimer_ = 0.0f;
+    float specialTimer_ = 0.0f;
+    bool jumpWasDown_ = false;
+    bool dodgeWasDown_ = false;
+    bool specialWasDown_ = false;
 };
 
 } // namespace tmnt::game

@@ -3,8 +3,14 @@ package com.tmnt2007.port
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.opengl.GLSurfaceView
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
@@ -31,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private var gameSurface: NativeGameSurface? = null
     @Volatile private var latestScanLog: String? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
+    private val heldMoveKeys = HashSet<Int>()
 
     private data class FolderScanOutput(val screenText: String, val fullLog: String)
     private data class Ps2Document(val relativePath: String, val document: DocumentFile)
@@ -215,8 +222,10 @@ class MainActivity : ComponentActivity() {
                 Выберите ISO PS2: приложение построит подробный каталог 1 847 ресурсов TURTLES.BF,
                 проверит диапазоны, хэш-поля и первые 16 байт блоков, а также SOUNDPS2.FAT.
                 ISO открывается прямо с телефона без распаковки и полной загрузки в память.
-                Это большая нативная лаборатория ресурсов, не игровой движок: ELF PS2 не запускается,
-                содержимое ресурсов не декодируется, оригинальный игровой процесс ещё не работает.
+                В прототипе есть экранные стики и кнопки атаки/прыжка/уклонения/спецприёма.
+                Геймпад: левый стик — ходьба, правый — камера, A — прыжок, B — уклон, X — атака, Y — спец.
+                Клавиатура: WASD/стрелки, Space/J/K/L. Это ещё не оригинальная игра: ELF PS2 не запускается,
+                содержимое ресурсов пока не декодируется, оригинальный игровой процесс ещё не работает.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -229,7 +238,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val playButton = Button(this).apply {
-            text = "Запустить прототип (это не оригинальная игра)"
+            text = "Проверить нативное управление (прототип)"
             setOnClickListener { showNativePrototype() }
         }
 
@@ -308,18 +317,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showNativePrototype() {
+        nativeInputReset()
         val surface = NativeGameSurface()
         gameSurface = surface
+        val controls = NativeControlsOverlay()
         val back = Button(this).apply {
-            text = "К инструментам"
-            setOnClickListener {
-                surface.onPause()
-                gameSurface = null
-                setContentView(homeLayout)
-            }
+            text = "← Меню"
+            setOnClickListener { leaveNativePrototype(surface) }
         }
-        val overlay = FrameLayout(this).apply {
+        val screen = FrameLayout(this).apply {
             addView(surface, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(controls, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
@@ -329,11 +340,21 @@ class MainActivity : ComponentActivity() {
                 android.view.Gravity.TOP or android.view.Gravity.START
             ))
         }
-        setContentView(overlay)
+        setContentView(screen)
         surface.onResume()
     }
 
+    private fun leaveNativePrototype(surface: NativeGameSurface) {
+        nativeInputReset()
+        heldMoveKeys.clear()
+        surface.onPause()
+        gameSurface = null
+        setContentView(homeLayout)
+    }
+
     override fun onPause() {
+        nativeInputReset()
+        heldMoveKeys.clear()
         gameSurface?.onPause()
         super.onPause()
     }
@@ -362,22 +383,192 @@ class MainActivity : ComponentActivity() {
             keepScreenOn = true
         }
 
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
-            val id = event.getPointerId(index) % 10
-            val x = event.getX(index) / width.coerceAtLeast(1)
-            val y = event.getY(index) / height.coerceAtLeast(1)
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> nativeInputTouchDown(id, x, y)
-                MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                    nativeInputTouchMove(event.getPointerId(i) % 10,
-                        event.getX(i) / width.coerceAtLeast(1),
-                        event.getY(i) / height.coerceAtLeast(1))
+        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+            return if (handleGamepadMotion(event)) true else super.onGenericMotionEvent(event)
+        }
+    }
+
+    /** Visible multitouch controls; coordinates are kept aligned with InputConfig in input.h. */
+    private inner class NativeControlsOverlay : View(this@MainActivity) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(110, 15, 25, 31)
+            style = Paint.Style.FILL
+        }
+        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(210, 190, 220, 220)
+            style = Paint.Style.STROKE
+            strokeWidth = resources.displayMetrics.density * 2f
+        }
+        private val knob = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 196, 226, 204)
+            style = Paint.Style.FILL
+        }
+        private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = resources.displayMetrics.scaledDensity * 12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        private val activePointers = HashMap<Int, Pair<Float, Float>>()
+
+        init {
+            isClickable = true
+            setWillNotDraw(false)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            nativeInputSetScreen(w, h)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val short = minOf(w, h)
+            val leftR = short * 0.15f
+            val rightR = short * 0.12f
+            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "ХОД")
+            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "КАМ")
+            drawButton(canvas, w * 0.87f, h * 0.78f, short * 0.095f, "АТАКА")
+            drawButton(canvas, w * 0.66f, h * 0.78f, short * 0.095f, "ПРЫЖОК")
+            drawButton(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "УКЛОН")
+            drawButton(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "СПЕЦ")
+            drawButton(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "Ⅱ")
+        }
+
+        private fun drawStick(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
+            canvas.drawCircle(cx, cy, radius, fill)
+            canvas.drawCircle(cx, cy, radius, rim)
+            var kx = cx
+            var ky = cy
+            val limit = radius * 0.62f
+            for ((_, point) in activePointers) {
+                val dx = point.first - cx
+                val dy = point.second - cy
+                val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (distance <= radius * 1.25f) {
+                    val scale = if (distance > limit && distance > 0f) limit / distance else 1f
+                    kx = cx + dx * scale
+                    ky = cy + dy * scale
+                    break
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> nativeInputTouchUp(id)
+            }
+            canvas.drawCircle(kx, ky, radius * 0.36f, knob)
+            label.textSize = resources.displayMetrics.scaledDensity * 10f
+            canvas.drawText(text, cx, cy + radius + label.textSize * 1.35f, label)
+        }
+
+        private fun drawButton(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
+            canvas.drawCircle(cx, cy, radius, fill)
+            canvas.drawCircle(cx, cy, radius, rim)
+            label.textSize = resources.displayMetrics.scaledDensity * 11f
+            canvas.drawText(text, cx, cy + label.textSize * 0.34f, label)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.pointerCount == 0) {
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    activePointers.clear()
+                    nativeInputResetTouches()
+                    invalidate()
+                }
+                return true
+            }
+            val actionIndex = event.actionIndex.coerceIn(0, event.pointerCount - 1)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    sendDown(event, actionIndex)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    for (i in 0 until event.pointerCount) sendMove(event, i)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    val id = event.getPointerId(actionIndex)
+                    if (id in 0 until 32) nativeInputTouchUp(id)
+                    activePointers.remove(id)
+                    invalidate()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    activePointers.clear()
+                    nativeInputResetTouches()
+                    invalidate()
+                }
             }
             return true
         }
+
+        private fun sendDown(event: MotionEvent, index: Int) {
+            val id = event.getPointerId(index)
+            if (id !in 0 until 32) return
+            val nx = event.getX(index) / width.coerceAtLeast(1)
+            val ny = event.getY(index) / height.coerceAtLeast(1)
+            activePointers[id] = event.getX(index) to event.getY(index)
+            nativeInputTouchDown(id, nx, ny)
+            invalidate()
+        }
+
+        private fun sendMove(event: MotionEvent, index: Int) {
+            val id = event.getPointerId(index)
+            if (id !in 0 until 32) return
+            val px = event.getX(index)
+            val py = event.getY(index)
+            activePointers[id] = px to py
+            nativeInputTouchMove(id, px / width.coerceAtLeast(1), py / height.coerceAtLeast(1))
+            invalidate()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (gameSurface != null && handleGameKey(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (gameSurface != null && handleGamepadMotion(event)) return true
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun handleGamepadMotion(event: MotionEvent): Boolean {
+        val joystickSource = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+        if (!joystickSource || event.action != MotionEvent.ACTION_MOVE) return false
+        nativeInputGamepadStick(true, event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y))
+        val rightX = event.getAxisValue(MotionEvent.AXIS_Z).let { if (kotlin.math.abs(it) > 0.01f) it else event.getAxisValue(MotionEvent.AXIS_RX) }
+        val rightY = event.getAxisValue(MotionEvent.AXIS_RZ).let { if (kotlin.math.abs(it) > 0.01f) it else event.getAxisValue(MotionEvent.AXIS_RY) }
+        nativeInputGamepadStick(false, rightX, rightY)
+        return true
+    }
+
+    private fun handleGameKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> { setMoveKey(event.keyCode, pressed); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> { setMoveKey(event.keyCode, pressed); return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> { setMoveKey(event.keyCode, pressed); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> { setMoveKey(event.keyCode, pressed); return true }
+        }
+        val action = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_J -> 1 // attack
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> 2 // jump
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_K -> 3 // dodge
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_L -> 4 // special
+            KeyEvent.KEYCODE_BUTTON_L1 -> 3
+            KeyEvent.KEYCODE_BUTTON_R1 -> 4
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_ESCAPE -> 5 // pause
+            else -> return false
+        }
+        nativeInputGamepadButton(action, pressed)
+        return true
+    }
+
+    private fun setMoveKey(keyCode: Int, pressed: Boolean) {
+        if (pressed) heldMoveKeys.add(keyCode) else heldMoveKeys.remove(keyCode)
+        val x = (if (KeyEvent.KEYCODE_DPAD_RIGHT in heldMoveKeys || KeyEvent.KEYCODE_D in heldMoveKeys) 1f else 0f) -
+                (if (KeyEvent.KEYCODE_DPAD_LEFT in heldMoveKeys || KeyEvent.KEYCODE_A in heldMoveKeys) 1f else 0f)
+        val y = (if (KeyEvent.KEYCODE_DPAD_DOWN in heldMoveKeys || KeyEvent.KEYCODE_S in heldMoveKeys) 1f else 0f) -
+                (if (KeyEvent.KEYCODE_DPAD_UP in heldMoveKeys || KeyEvent.KEYCODE_W in heldMoveKeys) 1f else 0f)
+        nativeInputDpad(x, y)
     }
 
     /** Read PS2 ELF/FAT metadata from a user-selected tree; never execute the PS2 ELF or read BIG payloads. */
@@ -834,6 +1025,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeInputTouchDown(id: Int, nx: Float, ny: Float)
     external fun nativeInputTouchMove(id: Int, nx: Float, ny: Float)
     external fun nativeInputTouchUp(id: Int)
+    external fun nativeInputReset()
+    external fun nativeInputResetTouches()
+    external fun nativeInputDpad(x: Float, y: Float)
     external fun nativeInputGamepadButton(act: Int, pressed: Boolean)
     external fun nativeInputGamepadStick(left: Boolean, x: Float, y: Float)
     external fun nativeInputTick(): String

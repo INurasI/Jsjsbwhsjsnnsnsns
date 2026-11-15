@@ -51,7 +51,7 @@ static bool g_audioInit = false;
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
 
-static const char* kVersion = "TMNT2007 native gameplay prototype 0.2.0 | GLES2 | arm64-v8a";
+static const char* kVersion = "TMNT2007 native gameplay/control prototype 0.3.0 | GLES2 | arm64-v8a";
 
 #ifdef __ANDROID__
 static GLuint compileGameShader(GLenum type, const char* source) {
@@ -139,7 +139,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         }
     }
     tmnt::input::InputState state = g_input.tick();
-    if (g_loop) g_loop->stepWithInput(state);
+    if (g_loop && !state.pause) g_loop->stepWithInput(state);
 #ifdef __ANDROID__
     glClearColor(0.035f, 0.075f, 0.095f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -150,9 +150,14 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     const GLfloat horizon[] = {-1,-0.105f, 1,-0.105f, 1,-0.085f, -1,-0.105f, 1,-0.085f, -1,-0.085f};
     drawGameTriangles(horizon, 6, 0.35f, 0.47f, 0.34f);
     tmnt::game::Vec3 pos{};
-    bool attack = false;
-    if (g_loop) pos = g_loop->gameplay().playerPos();
-    attack = state.attack;
+    bool attack = state.attack;
+    bool dodging = false;
+    bool specialActive = false;
+    if (g_loop) {
+        pos = g_loop->gameplay().playerPos();
+        dodging = g_loop->gameplay().dodging();
+        specialActive = g_loop->gameplay().specialActive();
+    }
     const float scale = std::min(1.0f, static_cast<float>(g_gameHeight) / static_cast<float>(g_gameWidth));
     const float px = std::clamp(pos.x * 0.10f, -0.50f, 0.50f);
     const float py = std::clamp(pos.z * 0.06f, -0.12f, 0.16f);
@@ -168,12 +173,8 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                             px+0.02f*scale,bodyY-0.10f*scale, px+0.09f*scale,bodyY-0.10f*scale, px+0.04f*scale,bodyY-0.21f*scale};
     drawGameTriangles(legs, 6, 0.22f,0.56f,0.22f);
     if (attack) drawDisk(px + 0.22f * scale, bodyY + 0.02f, 0.10f * scale, 0.10f * scale, 0.95f,0.78f,0.18f);
-    // Touch-control hints align with InputManager's normalized joystick/button zones.
-    drawDisk(-0.76f, -0.64f, 0.17f * scale, 0.17f * scale, 0.20f,0.30f,0.31f);
-    drawDisk(-0.76f + state.move.x * 0.10f, -0.64f - state.move.y * 0.10f,
-             0.055f * scale, 0.055f * scale, 0.57f,0.69f,0.63f);
-    drawDisk(0.10f, -0.64f, 0.09f * scale, 0.09f * scale, 0.70f,0.65f,0.24f); // jump zone
-    drawDisk(0.64f, -0.64f, 0.11f * scale, 0.11f * scale, 0.68f,0.24f,0.19f); // attack zone
+    if (dodging) drawDisk(px - 0.18f * scale, bodyY, 0.11f * scale, 0.17f * scale, 0.26f,0.63f,0.72f);
+    if (specialActive) drawDisk(px, bodyY + 0.04f, 0.18f * scale, 0.24f * scale, 0.46f,0.88f,0.92f);
 #endif
 }
 
@@ -384,7 +385,9 @@ Java_com_tmnt2007_port_MainActivity_nativeScanFolderEntries(JNIEnv* env, jobject
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputSetScreen(JNIEnv* /*env*/, jobject /*thiz*/, jint w, jint h) {
     g_screenW = (int)w; g_screenH = (int)h;
-    LOGI("Input screen: %dx%d", g_screenW, g_screenH);
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_input.setScreenSize(g_screenW, g_screenH);
+    LOGI("Input view: %dx%d", g_screenW, g_screenH);
 }
 
 JNIEXPORT void JNICALL
@@ -406,6 +409,24 @@ Java_com_tmnt2007_port_MainActivity_nativeInputTouchUp(JNIEnv* /*env*/, jobject 
 }
 
 JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputReset(JNIEnv* /*env*/, jobject /*thiz*/) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_input.reset();
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputResetTouches(JNIEnv* /*env*/, jobject /*thiz*/) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_input.resetTouches();
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInputDpad(JNIEnv* /*env*/, jobject /*thiz*/, jfloat x, jfloat y) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_input.onGamepadDpad((float)x, (float)y);
+}
+
+JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputGamepadButton(JNIEnv* /*env*/, jobject /*thiz*/, jint act, jboolean pressed) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onGamepadButton((tmnt::input::Action)(int)act, pressed);
@@ -419,6 +440,7 @@ Java_com_tmnt2007_port_MainActivity_nativeInputGamepadStick(JNIEnv* /*env*/, job
 
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*/) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     auto s = g_input.tick();
     std::string d = g_input.debug();
     LOGI("Input tick: %s", d.c_str());

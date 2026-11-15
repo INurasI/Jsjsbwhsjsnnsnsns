@@ -1,6 +1,6 @@
 # Testing
 
-**Status:** No executable to test yet. This plan defines what "tested" will mean so the project does not log fake FPS or builds.
+**Status:** Android debug APKs compile in GitHub Actions; this document tracks host and device verification. The original TMNT game itself is not yet playable.
 
 ## Stages (from task §10)
 
@@ -29,7 +29,7 @@
 ## Current state
 
 * `tools/tmnt_inventory.py` was self-tested on a dummy folder (`/tmp/tmnt_test`): 2 files found, PE correctly flagged as `Missing DOS MZ header` for a 0-byte fake EXE. Real EXE test is pending a local TMNT install.
-* No Android compilation test has been run on device yet — `./gradlew assembleDebug` is pending a local Android SDK/NDK setup.
+* Android ARM64 debug builds have succeeded in GitHub Actions. Physical-device installation, touch feel, and gamepad behavior are still unverified; the user has only a phone, so the downloadable APK is the device-test path.
 
 ## Stage 13 — host smoke tests (implemented)
 
@@ -64,6 +64,12 @@ All tests are synthetic — no proprietary game data. FPS numbers here are host
 synthetic-scene only and are NOT device claims. Real on-device FPS comes from
 `adb shell dumpsys gfxinfo` + in-engine counter once a real scene renders.
 
+
+## Latest controls / ISO report checkpoint (2026-11-15)
+
+The latest user report confirms 1,847 of 1,847 BF block prefixes satisfy `littleEndian32(prefix) + 4 == indexedBlockSize`; this is an observed length field, not a decoded asset format. The report's paths are mostly unavailable/implausible, and the actual PS2 models/scenes remain undecoded.
+
+Native controls now include aspect-correct left/right touch sticks, five separate action zones, pointer-ID preservation, independent simultaneous touches, cancellation reset, Android gamepad analog/D-pad/buttons, keyboard fallback, camera-relative movement, edge-triggered jump, and timed dodge/special states. Host control test: `tests/test_native_controls.cpp`; phone feel and gamepad compatibility still require a real device check.
 
 ## Latest BF reader / Android picker checkpoint (2026-11-15)
 

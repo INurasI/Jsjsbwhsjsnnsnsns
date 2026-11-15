@@ -126,7 +126,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with Russian UI and a detailed PS2 asset lab. It parses all TURTLES.BF resource ranges and metadata hashes, checks the observed size-prefix pattern, reads only 16 bytes per resource, and inspects SOUNDPS2.FAT directly from the SAF ISO without extracting the 4 GB image. This is not yet a playable TMNT port: the PS2 ELF is never executed and proprietary assets are not decoded/rendered. Commit ${GITHUB_SHA}." \
+            --notes "ARM64 debug APK with Russian UI, visible dual-stick multitouch controls, action buttons, camera-relative native prototype movement, Android gamepad/keyboard mapping, and detailed in-place PS2 asset indexing. It still uses placeholder geometry and is not the original playable TMNT game; PS2 ELF/assets are not executed or decoded. Commit ${GITHUB_SHA}." \
             "$APK"
 
   validate:
@@ -166,6 +166,13 @@ jobs:
             app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_iso_reader.cpp \
             -o /tmp/test_ps2_iso_reader
           /tmp/test_ps2_iso_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_native_controls.cpp app/src/main/cpp/input/input.cpp \
+            app/src/main/cpp/game/gameplay.cpp app/src/main/cpp/game/physics.cpp \
+            app/src/main/cpp/game/collision.cpp app/src/main/cpp/game/character.cpp \
+            app/src/main/cpp/game/camera.cpp app/src/main/cpp/game/scene.cpp \
+            -o /tmp/test_native_controls
+          /tmp/test_native_controls
           mkdir -p /tmp/unshield-objects
           for src in component converter directory file file_group helper libunshield log; do
             gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \

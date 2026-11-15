@@ -1,4 +1,6 @@
 #include "game/gameplay.h"
+#include <algorithm>
+#include <cmath>
 
 namespace tmnt::game {
 
@@ -11,22 +13,49 @@ Gameplay::Gameplay(tmnt::input::InputConfig inCfg, PhysicsConfig phyCfg, CameraC
 }
 
 void Gameplay::tick(float dt, const tmnt::input::InputState& input){
-    // input → physics
-    phyState_.vel.x = input.move.x * 4.0f;
-    phyState_.vel.z = -input.move.y * 4.0f; // invert
-    if(input.jump && phyState_.onGround){
+    const float safeDt = std::clamp(dt, 0.0f, 0.05f);
+    cameraYaw_ += input.camera.x * 2.2f * safeDt;
+    cameraYaw_ = std::remainder(cameraYaw_, 6.28318530718f);
+
+    // One jump per press, rather than repeated auto-bunny-hops while held.
+    if (input.jump && !jumpWasDown_ && phyState_.onGround) {
         phyState_.vel.y = 6.0f;
-        phyState_.onGround=false;
+        phyState_.onGround = false;
     }
-    if(input.attack){
-        // Leo family attack ripple stub — no damage calc yet
-    }
-    physics_.tick(dt, phyState_);
-    character_.tick(dt);
-    // camera follow player
-    Vec3 eye{phyState_.pos.x+0, phyState_.pos.y+2, phyState_.pos.z-5};
+    jumpWasDown_ = input.jump;
+
+    // A short, directional dodge starts on the rising edge; holding the button
+    // does not extend the burst indefinitely.
+    if (input.dodge && !dodgeWasDown_) dodgeTimer_ = 0.24f;
+    dodgeWasDown_ = input.dodge;
+    dodgeTimer_ = std::max(0.0f, dodgeTimer_ - safeDt);
+    if (input.special && !specialWasDown_) specialTimer_ = 0.42f;
+    specialWasDown_ = input.special;
+    specialTimer_ = std::max(0.0f, specialTimer_ - safeDt);
+
+    // Third-person relative movement: stick forward follows the camera yaw.
+    const float localX = input.move.x;
+    const float localForward = -input.move.y;
+    const float c = std::cos(cameraYaw_), s = std::sin(cameraYaw_);
+    float worldX = localX * c + localForward * s;
+    float worldForward = -localX * s + localForward * c;
+    const float magnitude = std::sqrt(worldX*worldX + worldForward*worldForward);
+    if (magnitude > 1.0f) { worldX /= magnitude; worldForward /= magnitude; }
+    const float speed = dodgeTimer_ > 0.0f ? 9.0f : 4.0f;
+    phyState_.vel.x = worldX * speed;
+    phyState_.vel.z = worldForward * speed;
+
+    physics_.tick(safeDt, phyState_);
+    character_.tick(safeDt);
+
+    // Orbiting follow-camera target used by the native game camera subsystem.
+    const float cameraDistance = 5.0f;
+    const float cameraPitch = std::clamp(input.camera.y, -1.0f, 1.0f);
+    Vec3 eye{phyState_.pos.x + std::sin(cameraYaw_) * cameraDistance,
+             phyState_.pos.y + 2.0f - cameraPitch * 1.8f,
+             phyState_.pos.z - std::cos(cameraYaw_) * cameraDistance};
     camera_.lookAt(eye, phyState_.pos);
-    camera_.update(dt);
+    camera_.update(safeDt);
 }
 
 } // namespace tmnt::game
