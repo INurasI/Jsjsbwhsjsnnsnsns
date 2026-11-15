@@ -145,6 +145,10 @@ int main() {
     assert(sourceFd >= 0 && outputFd >= 0);
     assert(write(sourceFd, extractionIso.data(), extractionIso.size()) == static_cast<ssize_t>(extractionIso.size()));
     tmnt::resources::Ps2BigReader bigReader;
+    std::vector<uint8_t> readEntry;
+    std::string readEntryError;
+    assert(bigReader.readEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 0, readEntry, readEntryError));
+    assert(readEntry.size() == 5000 && readEntry[0] == static_cast<uint8_t>(4996));
     uint32_t copied = 0;
     std::string extractError;
     assert(bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 0, outputFd, copied, extractError));

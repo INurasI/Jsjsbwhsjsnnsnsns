@@ -20,7 +20,9 @@ add_library(tmnt2007 SHARED
     resources/installshield_reader.cpp
     resources/ps2_fat_reader.cpp
     resources/ps2_big_reader.cpp
+    resources/ps2_resource_decoder.cpp
     resources/ps2_iso_reader.cpp
+    vendor/lzokay/lzokay.cpp
     audio/sound_reader.cpp
     audio/audio_engine.cpp
     input/input.cpp
@@ -77,6 +79,7 @@ target_include_directories(tmnt2007 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield
     ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/lzokay
 )
 
 # Future modules (empty placeholders — not compiled until implemented)

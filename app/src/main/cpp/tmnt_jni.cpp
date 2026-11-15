@@ -9,6 +9,7 @@
 #include <cmath>
 #include <algorithm>
 #include <exception>
+#include <new>
 #include <android/log.h>
 #include <GLES2/gl2.h>
 #include "renderer/renderer.h"
@@ -22,6 +23,7 @@
 #include "resources/ps2_fat_reader.h"
 #include "resources/ps2_iso_reader.h"
 #include "resources/ps2_big_reader.h"
+#include "resources/ps2_resource_decoder.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -321,6 +323,51 @@ Java_com_tmnt2007_port_MainActivity_nativeExtractPs2ResourceFd(JNIEnv* env, jobj
     message << "Сырой ресурс TURTLES.BF №" << entryIndex << " сохранён, " << copied
             << " байт. Декодирование формата игры ещё не выполнено.";
     return env->NewStringUTF(message.str().c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeProbePs2ResourceFd(JNIEnv* env, jobject /*thiz*/,
+                                                              jint sourceFd, jlong imageBytes,
+                                                              jint entryIndex) {
+    if (entryIndex < 0) return env->NewStringUTF("Номер ресурса не может быть отрицательным.");
+    try {
+        const uint64_t knownSize = imageBytes < 0 ? 0 : static_cast<uint64_t>(imageBytes);
+        tmnt::resources::Ps2IsoReader isoReader;
+        tmnt::resources::Ps2IsoReport isoReport;
+        std::string error;
+        if (!isoReader.inspectFd(static_cast<int>(sourceFd), knownSize, isoReport, error))
+            return env->NewStringUTF(("Не удалось открыть ISO: " + error).c_str());
+        const auto bf = std::find_if(isoReport.recognized.begin(), isoReport.recognized.end(),
+            [](const tmnt::resources::Ps2IsoFile& file) { return file.path.find("TURTLES.BF") != std::string::npos; });
+        if (bf == isoReport.recognized.end()) return env->NewStringUTF("В ISO не найден DATA/TURTLES.BF.");
+
+        tmnt::resources::Ps2BigReader bigReader;
+        std::vector<uint8_t> raw;
+        const uint64_t archiveBase = uint64_t(bf->extentLba) * tmnt::resources::Ps2IsoReader::kExpectedBlockBytes;
+        if (!bigReader.readEntryFdRange(static_cast<int>(sourceFd), archiveBase, bf->sizeBytes,
+                                        static_cast<uint32_t>(entryIndex), raw, error))
+            return env->NewStringUTF(("Не удалось прочитать ресурс: " + error).c_str());
+
+        tmnt::resources::Ps2ResourceDecoder decoder;
+        std::vector<uint8_t> decoded;
+        tmnt::resources::PopLzoStats stats;
+        if (!decoder.decodePopLzo(raw.data(), raw.size(), decoded, stats, error))
+            return env->NewStringUTF(("LZO-анализ ресурса не выполнен: " + error).c_str());
+        tmnt::resources::JadeFileEntryReport fileEntries;
+        if (!decoder.inspectFileEntries(decoded.data(), decoded.size(), fileEntries, error))
+            return env->NewStringUTF(("LZO распакован, но FileEntry-поток не распознан: " + error).c_str());
+
+        std::ostringstream report;
+        report << "Ресурс TURTLES.BF №" << entryIndex << "; сырой размер: " << raw.size() << " байт\n"
+               << tmnt::resources::Ps2ResourceDecoder::formatReport(stats, fileEntries);
+        return env->NewStringUTF(report.str().c_str());
+    } catch (const std::bad_alloc&) {
+        return env->NewStringUTF("Не хватает памяти для анализа выбранного ресурса; исходный ISO не изменён.");
+    } catch (const std::exception& e) {
+        return env->NewStringUTF((std::string("Ошибка анализа ресурса: ") + e.what()).c_str());
+    } catch (...) {
+        return env->NewStringUTF("Неизвестная ошибка анализа ресурса.");
+    }
 }
 
 JNIEXPORT jstring JNICALL

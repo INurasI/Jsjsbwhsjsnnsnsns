@@ -1,0 +1,80 @@
+#include "resources/ps2_resource_decoder.h"
+#include "lzokay.hpp"
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+void append32(std::vector<uint8_t>& out, uint32_t v) {
+    out.push_back(static_cast<uint8_t>(v));
+    out.push_back(static_cast<uint8_t>(v >> 8));
+    out.push_back(static_cast<uint8_t>(v >> 16));
+    out.push_back(static_cast<uint8_t>(v >> 24));
+}
+std::vector<uint8_t> makeEntry(uint32_t type, const std::string& name) {
+    std::vector<uint8_t> payload;
+    append32(payload, type);
+    append32(payload, 13); // observed .gao version word
+    append32(payload, 8);
+    append32(payload, 0x042076a6);
+    append32(payload, static_cast<uint32_t>(name.size()));
+    payload.insert(payload.end(), name.begin(), name.end());
+    std::vector<uint8_t> entry;
+    append32(entry, static_cast<uint32_t>(payload.size()));
+    append32(entry, tmnt::resources::Ps2ResourceDecoder::kFileEntryMagic);
+    append32(entry, 0x04008bb4);
+    entry.insert(entry.end(), payload.begin(), payload.end());
+    return entry;
+}
+std::vector<uint8_t> wrapOneLzoBlock(const std::vector<uint8_t>& decoded) {
+    std::vector<uint8_t> compressed(lzokay::compress_worst_size(decoded.size()));
+    size_t compressedSize = compressed.size();
+    lzokay::Dict<> dict;
+    const auto result = lzokay::compress(decoded.data(), decoded.size(), compressed.data(),
+                                         compressed.size(), compressedSize, dict);
+    assert(result >= lzokay::EResult::Success);
+    compressed.resize(compressedSize);
+    std::vector<uint8_t> out(4, 0);
+    append32(out, static_cast<uint32_t>(decoded.size()));
+    append32(out, static_cast<uint32_t>(compressed.size()));
+    out.insert(out.end(), compressed.begin(), compressed.end());
+    const uint32_t stored = static_cast<uint32_t>(out.size() - 4);
+    out[0] = static_cast<uint8_t>(stored);
+    out[1] = static_cast<uint8_t>(stored >> 8);
+    out[2] = static_cast<uint8_t>(stored >> 16);
+    out[3] = static_cast<uint8_t>(stored >> 24);
+    return out;
+}
+}
+
+int main() {
+    std::vector<uint8_t> expected = makeEntry(0x6f61672e, "ACT_Enemy_BlackGator.gao");
+    const auto another = makeEntry(0x776f772e, "Enemy_BlackGator");
+    expected.insert(expected.end(), another.begin(), another.end());
+    auto packed = wrapOneLzoBlock(expected);
+
+    tmnt::resources::Ps2ResourceDecoder decoder;
+    std::vector<uint8_t> decoded;
+    tmnt::resources::PopLzoStats stats;
+    tmnt::resources::JadeFileEntryReport entries;
+    std::string error;
+    assert(decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error));
+    assert(decoded == expected);
+    assert(stats.chunkCount == 1 && stats.decodedBytes == expected.size());
+    assert(decoder.inspectFileEntries(decoded.data(), decoded.size(), entries, error));
+    assert(entries.entryCount == 2);
+    assert(entries.gameObjectNames.size() == 1);
+    assert(entries.gameObjectNames[0] == "ACT_Enemy_BlackGator.gao");
+    assert(tmnt::resources::Ps2ResourceDecoder::formatReport(stats, entries).find(".gao") != std::string::npos);
+
+    auto broken = packed;
+    broken[0] ^= 1;
+    assert(!decoder.decodePopLzo(broken.data(), broken.size(), decoded, stats, error));
+    const uint8_t invalidEntry[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    assert(!decoder.inspectFileEntries(invalidEntry, sizeof(invalidEntry), entries, error));
+    std::cout << "PS2 resource LZO/FileEntry decoder tests passed\n";
+    return 0;
+}

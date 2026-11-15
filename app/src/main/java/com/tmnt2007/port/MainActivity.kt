@@ -163,6 +163,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val analyzePs2ResourceIso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("Выбор ISO для LZO-анализа отменён.")
+        } else {
+            val entryIndex = pendingPs2ResourceIndex
+            pendingPs2ResourceIndex = -1
+            reportView.text = "Читаю и распаковываю только выбранный ресурс; весь ISO не распаковывается…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeProbePs2ResourceFd(pfd.fd, pfd.statSize, entryIndex)
+                    } ?: "Не удалось открыть выбранный ISO."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PS2 resource probe failed", e)
+                    "Ошибка анализа ресурса: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = result
+                        exportLogButton.isEnabled = true
+                        reportView.text = result
+                    }
+                }
+            }
+        }
+    }
+
     private val createPs2ResourceDocument = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { destination ->
@@ -249,6 +278,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestPs2ResourceAnalysis() {
+        val indexInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("13")
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Анализировать один ресурс Jade")
+            .setMessage("Введите номер записи из отчёта (0–1846). №13 в вашем образе — r_wow_ff04152c.bin. Приложение попытается распаковать LZO1X-чанки и показать внутренние типы и имена .gao; это анализ выбранного блока, не запуск игры.")
+            .setView(indexInput)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Выбрать ISO") { _, _ ->
+                val index = indexInput.text.toString().toIntOrNull()
+                if (index == null || index !in 0..1846) {
+                    appendReport("Номер записи должен быть от 0 до 1846.")
+                } else {
+                    pendingPs2ResourceIndex = index
+                    analyzePs2ResourceIso.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
     private fun requestPs2ResourceExport() {
         val indexInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -297,8 +349,9 @@ class MainActivity : ComponentActivity() {
                 В прототипе есть экранные стики и кнопки атаки/прыжка/уклонения/спецприёма.
                 Геймпад: левый стик — ходьба, правый — камера, A — прыжок, B — уклон, X — атака, Y — спец.
                 Клавиатура: WASD/стрелки, Space/J/K/L. Это ещё не оригинальная игра: ELF PS2 не запускается,
-                отдельный сырой ресурс можно сохранить для анализа, но его формат пока не декодируется;
-                оригинальный игровой процесс ещё не работает.
+                отдельный сырой ресурс можно сохранить или исследовать экспериментальным декодером;
+                оригинальный игровой процесс ещё не работает. Для реверс-инжиниринга можно анализировать один
+                ресурс: экспериментальный LZO/FileEntry-декодер показывает внутренние записи, но не игровые модели.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -313,6 +366,11 @@ class MainActivity : ComponentActivity() {
         val extractResourceButton = Button(this).apply {
             text = "Сохранить один сырой ресурс TURTLES.BF"
             setOnClickListener { requestPs2ResourceExport() }
+        }
+
+        val analyzeResourceButton = Button(this).apply {
+            text = "LZO/FileEntry-анализ одного ресурса"
+            setOnClickListener { requestPs2ResourceAnalysis() }
         }
 
         val playButton = Button(this).apply {
@@ -374,6 +432,7 @@ class MainActivity : ComponentActivity() {
             setPadding(12, 12, 12, 12)
             addView(isoButton)
             addView(extractResourceButton)
+            addView(analyzeResourceButton)
             addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
@@ -1092,6 +1151,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
     external fun nativeExtractPs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int, outputFd: Int): String
+    external fun nativeProbePs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String

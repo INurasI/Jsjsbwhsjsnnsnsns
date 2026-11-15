@@ -166,6 +166,10 @@ jobs:
             app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_iso_reader.cpp \
             -o /tmp/test_ps2_iso_reader
           /tmp/test_ps2_iso_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_resource_decoder.cpp -o /tmp/test_ps2_resource_decoder
+          /tmp/test_ps2_resource_decoder
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
             tests/test_native_controls.cpp app/src/main/cpp/input/input.cpp \
             app/src/main/cpp/game/gameplay.cpp app/src/main/cpp/game/physics.cpp \

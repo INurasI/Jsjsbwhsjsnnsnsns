@@ -1,0 +1,45 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace tmnt::resources {
+
+struct PopLzoStats {
+    uint32_t storedLength = 0;
+    size_t chunkCount = 0;
+    size_t decodedBytes = 0;
+    size_t trailingPaddingBytes = 0;
+};
+
+struct JadeFileEntryTypeCount {
+    uint32_t type = 0;
+    size_t count = 0;
+};
+
+struct JadeFileEntryReport {
+    size_t entryCount = 0;
+    size_t consumedBytes = 0;
+    std::vector<JadeFileEntryTypeCount> types;
+    std::vector<std::string> gameObjectNames;
+};
+
+// Decoder for the observed Jade/POP-style 4-byte size prefix followed by
+// 128-KiB LZO1X chunks. Output is bounded and all chunk ranges are validated.
+class Ps2ResourceDecoder {
+public:
+    static constexpr uint32_t kChunkBytes = 0x20000;
+    static constexpr size_t kMaxDecodedBytes = 512U * 1024U * 1024U;
+    static constexpr uint32_t kFileEntryMagic = 0xeeffc099;
+
+    bool decodePopLzo(const uint8_t* input, size_t inputBytes,
+                      std::vector<uint8_t>& output, PopLzoStats& stats,
+                      std::string& error) const;
+    bool inspectFileEntries(const uint8_t* data, size_t dataBytes,
+                            JadeFileEntryReport& report, std::string& error) const;
+    static std::string formatReport(const PopLzoStats& stats,
+                                    const JadeFileEntryReport& entries);
+};
+
+} // namespace tmnt::resources

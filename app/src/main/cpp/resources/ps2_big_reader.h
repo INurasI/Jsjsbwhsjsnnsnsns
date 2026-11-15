@@ -48,8 +48,12 @@ public:
 
     bool inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
                         Ps2BigReport& out, std::string& error) const;
-    // Copies one raw indexed resource (including its observed 4-byte length word)
-    // in bounded chunks without loading the full ISO/archive into memory.
+    // Reads one indexed resource into memory (including its observed 4-byte length word).
+    // Intended for bounded, selected-entry analysis; it does not load the full ISO/archive.
+    bool readEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
+                          uint32_t entryIndex, std::vector<uint8_t>& bytes,
+                          std::string& error) const;
+    // Streams one raw indexed resource to an output fd in bounded chunks without loading it all.
     bool copyEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
                           uint32_t entryIndex, int outputFd, uint32_t& bytesCopied,
                           std::string& error) const;

@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstring>
 #include <iomanip>
+#include <new>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -134,6 +135,27 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
         currentOffset = nextOffset;
     }
     out.truncatedListing = out.entryCount > listed;
+    return true;
+}
+
+bool Ps2BigReader::readEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
+                                    uint32_t entryIndex, std::vector<uint8_t>& bytes,
+                                    std::string& error) const {
+    bytes.clear();
+    Ps2BigReport report;
+    if (!inspectFdRange(sourceFd, baseOffset, archiveBytes, report, error)) return false;
+    if (entryIndex >= report.entries.size()) {
+        error = "Номер ресурса отсутствует в ограниченном индексе TURTLES.BF."; return false;
+    }
+    const Ps2BigEntry& entry = report.entries[entryIndex];
+    try {
+        bytes.resize(entry.size);
+    } catch (const std::bad_alloc&) {
+        error = "Недостаточно памяти для анализа выбранного сырого ресурса."; return false;
+    }
+    if (!bytes.empty() && !readExactAt(sourceFd, baseOffset, entry.offset, bytes.data(), bytes.size())) {
+        bytes.clear(); error = "Не удалось полностью прочитать выбранный ресурс."; return false;
+    }
     return true;
 }
 
