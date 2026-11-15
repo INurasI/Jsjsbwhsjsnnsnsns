@@ -66,9 +66,18 @@ int main() {
     assert(stats.chunkCount == 1 && stats.decodedBytes == expected.size());
     assert(decoder.inspectFileEntries(decoded.data(), decoded.size(), entries, error));
     assert(entries.entryCount == 2);
-    assert(entries.gameObjectNames.size() == 1);
-    assert(entries.gameObjectNames[0] == "ACT_Enemy_BlackGator.gao");
-    assert(tmnt::resources::Ps2ResourceDecoder::formatReport(stats, entries).find(".gao") != std::string::npos);
+    assert(entries.gameObjects.size() == 1);
+    assert(entries.gameObjects[0].name == "ACT_Enemy_BlackGator.gao");
+    assert(entries.gameObjects[0].fileEntryIndex == 0);
+    assert(entries.gameObjects[0].recordOffset == 0);
+    assert(entries.gameObjects[0].payloadOffset == 12);
+    assert(entries.gameObjects[0].payloadBytes + 12 == expected.size() - another.size());
+    assert(tmnt::resources::Ps2ResourceDecoder::formatReport(stats, entries).find(".gao #0") != std::string::npos);
+    std::vector<uint8_t> extracted;
+    assert(decoder.extractGameObjectRecord(decoded.data(), decoded.size(), 0, extracted, error));
+    assert(extracted == makeEntry(0x6f61672e, "ACT_Enemy_BlackGator.gao"));
+    assert(!decoder.extractGameObjectRecord(decoded.data(), decoded.size(), 1, extracted, error));
+    assert(extracted.empty());
 
     auto broken = packed;
     broken[0] ^= 1;

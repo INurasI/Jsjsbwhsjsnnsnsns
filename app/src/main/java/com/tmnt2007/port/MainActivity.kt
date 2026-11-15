@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
 /**
  * Native Android foundation + user-provided asset inspection tools.
  * Game assets stay outside the APK. RAR inspection remains metadata-only; the
- * PS2 probe can export one explicitly selected raw BF entry but never executes it.
+ * PS2 tools can inspect one selected BF entry and export one raw child FileEntry; they never execute it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -41,6 +41,9 @@ class MainActivity : ComponentActivity() {
     @Volatile private var latestScanLog: String? = null
     private var pendingPs2ResourceIndex = -1
     private var pendingPs2ResourceIso: Uri? = null
+    private var pendingJadeResourceIndex = -1
+    private var pendingJadeGameObjectIndex = -1
+    private var pendingJadeIso: Uri? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val heldMoveKeys = HashSet<Int>()
 
@@ -192,6 +195,55 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickJadeGameObjectIso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("Выбор ISO для извлечения .gao отменён.")
+        } else {
+            pendingJadeIso = uri
+            createJadeGameObjectDocument.launch(
+                "tmnt-resource-${pendingJadeResourceIndex}-gao-${pendingJadeGameObjectIndex}.entry.bin"
+            )
+        }
+    }
+
+    private val createJadeGameObjectDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { destination ->
+        val source = pendingJadeIso
+        val resourceIndex = pendingJadeResourceIndex
+        val gameObjectIndex = pendingJadeGameObjectIndex
+        pendingJadeIso = null
+        pendingJadeResourceIndex = -1
+        pendingJadeGameObjectIndex = -1
+        if (source == null || destination == null) {
+            appendReport("Сохранение .gao FileEntry отменено.")
+        } else {
+            reportView.text = "Повторно читаю только выбранный ресурс и сохраняю одну .gao-запись…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(source, "r")?.use { sourceFd ->
+                        contentResolver.openFileDescriptor(destination, "w")?.use { outputFd ->
+                            nativeExtractJadeGameObjectFd(sourceFd.fd, sourceFd.statSize,
+                                resourceIndex, gameObjectIndex, outputFd.fd)
+                        } ?: "Не удалось создать выходной файл."
+                    } ?: "Не удалось повторно открыть выбранный ISO."
+                } catch (e: Exception) {
+                    Log.e(TAG, "Jade .gao extraction failed", e)
+                    "Ошибка извлечения .gao: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        appendReport(result)
+                        latestScanLog = (latestScanLog.orEmpty() + "\n" + result).trim()
+                        exportLogButton.isEnabled = true
+                    }
+                }
+            }
+        }
+    }
+
     private val createPs2ResourceDocument = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { destination ->
@@ -301,6 +353,44 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    private fun requestPs2GameObjectExport() {
+        val resourceInput = EditText(this).apply {
+            hint = "Номер ресурса TURTLES.BF"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("13")
+            selectAll()
+        }
+        val gameObjectInput = EditText(this).apply {
+            hint = "Индекс .gao из отчёта"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("0")
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 0, 24, 0)
+            addView(resourceInput)
+            addView(gameObjectInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Сохранить одну .gao FileEntry")
+            .setMessage("Сначала выполните LZO/FileEntry-анализ. Введите номер ресурса и индекс .gao из его списка (нумерация .gao начинается с 0). В отчёте для №13 .gao #0 — ACT_Enemy_BlackGator.gao. Сохранится точная запись с 12-байтовой оболочкой; это сырой бинарный фрагмент, не готовая модель.")
+            .setView(fields)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Выбрать ISO") { _, _ ->
+                val resourceIndex = resourceInput.text.toString().toIntOrNull()
+                val gameObjectIndex = gameObjectInput.text.toString().toIntOrNull()
+                if (resourceIndex == null || resourceIndex !in 0..1846 ||
+                    gameObjectIndex == null || gameObjectIndex < 0) {
+                    appendReport("Введите ресурс от 0 до 1846 и неотрицательный индекс .gao из отчёта.")
+                } else {
+                    pendingJadeResourceIndex = resourceIndex
+                    pendingJadeGameObjectIndex = gameObjectIndex
+                    pickJadeGameObjectIso.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
     private fun requestPs2ResourceExport() {
         val indexInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -373,6 +463,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { requestPs2ResourceAnalysis() }
         }
 
+        val extractGameObjectButton = Button(this).apply {
+            text = "Сохранить одну .gao FileEntry из ресурса"
+            setOnClickListener { requestPs2GameObjectExport() }
+        }
+
         val playButton = Button(this).apply {
             text = "Проверить нативное управление (прототип)"
             setOnClickListener { showNativePrototype() }
@@ -433,6 +528,7 @@ class MainActivity : ComponentActivity() {
             addView(isoButton)
             addView(extractResourceButton)
             addView(analyzeResourceButton)
+            addView(extractGameObjectButton)
             addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
@@ -1152,6 +1248,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
     external fun nativeExtractPs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int, outputFd: Int): String
     external fun nativeProbePs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int): String
+    external fun nativeExtractJadeGameObjectFd(sourceFd: Int, imageBytes: Long, resourceIndex: Int, gameObjectIndex: Int, outputFd: Int): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String

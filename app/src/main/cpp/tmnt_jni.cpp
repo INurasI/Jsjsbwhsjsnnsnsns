@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <exception>
 #include <new>
+#include <unistd.h>
 #include <android/log.h>
 #include <GLES2/gl2.h>
 #include "renderer/renderer.h"
@@ -367,6 +368,65 @@ Java_com_tmnt2007_port_MainActivity_nativeProbePs2ResourceFd(JNIEnv* env, jobjec
         return env->NewStringUTF((std::string("Ошибка анализа ресурса: ") + e.what()).c_str());
     } catch (...) {
         return env->NewStringUTF("Неизвестная ошибка анализа ресурса.");
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeExtractJadeGameObjectFd(JNIEnv* env, jobject /*thiz*/,
+                                                                  jint sourceFd, jlong imageBytes,
+                                                                  jint resourceIndex, jint gameObjectIndex,
+                                                                  jint outputFd) {
+    if (resourceIndex < 0 || gameObjectIndex < 0 || sourceFd < 0 || outputFd < 0)
+        return env->NewStringUTF("Неверный дескриптор или отрицательный индекс ресурса/.gao.");
+    try {
+        const uint64_t knownSize = imageBytes < 0 ? 0 : static_cast<uint64_t>(imageBytes);
+        tmnt::resources::Ps2IsoReader isoReader;
+        tmnt::resources::Ps2IsoReport isoReport;
+        std::string error;
+        if (!isoReader.inspectFd(static_cast<int>(sourceFd), knownSize, isoReport, error))
+            return env->NewStringUTF(("Не удалось открыть ISO: " + error).c_str());
+        const auto bf = std::find_if(isoReport.recognized.begin(), isoReport.recognized.end(),
+            [](const tmnt::resources::Ps2IsoFile& file) { return file.path.find("TURTLES.BF") != std::string::npos; });
+        if (bf == isoReport.recognized.end()) return env->NewStringUTF("В ISO не найден DATA/TURTLES.BF.");
+
+        tmnt::resources::Ps2BigReader bigReader;
+        std::vector<uint8_t> raw;
+        const uint64_t archiveBase = uint64_t(bf->extentLba) * tmnt::resources::Ps2IsoReader::kExpectedBlockBytes;
+        if (!bigReader.readEntryFdRange(static_cast<int>(sourceFd), archiveBase, bf->sizeBytes,
+                                        static_cast<uint32_t>(resourceIndex), raw, error))
+            return env->NewStringUTF(("Не удалось прочитать ресурс: " + error).c_str());
+
+        tmnt::resources::Ps2ResourceDecoder decoder;
+        std::vector<uint8_t> decoded;
+        tmnt::resources::PopLzoStats stats;
+        if (!decoder.decodePopLzo(raw.data(), raw.size(), decoded, stats, error))
+            return env->NewStringUTF(("LZO-декодирование не выполнено: " + error).c_str());
+        std::vector<uint8_t> record;
+        if (!decoder.extractGameObjectRecord(decoded.data(), decoded.size(),
+                                             static_cast<size_t>(gameObjectIndex), record, error))
+            return env->NewStringUTF(("Не удалось извлечь .gao FileEntry: " + error).c_str());
+
+        size_t written = 0;
+        while (written < record.size()) {
+            const ssize_t n = ::write(static_cast<int>(outputFd), record.data() + written,
+                                      record.size() - written);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) {
+                return env->NewStringUTF("Не удалось полностью записать .gao FileEntry; выходной файл может быть частичным.");
+            }
+            written += static_cast<size_t>(n);
+        }
+        std::ostringstream message;
+        message << "Из TURTLES.BF №" << resourceIndex << " сохранена .gao FileEntry #"
+                << gameObjectIndex << ": " << record.size()
+                << " байт (точная запись вместе с 12-байтовой оболочкой). Это сырой элемент, не готовая модель.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::bad_alloc&) {
+        return env->NewStringUTF("Не хватает памяти для извлечения выбранной записи; ISO не изменён.");
+    } catch (const std::exception& e) {
+        return env->NewStringUTF((std::string("Ошибка извлечения .gao: ") + e.what()).c_str());
+    } catch (...) {
+        return env->NewStringUTF("Неизвестная ошибка извлечения .gao.");
     }
 }
 

@@ -18,11 +18,19 @@ struct JadeFileEntryTypeCount {
     size_t count = 0;
 };
 
+struct JadeGameObjectEntry {
+    size_t fileEntryIndex = 0;
+    size_t recordOffset = 0;
+    size_t payloadOffset = 0;
+    uint32_t payloadBytes = 0;
+    std::string name;
+};
+
 struct JadeFileEntryReport {
     size_t entryCount = 0;
     size_t consumedBytes = 0;
     std::vector<JadeFileEntryTypeCount> types;
-    std::vector<std::string> gameObjectNames;
+    std::vector<JadeGameObjectEntry> gameObjects;
 };
 
 // Decoder for the observed Jade/POP-style 4-byte size prefix followed by
@@ -31,6 +39,7 @@ class Ps2ResourceDecoder {
 public:
     static constexpr uint32_t kChunkBytes = 0x20000;
     static constexpr size_t kMaxDecodedBytes = 512U * 1024U * 1024U;
+    static constexpr size_t kMaxFileEntries = 250000;
     static constexpr uint32_t kFileEntryMagic = 0xeeffc099;
 
     bool decodePopLzo(const uint8_t* input, size_t inputBytes,
@@ -38,6 +47,10 @@ public:
                       std::string& error) const;
     bool inspectFileEntries(const uint8_t* data, size_t dataBytes,
                             JadeFileEntryReport& report, std::string& error) const;
+    // Extracts an exact outer FileEntry record (12-byte wrapper plus its .gao payload).
+    bool extractGameObjectRecord(const uint8_t* data, size_t dataBytes,
+                                 size_t gameObjectIndex, std::vector<uint8_t>& record,
+                                 std::string& error) const;
     static std::string formatReport(const PopLzoStats& stats,
                                     const JadeFileEntryReport& entries);
 };

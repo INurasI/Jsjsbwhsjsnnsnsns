@@ -4,6 +4,7 @@
 #include <cstring>
 #include <iomanip>
 #include <map>
+#include <new>
 #include <sstream>
 #include <utility>
 
@@ -105,6 +106,11 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
     std::map<uint32_t, size_t> counts;
     size_t pos = 0;
     while (pos < dataBytes) {
+        if (report.entryCount >= kMaxFileEntries) {
+            error = "FileEntry-поток превышает безопасный предел 250000 записей."; return false;
+        }
+        const size_t recordOffset = pos;
+        const size_t fileEntryIndex = report.entryCount;
         const size_t remaining = dataBytes - pos;
         if (remaining < 12) {
             if (isZeroPadding(data + pos, remaining)) { pos = dataBytes; break; }
@@ -137,8 +143,10 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
                 if (printable) {
                     std::string value(reinterpret_cast<const char*>(name), nameBytes);
                     while (!value.empty() && value.back() == '\0') value.pop_back();
-                    if (!value.empty() && report.gameObjectNames.size() < 128)
-                        report.gameObjectNames.push_back(std::move(value));
+                    if (!value.empty()) {
+                        report.gameObjects.push_back({fileEntryIndex, recordOffset, payloadOffset,
+                                                      payloadBytes, std::move(value)});
+                    }
                 }
             }
         }
@@ -149,6 +157,33 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
     report.types.reserve(counts.size());
     for (const auto& pair : counts) report.types.push_back({pair.first, pair.second});
     return report.entryCount > 0;
+}
+
+bool Ps2ResourceDecoder::extractGameObjectRecord(const uint8_t* data, size_t dataBytes,
+                                                 size_t gameObjectIndex,
+                                                 std::vector<uint8_t>& record,
+                                                 std::string& error) const {
+    record.clear();
+    JadeFileEntryReport entries;
+    if (!inspectFileEntries(data, dataBytes, entries, error)) return false;
+    if (gameObjectIndex >= entries.gameObjects.size()) {
+        error = "Индекс .gao-записи вне диапазона распознанного списка."; return false;
+    }
+    const JadeGameObjectEntry& item = entries.gameObjects[gameObjectIndex];
+    const size_t recordBytes = size_t(item.payloadBytes) + 12;
+    if (item.recordOffset > dataBytes || recordBytes > dataBytes - item.recordOffset ||
+        item.payloadOffset != item.recordOffset + 12) {
+        error = "Диапазон выбранной FileEntry-записи выходит за границы распакованного ресурса.";
+        return false;
+    }
+    try {
+        record.resize(recordBytes);
+    } catch (const std::bad_alloc&) {
+        error = "Недостаточно памяти для копии выбранной .gao FileEntry."; return false;
+    }
+    std::memcpy(record.data(), data + item.recordOffset, recordBytes);
+    error.clear();
+    return true;
 }
 
 std::string Ps2ResourceDecoder::formatReport(const PopLzoStats& stats,
@@ -163,8 +198,16 @@ std::string Ps2ResourceDecoder::formatReport(const PopLzoStats& stats,
         << "Types (little-endian u32):\n";
     for (const auto& item : entries.types)
         out << "  " << typeName(item.type) << " : " << item.count << "\n";
-    out << "GameObject .gao names (up to 128):\n";
-    for (const auto& name : entries.gameObjectNames) out << "  " << name << "\n";
+    out << "Named .gao FileEntry records (index is zero-based for export):\n";
+    const size_t shown = std::min<size_t>(entries.gameObjects.size(), 256);
+    for (size_t i = 0; i < shown; ++i) {
+        const auto& item = entries.gameObjects[i];
+        out << "  .gao #" << i << " (FileEntry #" << item.fileEntryIndex
+            << ", " << item.payloadBytes << " payload bytes): " << item.name << "\n";
+    }
+    if (shown < entries.gameObjects.size())
+        out << "  ... " << (entries.gameObjects.size() - shown) << " additional .gao records not listed\n";
+    out << "Export writes the exact FileEntry record, including its 12-byte wrapper.\n";
     out << "This is an experimental Jade-format interpretation; it does not yet decode meshes, textures, animation, or gameplay.\n";
     return out.str();
 }
