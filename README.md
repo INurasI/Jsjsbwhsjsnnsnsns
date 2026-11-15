@@ -19,7 +19,7 @@ Research and development project for a native ARM64 Android port of the **Window
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
 | Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
 | Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
-| Original game content | InstallShield file table can be listed via vendored Unshield 1.6.2; CAB payload extraction, Jade resource decoding and real scene setup remain |
+| Original game content | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
 | Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
 | Testing | Reader/scanner tests and Android build run in CI; prototype has not been verified on a device |
 

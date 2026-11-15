@@ -2,7 +2,6 @@ package com.tmnt2007.port
 
 import android.net.Uri
 import android.os.Bundle
-import android.os.StatFs
 import android.util.Log
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
@@ -99,7 +98,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null) {
             appendReport("InstallShield folder selection cancelled")
         } else {
-            reportView.text = "Reading the small data1.hdr index from the selected installer set…"
+            reportView.text = "Checking the data1.hdr prefix safely; CAB parsing is paused during crash investigation…"
             scanExecutor.execute {
                 val result = inspectInstallShieldFolder(uri)
                 runOnUiThread {
@@ -196,7 +195,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val cabButton = Button(this).apply {
-            text = "List files inside InstallShield CABs"
+            text = "Check InstallShield header safely"
             setOnClickListener { pickInstallerFolder.launch(null) }
         }
 
@@ -318,9 +317,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Copy only the recognized InstallShield set to temporary app storage and ask libunshield to list its index. */
+    /** Safely records only the fixed InstallShield header prefix; the native parser stays disabled during crash triage. */
     private fun inspectInstallShieldFolder(uri: Uri): String {
-        val work = File(cacheDir, "tmnt-installshield-inspect")
         try {
             try {
                 contentResolver.takePersistableUriPermission(
@@ -331,7 +329,7 @@ class MainActivity : ComponentActivity() {
                 Log.w(TAG, "InstallShield SAF grant is temporary: ${e.javaClass.simpleName}")
             }
             val root = DocumentFile.fromTreeUri(this, uri)
-                ?: return "InstallShield inspection failed: selected folder is unavailable."
+                ?: return "InstallShield header check failed: selected folder is unavailable."
             val grouped = LinkedHashMap<String, MutableList<DocumentFile>>()
             val visited = HashSet<String>()
             val stack = java.util.ArrayDeque<Pair<DocumentFile, Int>>()
@@ -363,49 +361,49 @@ class MainActivity : ComponentActivity() {
             val set = grouped.values.firstOrNull { files ->
                 val names = files.mapNotNull { it.name?.lowercase(Locale.ROOT) }.toSet()
                 "data1.hdr" in names && "data1.cab" in names
-            } ?: return "No complete InstallShield set found. Choose the folder containing data1.hdr and data1.cab; data2.cab and later volumes must be alongside them."
-            val headerDocument = set.firstOrNull { it.name.equals("data1.hdr", true) }
-                ?: return "InstallShield header data1.hdr is missing."
-            if (headerDocument.length() > MAX_INSTALLSHIELD_HEADER_BYTES) {
-                return "data1.hdr is unexpectedly large (${formatBytes(headerDocument.length())}); refusing to parse it."
-            }
-            val inputs = listOf(headerDocument)
-            val totalBytes = headerDocument.length().coerceAtLeast(0L)
-            if (StatFs(cacheDir.absolutePath).availableBytes < totalBytes + 1024L * 1024L) {
-                return "Not enough free app-cache space to read the ${formatBytes(totalBytes)} data1.hdr index."
+            } ?: return "Не найдена пара data1.hdr + data1.cab. Выберите папку, где они лежат рядом."
+            val header = set.firstOrNull { it.name.equals("data1.hdr", true) }
+                ?: return "Не найден data1.hdr."
+            val size = header.length()
+            if (size < 0L) return "Размер data1.hdr неизвестен; безопасную проверку выполнить нельзя."
+            if (size > MAX_INSTALLSHIELD_HEADER_BYTES) {
+                return "data1.hdr слишком велик (${formatBytes(size)}); проверка остановлена."
             }
 
-            work.deleteRecursively()
-            if (!work.mkdirs() && !work.isDirectory) throw IllegalStateException("Could not create temporary import directory")
-            var copied = 0L
-            inputs.forEach { document ->
-                val name = document.name ?: throw IllegalStateException("CAB member has no name")
-                val output = File(work, name)
-                val inputStream = contentResolver.openInputStream(document.uri)
-                    ?: throw IllegalStateException("Android could not open $name")
-                inputStream.use { source ->
-                    output.outputStream().buffered().use { sink ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = source.read(buffer)
-                            if (n < 0) break
-                            copied += n
-                            if (copied > MAX_INSTALLSHIELD_HEADER_BYTES) {
-                                throw IllegalArgumentException("data1.hdr exceeded the 64 MiB safety limit while copying")
-                            }
-                            sink.write(buffer, 0, n)
-                        }
-                    }
+            val prefix = ByteArray(256)
+            var bytesRead = 0
+            contentResolver.openInputStream(header.uri)?.use { stream ->
+                while (bytesRead < prefix.size) {
+                    val n = stream.read(prefix, bytesRead, prefix.size - bytesRead)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    bytesRead += n
                 }
+            } ?: return "Android не смог открыть data1.hdr. Проверьте доступ к выбранной папке."
+
+            fun readLe32(offset: Int): Long? {
+                if (bytesRead < offset + 4) return null
+                return (prefix[offset].toLong() and 0xff) or
+                    ((prefix[offset + 1].toLong() and 0xff) shl 8) or
+                    ((prefix[offset + 2].toLong() and 0xff) shl 16) or
+                    ((prefix[offset + 3].toLong() and 0xff) shl 24)
             }
-            val header = File(work, "data1.hdr")
-            Log.i(TAG, "Inspecting user-selected InstallShield set: files=${inputs.size}, bytes=$copied (temporary copy)")
-            return nativeInspectInstallShield(header.absolutePath)
+            val signature = if (bytesRead >= 4) String(prefix, 0, 4, Charsets.US_ASCII) else "<truncated>"
+            val hex = prefix.take(bytesRead.coerceAtMost(64)).joinToString(" ") { "%02x".format(it.toInt() and 0xff) }
+            return buildString {
+                appendLine("InstallShield header diagnostic — safe prefix read only")
+                appendLine("data1.hdr bytes=$size; prefix_read=$bytesRead")
+                appendLine("signature=$signature")
+                appendLine("version=0x${readLe32(4)?.toString(16) ?: "truncated"}")
+                appendLine("volume_info=0x${readLe32(8)?.toString(16) ?: "truncated"}")
+                appendLine("cab_descriptor_offset=${readLe32(12) ?: "truncated"}")
+                appendLine("cab_descriptor_size=${readLe32(16) ?: "truncated"}")
+                appendLine("first_bytes_hex=$hex")
+                appendLine("CAB volume data was not opened. Native Unshield index parsing is temporarily disabled while investigating the crash.")
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "InstallShield inspection failed", e)
-            return "InstallShield inspection failed\n${e.javaClass.simpleName}: ${e.message ?: "no details"}"
-        } finally {
-            work.deleteRecursively()
+            Log.e(TAG, "InstallShield header check failed", e)
+            return "InstallShield header check failed\n${e.javaClass.simpleName}: ${e.message ?: "no details"}"
         }
     }
 
