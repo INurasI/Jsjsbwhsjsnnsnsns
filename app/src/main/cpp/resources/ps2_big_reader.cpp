@@ -137,6 +137,66 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
     return true;
 }
 
+bool Ps2BigReader::copyEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
+                                    uint32_t entryIndex, int outputFd, uint32_t& bytesCopied,
+                                    std::string& error) const {
+    bytesCopied = 0;
+    if (sourceFd < 0 || outputFd < 0) { error = "Неверный файловый дескриптор источника или назначения."; return false; }
+    if (archiveBytes < kNamesTable || baseOffset > UINT64_MAX - archiveBytes) {
+        error = "Диапазон TURTLES.BF слишком мал или переполняет смещение."; return false;
+    }
+    struct stat st{};
+    if (::fstat(sourceFd, &st) == 0 && st.st_size > 0) {
+        const uint64_t imageBytes = static_cast<uint64_t>(st.st_size);
+        if (baseOffset > imageBytes || archiveBytes > imageBytes - baseOffset) {
+            error = "Диапазон TURTLES.BF выходит за границы ISO."; return false;
+        }
+    }
+    uint8_t header[12]{};
+    if (!readExactAt(sourceFd, baseOffset, 0, header, sizeof(header)) || std::memcmp(header, "BIG\0", 4) != 0) {
+        error = "Не удалось прочитать заголовок TURTLES.BF или сигнатура BIG неверна."; return false;
+    }
+    if (le32(header + 4) != 0x2a) { error = "Поддерживается только PS2 Jade BIG с параметром 0x2a."; return false; }
+    const uint32_t entryCount = le32(header + 8);
+    if (entryCount == 0 || entryCount > kMaxEntries || entryIndex >= entryCount) {
+        error = "Номер ресурса вне диапазона таблицы TURTLES.BF."; return false;
+    }
+    const uint64_t offsetsEnd = kOffsetTable + uint64_t(entryCount) * 8;
+    const uint64_t namesEnd = kNamesTable + uint64_t(entryCount) * kNameRecordBytes;
+    if (offsetsEnd > kNamesTable || namesEnd > archiveBytes) {
+        error = "Таблица ресурсов TURTLES.BF повреждена или выходит за границы."; return false;
+    }
+    uint8_t offsets[8]{};
+    if (!readExactAt(sourceFd, baseOffset, kOffsetTable + uint64_t(entryIndex) * 8, offsets, 8)) {
+        error = "Не удалось прочитать смещения выбранного ресурса."; return false;
+    }
+    const uint64_t start = le32(offsets);
+    const uint64_t end = entryIndex + 1 < entryCount ? le32(offsets + 4) : archiveBytes;
+    if (start < namesEnd || end < start || end > archiveBytes || end - start > 64ULL * 1024ULL * 1024ULL) {
+        error = "Диапазон выбранного ресурса недопустим или превышает лимит 64 МиБ."; return false;
+    }
+    uint64_t remaining = end - start;
+    std::array<uint8_t, 64 * 1024> buffer{};
+    uint64_t cursor = start;
+    while (remaining) {
+        const size_t chunk = static_cast<size_t>(std::min<uint64_t>(remaining, buffer.size()));
+        if (!readExactAt(sourceFd, baseOffset, cursor, buffer.data(), chunk)) {
+            error = "Не удалось полностью прочитать выбранный ресурс."; return false;
+        }
+        size_t written = 0;
+        while (written < chunk) {
+            const ssize_t n = ::write(outputFd, buffer.data() + written, chunk - written);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { error = "Не удалось записать выбранный ресурс в файл назначения."; return false; }
+            written += static_cast<size_t>(n);
+        }
+        cursor += chunk;
+        remaining -= chunk;
+        bytesCopied += static_cast<uint32_t>(chunk);
+    }
+    return true;
+}
+
 std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
     const size_t named = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
         [](const Ps2BigEntry& entry) { return !entry.storedName.empty(); }));

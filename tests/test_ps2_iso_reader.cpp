@@ -1,4 +1,5 @@
 #include "resources/ps2_iso_reader.h"
+#include "resources/ps2_big_reader.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -130,6 +131,25 @@ int main() {
     put32(unsupportedBig.data() + 24 * kBlock + 4, 0x24);
     const std::string bigError = run(unsupportedBig, ok);
     assert(ok && bigError.find("BIG 0x2a") != std::string::npos);
+
+    auto extractionIso = makeIso();
+    char sourcePath[] = "/tmp/tmnt-ps2-source-XXXXXX";
+    char outputPath[] = "/tmp/tmnt-ps2-output-XXXXXX";
+    const int sourceFd = mkstemp(sourcePath);
+    const int outputFd = mkstemp(outputPath);
+    assert(sourceFd >= 0 && outputFd >= 0);
+    assert(write(sourceFd, extractionIso.data(), extractionIso.size()) == static_cast<ssize_t>(extractionIso.size()));
+    tmnt::resources::Ps2BigReader bigReader;
+    uint32_t copied = 0;
+    std::string extractError;
+    assert(bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 0, outputFd, copied, extractError));
+    assert(copied == kBfBytes - 1590000);
+    assert(lseek(outputFd, 0, SEEK_END) == static_cast<off_t>(copied));
+    uint8_t extractedPrefix[4]{};
+    assert(pread(outputFd, extractedPrefix, sizeof(extractedPrefix), 0) == sizeof(extractedPrefix));
+    assert(extractedPrefix[0] == static_cast<uint8_t>(copied - 4));
+    assert(!bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 1, outputFd, copied, extractError));
+    close(sourceFd); close(outputFd); unlink(sourcePath); unlink(outputPath);
     std::puts("PS2 ISO9660 reader tests passed");
     return 0;
 }

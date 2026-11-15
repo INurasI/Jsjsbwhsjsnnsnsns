@@ -126,7 +126,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with Russian UI, visible dual-stick multitouch controls, action buttons, camera-relative prototype movement, Android gamepad/keyboard mapping, and PS2 TURTLES.BF 0x2a index parsing. The report lists all resource ranges, raw strings at BF record offsets +20 and +88, and the verified length-prefix relation without extracting the ISO. It still uses placeholder geometry and is not the original playable TMNT game; proprietary payloads are not decoded/rendered. Commit ${GITHUB_SHA}." \
+            --notes "ARM64 debug APK with Russian UI, dual-stick multitouch and gamepad prototype controls, PS2 TURTLES.BF 0x2a index parsing, and optional single-entry raw BF export for resource-format analysis. Proprietary resources are not decoded/rendered; the original gameplay is not implemented. Commit ${GITHUB_SHA}." \
             "$APK"
 
   validate:

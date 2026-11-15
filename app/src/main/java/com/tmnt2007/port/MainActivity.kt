@@ -1,8 +1,10 @@
 package com.tmnt2007.port
 
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.text.InputType
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,9 +28,9 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Native Android foundation + read-only user archive inspection.
- * Game assets stay outside the APK. RAR inspection lists metadata only;
- * it does not extract, modify, or execute files from the archive.
+ * Native Android foundation + user-provided asset inspection tools.
+ * Game assets stay outside the APK. RAR inspection remains metadata-only; the
+ * PS2 probe can export one explicitly selected raw BF entry but never executes it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -36,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var homeLayout: LinearLayout
     private var gameSurface: NativeGameSurface? = null
     @Volatile private var latestScanLog: String? = null
+    private var pendingPs2ResourceIndex = -1
+    private var pendingPs2ResourceIso: Uri? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val heldMoveKeys = HashSet<Int>()
 
@@ -147,6 +152,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickPs2ResourceIso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("Выбор ISO для чтения ресурса отменён.")
+        } else {
+            pendingPs2ResourceIso = uri
+            createPs2ResourceDocument.launch("tmnt-bf-entry-${pendingPs2ResourceIndex}.bin")
+        }
+    }
+
+    private val createPs2ResourceDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { destination ->
+        val source = pendingPs2ResourceIso
+        val entryIndex = pendingPs2ResourceIndex
+        pendingPs2ResourceIso = null
+        pendingPs2ResourceIndex = -1
+        if (source == null || destination == null) {
+            appendReport("Сохранение ресурса отменено.")
+        } else {
+            reportView.text = "Копирую только выбранный ресурс из ISO; полный образ не распаковывается…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(source, "r")?.use { sourceFd ->
+                        contentResolver.openFileDescriptor(destination, "w")?.use { outputFd ->
+                            nativeExtractPs2ResourceFd(sourceFd.fd, sourceFd.statSize, entryIndex, outputFd.fd)
+                        } ?: "Не удалось создать выходной файл."
+                    } ?: "Не удалось повторно открыть выбранный ISO."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PS2 resource export failed", e)
+                    "Ошибка сохранения ресурса: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        appendReport(result)
+                        latestScanLog = (latestScanLog.orEmpty() + "\n" + result).trim()
+                        exportLogButton.isEnabled = true
+                    }
+                }
+            }
+        }
+    }
+
     private val pickPs2Folder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -200,6 +249,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestPs2ResourceExport() {
+        val indexInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("13")
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Сохранить один ресурс BF")
+            .setMessage("Введите номер записи из отчёта (0–1846). Для первого исследования подойдёт №13: 485 376 байт, имя r_wow_ff04152c.bin. Сохраняется только выбранный сырой блок, без распаковки ISO; лимит одного блока — 64 МиБ.")
+            .setView(indexInput)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Выбрать ISO") { _, _ ->
+                val index = indexInput.text.toString().toIntOrNull()
+                if (index == null || index !in 0..1846) {
+                    appendReport("Номер записи должен быть от 0 до 1846.")
+                } else {
+                    pendingPs2ResourceIndex = index
+                    pickPs2ResourceIso.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -225,7 +297,8 @@ class MainActivity : ComponentActivity() {
                 В прототипе есть экранные стики и кнопки атаки/прыжка/уклонения/спецприёма.
                 Геймпад: левый стик — ходьба, правый — камера, A — прыжок, B — уклон, X — атака, Y — спец.
                 Клавиатура: WASD/стрелки, Space/J/K/L. Это ещё не оригинальная игра: ELF PS2 не запускается,
-                содержимое ресурсов пока не декодируется, оригинальный игровой процесс ещё не работает.
+                отдельный сырой ресурс можно сохранить для анализа, но его формат пока не декодируется;
+                оригинальный игровой процесс ещё не работает.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -235,6 +308,11 @@ class MainActivity : ComponentActivity() {
         val isoButton = Button(this).apply {
             text = "Собрать подробный каталог ISO PS2"
             setOnClickListener { pickPs2Iso.launch(arrayOf("*/*")) }
+        }
+
+        val extractResourceButton = Button(this).apply {
+            text = "Сохранить один сырой ресурс TURTLES.BF"
+            setOnClickListener { requestPs2ResourceExport() }
         }
 
         val playButton = Button(this).apply {
@@ -295,6 +373,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
             addView(isoButton)
+            addView(extractResourceButton)
             addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
@@ -1012,6 +1091,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
+    external fun nativeExtractPs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int, outputFd: Int): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String

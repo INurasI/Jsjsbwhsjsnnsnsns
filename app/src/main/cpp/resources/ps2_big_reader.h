@@ -29,9 +29,9 @@ struct Ps2BigReport {
     bool truncatedListing = false;
 };
 
-// Reader for the PS2 TMNT 2007 TURTLES.BF layout described by the published
-// tmnt_2007 QuickBMS script. Reads index metadata and at most 16 bytes per block;
-// resource payloads are never extracted or decoded.
+// Reader for the PS2 TMNT 2007 TURTLES.BF index. Inspection reads index metadata
+// and at most 16 bytes per block; an explicitly selected single raw entry can be
+// streamed to a caller-provided file descriptor. No resource decoding is performed.
 class Ps2BigReader {
 public:
     static constexpr uint64_t kOffsetTable = 0x44;
@@ -48,6 +48,11 @@ public:
 
     bool inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
                         Ps2BigReport& out, std::string& error) const;
+    // Copies one raw indexed resource (including its observed 4-byte length word)
+    // without loading the full ISO/archive into memory. Refuses entries larger than 64 MiB.
+    bool copyEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
+                          uint32_t entryIndex, int outputFd, uint32_t& bytesCopied,
+                          std::string& error) const;
     static std::string formatReport(const Ps2BigReport& report);
 };
 

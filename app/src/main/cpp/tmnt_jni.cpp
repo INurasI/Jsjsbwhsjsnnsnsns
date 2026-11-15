@@ -21,6 +21,7 @@
 #include "resources/installshield_reader.h"
 #include "resources/ps2_fat_reader.h"
 #include "resources/ps2_iso_reader.h"
+#include "resources/ps2_big_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -292,6 +293,34 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectPs2IsoFd(JNIEnv* env, jobject /
     }
     const std::string result = tmnt::resources::Ps2IsoReader::formatReport(report);
     return env->NewStringUTF(result.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeExtractPs2ResourceFd(JNIEnv* env, jobject /*thiz*/,
+                                                                jint sourceFd, jlong imageBytes,
+                                                                jint entryIndex, jint outputFd) {
+    if (entryIndex < 0) return env->NewStringUTF("Номер ресурса не может быть отрицательным.");
+    const uint64_t knownSize = imageBytes < 0 ? 0 : static_cast<uint64_t>(imageBytes);
+    tmnt::resources::Ps2IsoReader isoReader;
+    tmnt::resources::Ps2IsoReport isoReport;
+    std::string error;
+    if (!isoReader.inspectFd(static_cast<int>(sourceFd), knownSize, isoReport, error)) {
+        return env->NewStringUTF(("Не удалось открыть ISO: " + error).c_str());
+    }
+    const auto bf = std::find_if(isoReport.recognized.begin(), isoReport.recognized.end(),
+        [](const tmnt::resources::Ps2IsoFile& file) { return file.path.find("TURTLES.BF") != std::string::npos; });
+    if (bf == isoReport.recognized.end()) return env->NewStringUTF("В ISO не найден DATA/TURTLES.BF.");
+    uint32_t copied = 0;
+    const uint64_t archiveBase = uint64_t(bf->extentLba) * tmnt::resources::Ps2IsoReader::kExpectedBlockBytes;
+    tmnt::resources::Ps2BigReader bigReader;
+    if (!bigReader.copyEntryFdRange(static_cast<int>(sourceFd), archiveBase, bf->sizeBytes,
+                                    static_cast<uint32_t>(entryIndex), static_cast<int>(outputFd), copied, error)) {
+        return env->NewStringUTF(("Ресурс не сохранён: " + error).c_str());
+    }
+    std::ostringstream message;
+    message << "Сырой ресурс TURTLES.BF №" << entryIndex << " сохранён, " << copied
+            << " байт. Декодирование формата игры ещё не выполнено.";
+    return env->NewStringUTF(message.str().c_str());
 }
 
 JNIEXPORT jstring JNICALL
