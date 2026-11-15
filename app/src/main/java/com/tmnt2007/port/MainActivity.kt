@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val snapshot = latestScanLog
             if (snapshot == null) {
-                appendReport("No completed folder scan log to save yet.")
+                appendReport("Нет готового отчёта для сохранения.")
             } else {
                 scanExecutor.execute {
                     try {
@@ -52,12 +52,12 @@ class MainActivity : ComponentActivity() {
                         stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
                         Log.i(TAG, "SAF scan report exported (${snapshot.length} chars)")
                         runOnUiThread {
-                            if (!isFinishing && !isDestroyed) appendReport("Full scan log saved via the system file picker.")
+                            if (!isFinishing && !isDestroyed) appendReport("Отчёт сохранён через системный выбор файла.")
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Could not export scan report", e)
                         runOnUiThread {
-                            if (!isFinishing && !isDestroyed) appendReport("Log export failed: ${e.javaClass.simpleName}: ${e.message}")
+                            if (!isFinishing && !isDestroyed) appendReport("Не удалось сохранить отчёт: ${e.javaClass.simpleName}: ${e.message}")
                         }
                     }
                 }
@@ -70,9 +70,9 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri == null) {
             Log.i(TAG, "SAF folder picker cancelled")
-            appendReport("Folder selection cancelled")
+            appendReport("Выбор папки отменён.")
         } else {
-            reportView.text = "Scanning folder metadata… Large CAB files are not opened."
+            reportView.text = "Сканирую имена и размеры файлов… Большие CAB-файлы не открываются."
             Log.i(TAG, "SAF tree selected (URI redacted)")
             scanExecutor.execute {
                 val output = try {
@@ -97,11 +97,38 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri == null) {
-            appendReport("InstallShield folder selection cancelled")
+            appendReport("Выбор папки установщика отменён.")
         } else {
-            reportView.text = "Checking the data1.hdr prefix safely; CAB parsing is paused during crash investigation…"
+            reportView.text = "Безопасно проверяю заголовок data1.hdr. Полный разбор CAB пока отключён…"
             scanExecutor.execute {
                 val result = inspectInstallShieldFolder(uri)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = result
+                        exportLogButton.isEnabled = true
+                        reportView.text = result
+                    }
+                }
+            }
+        }
+    }
+
+    private val pickPs2Iso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("Выбор ISO отменён.")
+        } else {
+            reportView.text = "Читаю структуру ISO9660 без распаковки. Большие игровые файлы целиком не загружаются…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeInspectPs2IsoFd(pfd.fd, pfd.statSize)
+                    } ?: "Не удалось открыть выбранный ISO-файл."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PS2 ISO scan failed", e)
+                    "Ошибка чтения ISO: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         latestScanLog = result
@@ -117,9 +144,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri == null) {
-            appendReport("PS2 folder selection cancelled")
+            appendReport("Выбор папки PS2 отменён.")
         } else {
-            reportView.text = "Inspecting PS2 file headers and SOUNDPS2.FAT; no PS2 executable will be run…"
+            reportView.text = "Проверяю файлы PS2 и индекс SOUNDPS2.FAT. Исполняемый файл PS2 не запускается…"
             scanExecutor.execute {
                 val result = inspectPs2Folder(uri)
                 runOnUiThread {
@@ -137,10 +164,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) {
-            appendReport("RAR selection cancelled")
+            appendReport("Выбор архива отменён.")
             Log.i(TAG, "RAR picker cancelled")
         } else {
-            reportView.text = "RAR selected. Reading archive headers…"
+            reportView.text = "Архив выбран. Читаю список файлов…"
             Thread {
                 val report = inspectRarArchive(uri)
                 runOnUiThread { reportView.text = report }
@@ -180,36 +207,40 @@ class MainActivity : ComponentActivity() {
 
         reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — Native Android Port
-                Native GLES gameplay prototype — original game assets are not decoded yet
+                TMNT (2007) — нативный порт для Android
+                Игровой прототип. Оригинальные ресурсы игры ещё не подключены.
 
                 $version
 
-                Launch the prototype to test native rendering, movement, jump and attack.
-                Select the PS2 data folder to inspect its MIPS ELF and SOUNDPS2.FAT index.
-                PS2 ELF is never executed; BIG audio payloads are not read or decoded yet.
-                Installer CAB files are identified by name and size only unless explicitly inspected.
+                Выберите ISO-образ PS2: приложение прочитает его каталоги без распаковки.
+                ISO открывается прямо с телефона, большие файлы целиком в память не копируются.
+                ELF-файл PS2 не запускается. Полный игровой движок пока не реализован.
             """.trimIndent()
             textSize = 13f
             setPadding(24, 24, 24, 24)
         }
 
+        val isoButton = Button(this).apply {
+            text = "Проверить ISO PS2 без распаковки"
+            setOnClickListener { pickPs2Iso.launch(arrayOf("*/*")) }
+        }
+
         val playButton = Button(this).apply {
-            text = "Play native prototype"
+            text = "Запустить прототип (это не оригинальная игра)"
             setOnClickListener { showNativePrototype() }
         }
 
         val folderButton = Button(this).apply {
-            text = "Select game folder — metadata only"
+            text = "Проверить извлечённую папку PS2 (необязательно)"
             setOnClickListener { pickGameFolder.launch(null) }
         }
 
         exportLogButton = Button(this).apply {
-            text = "Save last scan / CAB report"
+            text = "Сохранить последний отчёт"
             isEnabled = false
             setOnClickListener {
                 if (latestScanLog == null) {
-                    appendReport("Run a folder scan before exporting its log.")
+                    appendReport("Сначала выполните сканирование, затем сохраните отчёт.")
                 } else {
                     exportScanLog.launch("tmnt-report-${System.currentTimeMillis()}.txt")
                 }
@@ -217,17 +248,17 @@ class MainActivity : ComponentActivity() {
         }
 
         val cabButton = Button(this).apply {
-            text = "Check InstallShield header safely"
+            text = "Проверить заголовок установщика ПК"
             setOnClickListener { pickInstallerFolder.launch(null) }
         }
 
         val ps2Button = Button(this).apply {
-            text = "Inspect PS2 game folder"
+            text = "Просмотреть файлы PS2 в папке"
             setOnClickListener { pickPs2Folder.launch(null) }
         }
 
         val rarButton = Button(this).apply {
-            text = "Select RAR — inspect contents"
+            text = "Просмотреть архив RAR (ПК)"
             setOnClickListener {
                 pickRarArchive.launch(arrayOf(
                     "application/vnd.rar",
@@ -239,7 +270,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val bfButton = Button(this).apply {
-            text = "Inspect standalone turtles.bf"
+            text = "Проверить файл turtles.bf"
             setOnClickListener {
                 pickBfArchive.launch(arrayOf("*/*"))
             }
@@ -251,6 +282,7 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(isoButton)
             addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
@@ -276,7 +308,7 @@ class MainActivity : ComponentActivity() {
         val surface = NativeGameSurface()
         gameSurface = surface
         val back = Button(this).apply {
-            text = "Back to tools"
+            text = "К инструментам"
             setOnClickListener {
                 surface.onPause()
                 gameSurface = null
@@ -357,7 +389,7 @@ class MainActivity : ComponentActivity() {
                 Log.w(TAG, "PS2 SAF grant is temporary: ${e.javaClass.simpleName}")
             }
             val root = DocumentFile.fromTreeUri(this, uri)
-                ?: return "PS2 folder is unavailable."
+                ?: return "Папка PS2 недоступна."
             val stack = java.util.ArrayDeque<Pair<DocumentFile, String>>()
             val visited = HashSet<String>()
             val found = ArrayList<Ps2Document>()
@@ -401,13 +433,13 @@ class MainActivity : ComponentActivity() {
             val big = found.firstOrNull { it.document.name?.substringBefore(';')?.equals("soundps2.big", true) == true }
             val cnf = found.firstOrNull { it.document.name?.substringBefore(';')?.equals("system.cnf", true) == true }
             val report = StringBuilder()
-            report.appendLine("PS2 asset inventory — metadata only; no ELF is executed")
-            report.appendLine("files=$fileCount directories=$directoryCount visited_nodes=$visitedCount")
-            report.appendLine("DATA=${if ("DATA" in presentFolders) "present" else "not found"}  MODULES=${if ("MODULES" in presentFolders) "present" else "not found"}  VIDEO=${if ("VIDEO" in presentFolders) "present" else "not found"}")
-            report.appendLine("SLUS executable=${elf?.relativePath ?: "not found"}")
-            report.appendLine("SOUNDPS2.FAT=${fat?.relativePath ?: "not found"} (${fat?.document?.length()?.let(::formatBytes) ?: "—"})")
-            report.appendLine("SOUNDPS2.BIG=${big?.relativePath ?: "not found"} (${big?.document?.length()?.let(::formatBytes) ?: "—"})")
-            report.appendLine("SYSTEM.CNF=${cnf?.relativePath ?: "not found"}")
+            report.appendLine("Список ресурсов PS2 — только метаданные, ELF не запускается")
+            report.appendLine("Файлов: $fileCount; каталогов: $directoryCount; проверено записей: $visitedCount")
+            report.appendLine("DATA=${if ("DATA" in presentFolders) "найдено" else "не найдено"}  MODULES=${if ("MODULES" in presentFolders) "найдено" else "не найдено"}  VIDEO=${if ("VIDEO" in presentFolders) "найдено" else "не найдено"}")
+            report.appendLine("Исполняемый файл SLUS: ${elf?.relativePath ?: "не найден"}")
+            report.appendLine("SOUNDPS2.FAT: ${fat?.relativePath ?: "не найден"} (${fat?.document?.length()?.let(::formatBytes) ?: "—"})")
+            report.appendLine("SOUNDPS2.BIG: ${big?.relativePath ?: "не найден"} (${big?.document?.length()?.let(::formatBytes) ?: "—"})")
+            report.appendLine("SYSTEM.CNF: ${cnf?.relativePath ?: "не найден"}")
 
             if (elf != null) {
                 val bytes = readDocumentPrefix(elf.document, 52)
@@ -417,16 +449,16 @@ class MainActivity : ComponentActivity() {
                     val dataEncoding = bytes[5].toInt() and 0xff
                     val machine = readLe16(bytes, 18)
                     val entry = readLe32(bytes, 24)
-                    report.appendLine("ELF probe: class=$elfClass encoding=$dataEncoding machine=$machine entry=0x${entry?.toString(16) ?: "?"}")
-                    if (elfClass == 1 && dataEncoding == 1 && machine == 8) report.appendLine("architecture=PS2 MIPS ELF32 little-endian")
+                    report.appendLine("Проверка ELF: класс=$elfClass, кодировка=$dataEncoding, машина=$machine, точка входа=0x${entry?.toString(16) ?: "?"}")
+                    if (elfClass == 1 && dataEncoding == 1 && machine == 8) report.appendLine("Архитектура: PS2 MIPS ELF32 little-endian")
                 } else {
-                    report.appendLine("ELF probe: invalid/truncated ELF header")
+                    report.appendLine("Проверка ELF: неверный или обрезанный заголовок")
                 }
             }
             if (cnf != null) {
                 val text = readDocumentPrefix(cnf.document, 4096).toString(Charsets.US_ASCII)
                     .replace('\u0000', ' ').trim()
-                if (text.isNotEmpty()) report.appendLine("SYSTEM.CNF contents:\n$text")
+                if (text.isNotEmpty()) report.appendLine("Содержимое SYSTEM.CNF:\n$text")
             }
             if (fat != null) {
                 val fatSize = fat.document.length()
@@ -434,20 +466,20 @@ class MainActivity : ComponentActivity() {
                     try {
                         contentResolver.openFileDescriptor(fat.document.uri, "r")?.use { pfd ->
                             report.appendLine(nativeInspectPs2FatFd(pfd.fd, fatSize, big?.document?.length() ?: -1L))
-                        } ?: report.appendLine("FAT parse skipped: Android could not open the index.")
+                        } ?: report.appendLine("Индекс FAT не открыт: Android не предоставил доступ к файлу.")
                     } catch (e: Exception) {
                         Log.e(TAG, "PS2 FAT index parse failed", e)
-                        report.appendLine("FAT parse failed: ${e.javaClass.simpleName}: ${e.message}")
+                        report.appendLine("Ошибка чтения FAT: ${e.javaClass.simpleName}: ${e.message}")
                     }
                 } else {
-                    report.appendLine("FAT parse skipped: index size is unknown or outside limits.")
+                    report.appendLine("Разбор FAT пропущен: размер индекса неизвестен или превышает лимит.")
                 }
             }
-            if (visitedCount >= MAX_PS2_SCAN_NODES) report.appendLine("Tree scan limit reached; some files may be missing from this inventory.")
+            if (visitedCount >= MAX_PS2_SCAN_NODES) report.appendLine("Достигнут лимит обхода; часть файлов могла не попасть в список.")
             return report.toString()
         } catch (e: Exception) {
             Log.e(TAG, "PS2 inventory failed", e)
-            return "PS2 inventory failed\n${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+            return "Ошибка проверки файлов PS2\n${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
         }
     }
 
@@ -489,7 +521,7 @@ class MainActivity : ComponentActivity() {
                 Log.w(TAG, "InstallShield SAF grant is temporary: ${e.javaClass.simpleName}")
             }
             val root = DocumentFile.fromTreeUri(this, uri)
-                ?: return "InstallShield header check failed: selected folder is unavailable."
+                ?: return "Не удалось открыть выбранную папку установщика."
             val grouped = LinkedHashMap<String, MutableList<DocumentFile>>()
             val visited = HashSet<String>()
             val stack = java.util.ArrayDeque<Pair<DocumentFile, Int>>()
@@ -551,15 +583,15 @@ class MainActivity : ComponentActivity() {
             val signature = if (bytesRead >= 4) String(prefix, 0, 4, Charsets.US_ASCII) else "<truncated>"
             val hex = prefix.take(bytesRead.coerceAtMost(64)).joinToString(" ") { "%02x".format(it.toInt() and 0xff) }
             return buildString {
-                appendLine("InstallShield header diagnostic — safe prefix read only")
-                appendLine("data1.hdr bytes=$size; prefix_read=$bytesRead")
-                appendLine("signature=$signature")
-                appendLine("version=0x${readLe32(4)?.toString(16) ?: "truncated"}")
-                appendLine("volume_info=0x${readLe32(8)?.toString(16) ?: "truncated"}")
-                appendLine("cab_descriptor_offset=${readLe32(12) ?: "truncated"}")
-                appendLine("cab_descriptor_size=${readLe32(16) ?: "truncated"}")
-                appendLine("first_bytes_hex=$hex")
-                appendLine("CAB volume data was not opened. Native Unshield index parsing is temporarily disabled while investigating the crash.")
+                appendLine("Проверка заголовка InstallShield — безопасно прочитан только начальный фрагмент")
+                appendLine("Размер data1.hdr: $size байт; прочитано: $bytesRead байт")
+                appendLine("Подпись: $signature")
+                appendLine("Версия: 0x${readLe32(4)?.toString(16) ?: "данных недостаточно"}")
+                appendLine("Информация о томе: 0x${readLe32(8)?.toString(16) ?: "данных недостаточно"}")
+                appendLine("Смещение описателя CAB: ${readLe32(12) ?: "данных недостаточно"}")
+                appendLine("Размер описателя CAB: ${readLe32(16) ?: "данных недостаточно"}")
+                appendLine("Начальные байты (hex): $hex")
+                appendLine("Данные CAB не открывались. Полный разбор Unshield отключён во время диагностики сбоя.")
             }
         } catch (e: Exception) {
             Log.e(TAG, "InstallShield header check failed", e)
@@ -785,6 +817,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
+    external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String

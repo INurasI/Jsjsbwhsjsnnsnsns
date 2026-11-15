@@ -1,9 +1,8 @@
 #include "ps2_fat_reader.h"
 #include <algorithm>
 #include <cerrno>
-#include <cstring>
-#include <iomanip>
 #include <sstream>
+#include <utility>
 #include <unistd.h>
 
 namespace tmnt::resources {
@@ -40,23 +39,23 @@ bool safeRelativePath(const std::string& path) {
 bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::string& error) const {
     out = Ps2FatReport{};
     out.tableBytes = tableSize;
-    if (fd < 0) { error = "invalid SOUNDPS2.FAT descriptor"; return false; }
-    if (tableSize < 20) { error = "SOUNDPS2.FAT is shorter than one record"; return false; }
-    if (tableSize > kMaxTableBytes) { error = "SOUNDPS2.FAT exceeds the 64 MiB parser limit"; return false; }
+    if (fd < 0) { error = "Неверный файловый дескриптор SOUNDPS2.FAT."; return false; }
+    if (tableSize < 20) { error = "Файл SOUNDPS2.FAT короче одной записи."; return false; }
+    if (tableSize > kMaxTableBytes) { error = "SOUNDPS2.FAT превышает лимит разбора 64 МиБ."; return false; }
 
     uint64_t position = 0;
     while (position < tableSize) {
         if (out.entries.size() >= kMaxEntries) {
-            error = "SOUNDPS2.FAT exceeds the 100000-entry parser limit";
+            error = "SOUNDPS2.FAT превышает лимит в 100000 записей.";
             return false;
         }
         if (tableSize - position < 20) {
-            error = "truncated FAT record header at byte " + std::to_string(position);
+            error = "Обрезан заголовок записи SOUNDPS2.FAT по смещению " + std::to_string(position) + ".";
             return false;
         }
         uint8_t header[20]{};
         if (!readExactAt(fd, position, header, sizeof(header))) {
-            error = "failed to read FAT record header at byte " + std::to_string(position);
+            error = "Не удалось прочитать заголовок FAT по смещению " + std::to_string(position) + ".";
             return false;
         }
         const uint32_t recordOffset = le32(header);
@@ -65,30 +64,29 @@ bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::s
         const uint32_t flags = le32(header + 12);
         const uint32_t nameBytes = le32(header + 16);
         if (recordOffset != position) {
-            error = "record offset mismatch at byte " + std::to_string(position) +
-                    " (header says " + std::to_string(recordOffset) + ")";
+            error = "Смещение записи FAT не совпадает с её позицией в таблице.";
             return false;
         }
         if (nameBytes == 0 || nameBytes > 4096 || nameBytes > tableSize - position - 20) {
-            error = "invalid path length at FAT record byte " + std::to_string(position);
+            error = "Некорректная длина имени в записи FAT.";
             return false;
         }
         std::string name(nameBytes, '\0');
         if (!readExactAt(fd, position + 20, name.data(), nameBytes)) {
-            error = "failed to read FAT path at byte " + std::to_string(position + 20);
+            error = "Не удалось прочитать путь из записи FAT.";
             return false;
         }
         if (name.back() != '\0' || name.find('\0') != name.size() - 1) {
-            error = "FAT path is not NUL-terminated at byte " + std::to_string(position + 20);
+            error = "Путь FAT не завершается единственным нулевым байтом.";
             return false;
         }
         name.pop_back();
         if (!safeRelativePath(name)) {
-            error = "unsafe absolute or parent-traversal path in FAT record at byte " + std::to_string(position);
+            error = "В FAT найден абсолютный путь или переход на родительский каталог.";
             return false;
         }
         if (uint64_t(dataOffset) + uint64_t(dataSize) > UINT32_MAX + uint64_t(1)) {
-            error = "FAT data range overflows 32-bit offsets";
+            error = "Диапазон данных FAT переполняет 32-битное смещение.";
             return false;
         }
         Ps2FatEntry entry;
@@ -108,13 +106,13 @@ bool Ps2FatReader::parseFd(int fd, uint64_t tableSize, Ps2FatReport& out, std::s
 std::string Ps2FatReader::formatReport(const Ps2FatReport& report, uint64_t bigSize,
                                        size_t maxVisibleEntries) {
     std::ostringstream out;
-    out << "PS2 SOUNDPS2.FAT index report\n"
-        << "table_bytes=" << report.tableBytes << " entries=" << report.entriesParsed
-        << " required_big_bytes=" << report.requiredBigBytes << "\n";
-    if (bigSize == UINT64_MAX) out << "SOUNDPS2.BIG=not found\n";
-    else out << "SOUNDPS2.BIG_bytes=" << bigSize << "\n"
-             << "big_range_check=" << (bigSize >= report.requiredBigBytes ? "pass" : "FAIL: BIG is shorter than FAT data ranges") << "\n";
-    out << "index\tdata_offset\tbytes\tflags\tpath\n";
+    out << "Индекс звука PS2: SOUNDPS2.FAT\n"
+        << "Размер таблицы: " << report.tableBytes << " байт; записей: " << report.entriesParsed
+        << "; минимальный размер BIG: " << report.requiredBigBytes << " байт\n";
+    if (bigSize == UINT64_MAX) out << "SOUNDPS2.BIG: не найден\n";
+    else out << "Размер SOUNDPS2.BIG: " << bigSize << " байт\n"
+             << "Проверка диапазонов FAT: " << (bigSize >= report.requiredBigBytes ? "пройдена" : "ОШИБКА: BIG короче указанных диапазонов") << "\n";
+    out << "№\tсмещение данных\tбайт\tфлаги\tпуть\n";
     const size_t visible = std::min(report.entries.size(), maxVisibleEntries);
     for (size_t i = 0; i < visible; ++i) {
         const auto& e = report.entries[i];
@@ -123,7 +121,7 @@ std::string Ps2FatReader::formatReport(const Ps2FatReport& report, uint64_t bigS
         std::replace(path.begin(), path.end(), '\r', ' ');
         out << i << '\t' << e.dataOffset << '\t' << e.dataSize << '\t' << e.flags << '\t' << path << '\n';
     }
-    if (visible < report.entries.size()) out << "... " << (report.entries.size() - visible) << " entries omitted\n";
+    if (visible < report.entries.size()) out << "… пропущено записей: " << (report.entries.size() - visible) << "\n";
     return out.str();
 }
 } // namespace tmnt::resources

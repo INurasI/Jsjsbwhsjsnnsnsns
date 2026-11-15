@@ -1,0 +1,98 @@
+#include "resources/ps2_iso_reader.h"
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+constexpr size_t kBlock = 2048;
+void putLeBe32(uint8_t* p, uint32_t value) {
+    p[0] = value; p[1] = value >> 8; p[2] = value >> 16; p[3] = value >> 24;
+    p[4] = value >> 24; p[5] = value >> 16; p[6] = value >> 8; p[7] = value;
+}
+void putLeBe16(uint8_t* p, uint16_t value) {
+    p[0] = value; p[1] = value >> 8; p[2] = value >> 8; p[3] = value;
+}
+size_t dirRecord(uint8_t* p, uint32_t lba, uint32_t bytes, uint8_t flags, const std::string& name) {
+    const size_t padding = name.size() % 2 == 0 ? 1 : 0;
+    const size_t size = 33 + name.size() + padding;
+    std::memset(p, 0, size);
+    p[0] = static_cast<uint8_t>(size);
+    putLeBe32(p + 2, lba);
+    putLeBe32(p + 10, bytes);
+    p[25] = flags;
+    putLeBe16(p + 28, 1);
+    p[32] = static_cast<uint8_t>(name.size());
+    std::memcpy(p + 33, name.data(), name.size());
+    return size;
+}
+std::vector<uint8_t> makeIso() {
+    std::vector<uint8_t> iso(40 * kBlock, 0);
+    uint8_t* pvd = iso.data() + 16 * kBlock;
+    pvd[0] = 1; std::memcpy(pvd + 1, "CD001", 5); pvd[6] = 1;
+    std::memcpy(pvd + 40, "TMNT_TEST_DISC", 14);
+    putLeBe32(pvd + 80, 40);
+    putLeBe16(pvd + 128, kBlock);
+    uint8_t rootId = 0;
+    (void)dirRecord(pvd + 156, 20, kBlock, 2, std::string(1, static_cast<char>(rootId)));
+    uint8_t* term = iso.data() + 17 * kBlock;
+    term[0] = 255; std::memcpy(term + 1, "CD001", 5); term[6] = 1;
+
+    uint8_t* root = iso.data() + 20 * kBlock;
+    size_t pos = 0;
+    pos += dirRecord(root + pos, 20, kBlock, 2, std::string(1, '\0'));
+    pos += dirRecord(root + pos, 20, kBlock, 2, std::string(1, '\1'));
+    pos += dirRecord(root + pos, 21, 64, 0, "SYSTEM.CNF;1");
+    pos += dirRecord(root + pos, 22, 128, 0, "SLUS_215.95;1");
+    pos += dirRecord(root + pos, 23, kBlock, 2, "DATA");
+    const std::string cnf = "BOOT2 = cdrom0:\\SLUS_215.95;1\nVER = 1.01\nVMODE = NTSC\n";
+    std::memcpy(iso.data() + 21 * kBlock, cnf.data(), cnf.size());
+    std::memcpy(iso.data() + 22 * kBlock, "ELF-TEST", 8);
+    uint8_t* data = iso.data() + 23 * kBlock;
+    size_t dpos = 0;
+    dpos += dirRecord(data + dpos, 23, kBlock, 2, std::string(1, '\0'));
+    dpos += dirRecord(data + dpos, 20, kBlock, 2, std::string(1, '\1'));
+    dpos += dirRecord(data + dpos, 24, 4096, 0, "TURTLES.BF;1");
+    return iso;
+}
+std::string run(const std::vector<uint8_t>& bytes, bool& ok) {
+    char temp[] = "/tmp/tmnt-ps2-iso-XXXXXX";
+    const int fd = mkstemp(temp);
+    assert(fd >= 0);
+    assert(write(fd, bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size()));
+    tmnt::resources::Ps2IsoReader reader;
+    tmnt::resources::Ps2IsoReport report;
+    std::string error;
+    ok = reader.inspectFd(fd, bytes.size(), report, error);
+    close(fd); unlink(temp);
+    return ok ? tmnt::resources::Ps2IsoReader::formatReport(report) : error;
+}
+}
+int main() {
+    bool ok = false;
+    const std::string report = run(makeIso(), ok);
+    if (!ok) std::fprintf(stderr, "ISO parse error: %s\\n", report.c_str());
+    assert(ok);
+    assert(report.find("TMNT_TEST_DISC") != std::string::npos);
+    assert(report.find("BOOT2 из SYSTEM.CNF") != std::string::npos);
+    assert(report.find("SLUS_215.95;1") != std::string::npos);
+    assert(report.find("SYSTEM.CNF;1") != std::string::npos);
+    assert(report.find("DATA/") != std::string::npos);
+    assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
+    assert(report.find("не распаковывались") != std::string::npos);
+
+    auto invalid = makeIso();
+    invalid[16 * kBlock + 1] = 'X';
+    const std::string error = run(invalid, ok);
+    assert(!ok && error.find("ISO9660") != std::string::npos);
+
+    auto mismatchedVolume = makeIso();
+    mismatchedVolume[16 * kBlock + 84] ^= 1;
+    const std::string volumeError = run(mismatchedVolume, ok);
+    assert(!ok && volumeError.find("тома") != std::string::npos);
+    std::puts("PS2 ISO9660 reader tests passed");
+    return 0;
+}

@@ -13,7 +13,7 @@ android {
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0-foundation"
+        versionName = "0.2.0-ps2-iso-preview"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"

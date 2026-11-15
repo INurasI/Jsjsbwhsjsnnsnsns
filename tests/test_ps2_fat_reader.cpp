@@ -41,22 +41,22 @@ int main() {
     bool ok = false;
     const std::string valid = parse(a, ok);
     assert(ok);
-    assert(valid.find("entries=2") != std::string::npos);
-    assert(valid.find("required_big_bytes=579") != std::string::npos);
+    assert(valid.find("записей: 2") != std::string::npos);
+    assert(valid.find("BIG: 579 байт") != std::string::npos);
     assert(valid.find("sound/2.sb1") != std::string::npos);
 
     auto badOffset = record(1, 0, 10, "sound/bad.sb1");
     const std::string offsetError = parse(badOffset, ok);
-    assert(!ok && offsetError.find("record offset mismatch") != std::string::npos);
+    assert(!ok && offsetError.find("не совпадает") != std::string::npos);
 
     auto traversal = record(0, 0, 10, "../outside.bin");
     const std::string pathError = parse(traversal, ok);
-    assert(!ok && pathError.find("unsafe") != std::string::npos);
+    assert(!ok && pathError.find("переход") != std::string::npos);
 
     auto truncated = record(0, 0, 10, "sound/a.sb1");
     truncated.pop_back();
     const std::string truncatedError = parse(truncated, ok);
-    assert(!ok && truncatedError.find("path length") != std::string::npos);
+    assert(!ok && truncatedError.find("длина имени") != std::string::npos);
     std::puts("PS2 SOUNDPS2.FAT reader tests passed");
     return 0;
 }
