@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
                         val stream = contentResolver.openOutputStream(destination, "wt")
                             ?: throw IllegalStateException("Android could not create the selected text document")
                         stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
-                        Log.i(TAG, "SAF scan report exported (${snapshot.length()} chars)")
+                        Log.i(TAG, "SAF scan report exported (${snapshot.length} chars)")
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed) appendReport("Full scan log saved via the system file picker.")
                         }
