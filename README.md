@@ -19,7 +19,7 @@ Research and development project for a native ARM64 Android port of TMNT (2007),
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
 | Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
 | Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
-| PS2 input analysis | Bounded ISO9660 reader opens a user-selected 2048-byte-sector `.iso` directly via SAF (no extraction); reports boot metadata and likely game assets |
+| PS2 input analysis | Bounded ISO9660 reader opens a user-selected 2048-byte-sector `.iso` directly via SAF (no extraction); indexes `SOUNDPS2.FAT` and the documented PS2 `TURTLES.BF` name/offset table |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
 | Original game content | The supplied PS2 ZIP contains only `SLUS_215.95`, `SOUNDPS2.FAT`, and `SYSTEM.CNF`; BIG/data/modules/video assets are still missing |
 | PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |

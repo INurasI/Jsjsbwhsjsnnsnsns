@@ -9,6 +9,8 @@
 
 namespace {
 constexpr size_t kBlock = 2048;
+constexpr uint32_t kDiscBlocks = 900;
+constexpr uint32_t kBfBytes = 1600000;
 void putLeBe32(uint8_t* p, uint32_t value) {
     p[0] = value; p[1] = value >> 8; p[2] = value >> 16; p[3] = value >> 24;
     p[4] = value >> 24; p[5] = value >> 16; p[6] = value >> 8; p[7] = value;
@@ -33,11 +35,11 @@ size_t dirRecord(uint8_t* p, uint32_t lba, uint32_t bytes, uint8_t flags, const 
     return size;
 }
 std::vector<uint8_t> makeIso() {
-    std::vector<uint8_t> iso(40 * kBlock, 0);
+    std::vector<uint8_t> iso(kDiscBlocks * kBlock, 0);
     uint8_t* pvd = iso.data() + 16 * kBlock;
     pvd[0] = 1; std::memcpy(pvd + 1, "CD001", 5); pvd[6] = 1;
     std::memcpy(pvd + 40, "TMNT_TEST_DISC", 14);
-    putLeBe32(pvd + 80, 40);
+    putLeBe32(pvd + 80, kDiscBlocks);
     putLeBe16(pvd + 128, kBlock);
     uint8_t rootId = 0;
     (void)dirRecord(pvd + 156, 20, kBlock, 2, std::string(1, static_cast<char>(rootId)));
@@ -60,11 +62,9 @@ std::vector<uint8_t> makeIso() {
     std::memcpy(iso.data() + 22 * kBlock, "ELF-TEST", 8);
 
     uint8_t* bf = iso.data() + 24 * kBlock;
-    std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 37); put32(bf + 8, 1);
-    put32(bf + 32, 1); put32(bf + 36, 1); put32(bf + 52, 68);
-    put32(bf + 68, 168); put32(bf + 72, 42);
-    put32(bf + 76, 4); std::memcpy(bf + 96, "level01", 7);
-    put32(bf + 168, 4); std::memcpy(bf + 172, "DATA", 4);
+    std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 0x12345678); put32(bf + 8, 1);
+    put32(bf + 0x44, 1590000); // first resource payload offset
+    std::memcpy(bf + 0x182670 + 60, "model_player", 12);
 
     uint8_t* fat = iso.data() + 25 * kBlock;
     const std::string audioPath = "sound/test.sb1";
@@ -75,7 +75,7 @@ std::vector<uint8_t> makeIso() {
     size_t dpos = 0;
     dpos += dirRecord(data + dpos, 23, kBlock, 2, std::string(1, '\0'));
     dpos += dirRecord(data + dpos, 20, kBlock, 2, std::string(1, '\1'));
-    dpos += dirRecord(data + dpos, 24, kBlock, 0, "TURTLES.BF;1");
+    dpos += dirRecord(data + dpos, 24, kBfBytes, 0, "TURTLES.BF;1");
     return iso;
 }
 std::string run(const std::vector<uint8_t>& bytes, bool& ok) {
@@ -102,8 +102,8 @@ int main() {
     assert(report.find("SYSTEM.CNF;1") != std::string::npos);
     assert(report.find("DATA/") != std::string::npos);
     assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
-    assert(report.find("TURTLES.BF: кандидат BIG v37") != std::string::npos);
-    assert(report.find("имя=level01") != std::string::npos);
+    assert(report.find("TURTLES.BF (формат PS2 BIG): ресурсов 1") != std::string::npos);
+    assert(report.find("имя=model/player") != std::string::npos);
     assert(report.find("sound/test.sb1") != std::string::npos);
     assert(report.find("Проверка диапазонов FAT: пройдена") != std::string::npos);
     assert(report.find("не распаковывались") != std::string::npos);

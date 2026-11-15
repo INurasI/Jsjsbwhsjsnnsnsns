@@ -1,5 +1,5 @@
 #include "ps2_iso_reader.h"
-#include "bf_reader.h"
+#include "ps2_big_reader.h"
 #include "ps2_fat_reader.h"
 #include <algorithm>
 #include <array>
@@ -256,35 +256,13 @@ bool Ps2IsoReader::inspectFd(int fd, uint64_t imageBytes, Ps2IsoReport& out, std
     });
     if (turtlesBf != out.recognized.end()) {
         const uint64_t offset = uint64_t(turtlesBf->extentLba) * blockLe;
-        BfReader archive;
-        std::string openError;
-        if (!archive.openFdRange(fd, offset, turtlesBf->sizeBytes, openError)) {
-            out.turtlesBfReport = "TURTLES.BF: не удалось открыть диапазон внутри ISO: " + openError + "\n";
+        Ps2BigReader archive;
+        Ps2BigReport bigReport;
+        std::string bigError;
+        if (archive.inspectFdRange(fd, offset, turtlesBf->sizeBytes, bigReport, bigError)) {
+            out.turtlesBfReport = Ps2BigReader::formatReport(bigReport);
         } else {
-            BfHeader header;
-            BfDiagnostics diagnostics;
-            if (!archive.parseHeader(header, diagnostics)) {
-                out.turtlesBfReport = "TURTLES.BF: формат не распознан поддерживаемым парсером (сигнатура " + header.magicHex +
-                    ", версия " + std::to_string(header.version) + "). Заголовок не интерпретирован.\n";
-            } else {
-                std::vector<BfEntry> entries;
-                if (!archive.listEntries(entries, 24, diagnostics)) {
-                    out.turtlesBfReport = "TURTLES.BF: заголовок BIG v37 распознан, но индекс не прочитан.\n";
-                } else {
-                    BfDiagnostics metadataDiagnostics;
-                    archive.readMetadata(entries, metadataDiagnostics);
-                    std::ostringstream details;
-                    details << "TURTLES.BF: кандидат BIG v" << header.version << "; ресурсов в индексе: "
-                            << header.entryCount << "; показаны первые " << entries.size() << " записей:\n";
-                    for (const auto& entry : entries) {
-                        details << "  ID=" << entry.id << " смещение=" << entry.offset << " размер=" << entry.storedSize;
-                        if (entry.hasName) details << " имя=" << entry.name;
-                        if (!entry.diagnostic.empty()) details << " [" << entry.diagnostic << "]";
-                        details << "\n";
-                    }
-                    out.turtlesBfReport = details.str();
-                }
-            }
+            out.turtlesBfReport = "TURTLES.BF: индекс PS2 не разобран: " + bigError + "\n";
         }
     }
     if (cnf != out.recognized.end() && cnf->sizeBytes <= 4096) {
