@@ -5,6 +5,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 
 /**
  * Stage 3 foundation — native lib load + JNI bridge.
@@ -18,11 +19,40 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             Log.i(TAG, "User picked: $uri")
-            val msg = nativeOnGameFolderPicked(uri.toString())
+            // SAF content:// URI — enumerate via DocumentFile, pass list to native.
+            // Native logs EVERY file found (path/size/kind) so the user can see
+            // exactly what the app sees when a game file is not accepted.
+            val entries = collectEntries(uri)
+            Log.i(TAG, "Folder entries collected: ${entries.size}")
+            val msg = try {
+                nativeScanFolderEntries(entries.joinToString("\n"))
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "native scan failed", e)
+                "native scan failed: ${e.message}"
+            }
+            Log.i(TAG, "Scan result:\n$msg")
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         } else {
             Log.i(TAG, "Picker cancelled")
         }
+    }
+
+    // Recursively walk a SAF tree; returns "rel/path|size" lines.
+    private fun collectEntries(root: android.net.Uri, prefix: String = "", depth: Int = 0): List<String> {
+        if (depth > 5) return emptyList()
+        val out = mutableListOf<String>()
+        val doc = DocumentFile.fromTreeUri(this, root) ?: return emptyList()
+        if (!doc.isDirectory) return emptyList()
+        for (f in doc.listFiles()) {
+            val rel = if (prefix.isEmpty()) f.name ?: "unknown" else "$prefix/${f.name}"
+            if (f.isDirectory) {
+                out += collectEntries(root, rel, depth + 1)
+            } else if (f.isFile) {
+                out += "$rel|${f.length()}"
+                Log.i(TAG, "entry: $rel (${f.length()} B)")
+            }
+        }
+        return out
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -147,6 +177,10 @@ class MainActivity : ComponentActivity() {
 
     // Stage 5+scanner — open .bf from picked folder
     external fun nativeOpenBfFromFolder(folder: String): String
+
+    // Stage 5+scanner — scan a SAF-enumerated file list ("path|size" lines).
+    // Logs every file to logcat (tag TMNT2007) and returns the full report.
+    external fun nativeScanFolderEntries(entries: String): String
 
     // Stage 5.2 — open sound.big/.fat pair from picked folder
     external fun nativeOpenSoundPair(folder: String): String

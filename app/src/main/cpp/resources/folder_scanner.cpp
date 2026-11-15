@@ -39,6 +39,46 @@ static std::string lowerExt(const std::string& name) {
     return ext;
 }
 
+// Shared classification — used by scan() (filesystem) and scanEntries() (SAF list)
+static void classify(const std::string& name, uint64_t size, ScannedFile& sf, ScanReport& out) {
+    sf.name = name;
+    sf.size = size;
+    std::string ext = lowerExt(name);
+
+    if (ext == "exe" || ext == "dll") {
+        sf.kind = "exe";
+        sf.detail = "size-only";
+        ++out.exeCount;
+    } else if (ext == "rar" || ext == "iso" || ext == "zip") {
+        sf.kind = "archive";
+        sf.detail = "size-only";
+        ++out.archiveCount;
+    } else if (ext == "bf") {
+        sf.kind = "bf";
+        sf.detail = "size-only";
+        ++out.bfCount;
+    } else if (ext == "big") {
+        sf.kind = "big";
+        sf.detail = "size-only";
+        ++out.bigCount;
+    } else if (ext == "fat") {
+        sf.kind = "fat";
+        sf.detail = "size-only";
+        ++out.fatCount;
+    } else if (ext == "jade" || name.rfind("jade", 0) == 0) {
+        sf.kind = "jade";
+        sf.detail = "size-only";
+        ++out.jadeCount;
+    } else if (name == "data.virtus" || ext == "virtus") {
+        sf.kind = "virtus";
+        sf.detail = "size-only";
+        ++out.virtusCount;
+    } else {
+        sf.kind = "unknown";
+        sf.detail = "skipped";
+    }
+}
+
 bool FolderScanner::scan(const std::string& dirPath, ScanReport& out, std::string& error) {
     out = ScanReport{};
     DIR* d = opendir(dirPath.c_str());
@@ -51,52 +91,61 @@ bool FolderScanner::scan(const std::string& dirPath, ScanReport& out, std::strin
 
         std::string full = dirPath + "/" + name;
         struct stat st{};
-        if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (stat(full.c_str(), &st) != 0) continue;
 
-        ScannedFile sf;
-        sf.name = name;
-        sf.size = (uint64_t)st.st_size;
-        std::string ext = lowerExt(name);
-
-        if (ext == "exe" || ext == "dll") {
-            sf.kind = "exe";
-            sf.detail = probeMagic(full);
-            ++out.exeCount;
-        } else if (ext == "bf") {
-            sf.kind = "bf";
-            sf.detail = probeMagic(full);   // BIG archives are not PE; probe is diagnostic
-            ++out.bfCount;
-        } else if (ext == "big") {
-            sf.kind = "big";
-            sf.detail = probeMagic(full);
-            ++out.bigCount;
-        } else if (ext == "fat") {
-            sf.kind = "fat";
-            sf.detail = probeMagic(full);
-            ++out.fatCount;
-        } else if (ext == "jade" || name.rfind("jade", 0) == 0) {
-            sf.kind = "jade";
-            sf.detail = probeMagic(full);
-            ++out.jadeCount;
-        } else if (ext == "rar" || ext == "iso" || ext == "zip") {
-            // Game archives — user's own legal game files; scanner only lists them
-            sf.kind = "archive";
-            sf.detail = probeMagic(full);
-            ++out.archiveCount;
-        } else if (name == "data.virtus" || ext == "virtus") {
-            // Real TMNT 2007 PC archive — Virtus engine data container
-            sf.kind = "virtus";
-            sf.detail = probeMagic(full);
-            ++out.virtusCount;
-        } else {
-            sf.kind = "unknown";
-            sf.detail = "skipped";
-            out.files.push_back(sf);
+        if (S_ISDIR(st.st_mode)) {
+            // Recurse into subfolders (game installs have Sound/, splash/, video/...)
+            ScanReport sub;
+            std::string serr;
+            if (scan(full, sub, serr)) {
+                for (const auto& f : sub.files) {
+                    ScannedFile sf = f;
+                    sf.name = name + "/" + f.name;
+                    out.files.push_back(sf);
+                }
+                out.exeCount += sub.exeCount;
+                out.virtusCount += sub.virtusCount;
+                out.archiveCount += sub.archiveCount;
+                out.bfCount += sub.bfCount;
+                out.bigCount += sub.bigCount;
+                out.fatCount += sub.fatCount;
+                out.jadeCount += sub.jadeCount;
+            }
             continue;
         }
-        out.files.push_back(sf);
+        if (!S_ISREG(st.st_mode)) continue;
+
+        ScannedFile sf;
+        classify(name, (uint64_t)st.st_size, sf, out);
+        if (sf.kind != "unknown") {
+            sf.detail = probeMagic(full); // real filesystem: probe magic
+            out.files.push_back(sf);
+        } else {
+            out.files.push_back(sf);
+        }
     }
     closedir(d);
+    std::sort(out.files.begin(), out.files.end(),
+              [](const ScannedFile& a, const ScannedFile& b) { return a.name < b.name; });
+    return true;
+}
+
+bool FolderScanner::scanEntries(const std::vector<std::pair<std::string, uint64_t>>& entries,
+                                ScanReport& out, std::string& error) {
+    // Android SAF content:// URIs cannot be opened with opendir/fopen —
+    // caller enumerates files via DocumentFile and passes name+size pairs.
+    out = ScanReport{};
+    (void)error; // scanEntries never fails on a provided list
+    for (const auto& [path, size] : entries) {
+        std::string name = path;
+        size_t slash = name.find_last_of('/');
+        if (slash != std::string::npos) name = name.substr(slash + 1);
+
+        ScannedFile sf;
+        classify(name, size, sf, out);
+        sf.name = path; // keep relative path for logging
+        out.files.push_back(sf);
+    }
     std::sort(out.files.begin(), out.files.end(),
               [](const ScannedFile& a, const ScannedFile& b) { return a.name < b.name; });
     return true;

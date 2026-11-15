@@ -36,6 +36,10 @@ class FolderScanner {
 public:
     // Scan a directory (non-recursive). Returns false only on unreadable dir.
     bool scan(const std::string& dirPath, ScanReport& out, std::string& error);
+    // Scan from an explicit name+size list (Android SAF content:// URIs cannot
+    // be opened with opendir/fopen — caller enumerates via DocumentFile).
+    bool scanEntries(const std::vector<std::pair<std::string, uint64_t>>& entries,
+                     ScanReport& out, std::string& error);
 
 private:
     // Probe first 2 bytes for PE MZ magic; returns "PE" or "raw"

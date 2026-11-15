@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <cstdlib>
 #include <string>
 #include <sstream>
 #include <android/log.h>
@@ -107,6 +108,54 @@ Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobjec
         msg = "Empty folder path";
     }
     if (cstr) env->ReleaseStringUTFChars(uri, cstr);
+    jstring out = env->NewStringUTF(msg.c_str());
+    return out;
+}
+
+// SAF (content://) folder scan: caller enumerates files via DocumentFile and
+// passes "rel/path|size" lines. Every file found is logged so the user can see
+// exactly what the app sees when a game file is not accepted.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeScanFolderEntries(JNIEnv* env, jobject /*thiz*/, jstring entries) {
+    const char* cstr = env->GetStringUTFChars(entries, nullptr);
+    std::string list = cstr ? cstr : "";
+    std::string msg;
+    if (list.empty()) {
+        msg = "Empty folder list";
+    } else {
+        std::vector<std::pair<std::string, uint64_t>> items;
+        std::istringstream iss(list);
+        std::string line;
+        while (std::getline(iss, line)) {
+            if (line.empty()) continue;
+            size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            std::string path = line.substr(0, bar);
+            uint64_t size = std::strtoull(line.substr(bar + 1).c_str(), nullptr, 10);
+            items.emplace_back(path, size);
+        }
+        tmnt::resources::FolderScanner scanner;
+        tmnt::resources::ScanReport rep;
+        std::string err;
+        bool ok = scanner.scanEntries(items, rep, err);
+        std::ostringstream oss;
+        oss << "Scanned " << items.size() << " file(s) — " << rep.summary() << "\n";
+        for (const auto& f : rep.files) {
+            // FULL LOG: every file, every path — this is what the user sees
+            LOGI("scan: [%s] %s (%llu B, %s)", f.kind.c_str(), f.name.c_str(),
+                 (unsigned long long)f.size, f.detail.c_str());
+            if (f.kind != "unknown") {
+                oss << "  [" << f.kind << "] " << f.name
+                    << " (" << f.size << " B, " << f.detail << ")\n";
+            } else {
+                oss << "  [skipped] " << f.name
+                    << " (" << f.size << " B)\n";
+            }
+        }
+        if (ok) msg = oss.str();
+        else msg = "Scan failed: " + err;
+    }
+    if (cstr) env->ReleaseStringUTFChars(entries, cstr);
     jstring out = env->NewStringUTF(msg.c_str());
     return out;
 }
