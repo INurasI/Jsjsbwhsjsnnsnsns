@@ -12,30 +12,20 @@ Research and development project for a native ARM64 Android port of the **Window
 
 ## Current status
 
-**All 13 stages implemented (host-tested, 9/9 smoke tests pass):**
+**Current status: native gameplay prototype, not a complete game port.** The app now has a GLES2 surface rendered from C++, native game-loop ticks, and touch movement/jump/attack controls. The on-screen turtle and arena are placeholder geometry, not extracted game assets.
 
-| Stage | Status |
+| Area | Status |
 |---|---|
-| 1–3 Research & architecture | ✅ Hybrid native C++17, Vulkan planned, Jade reference studied |
-| 4 Graphics abstraction | ✅ Renderer interface + Stub + GLES3 fallback |
-| 5 Archive formats | ✅ BF loader (BIG v37 + BGEBF), 84-byte metadata, sound.big/.fat reader |
-| 6–7 Scene/character/camera | ✅ Synthetic menu (3 objects), 7-bone turtle, FOV 59.379 |
-| 8 Collision/physics/save/gameplay | ✅ AABB ground, gravity/jump, save system, gameplay tick |
-| 9 Audio | ✅ Oboe engine (stub on host), PCM s16le, JNI wired |
-| 10 Input | ✅ Touch overlay + gamepad buttons + sticks, JNI wired |
-| 11 Performance | ✅ Frame-time sampler (avg/min/max/p95/fps) |
-| 12 Main game loop | ✅ Input → Gameplay → Renderer → Perf, JNI wired |
-| 13 Testing | ✅ Structured PASS/FAIL runner, 9 tests, `nativeRunTests()` |
+| Android ARM64 shell, SAF folder scan and log export | Implemented; CAB content remains unopened |
+| Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
+| Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
+| Original game content | Not yet loaded: installer CAB extraction, Jade resource decoding and real scene setup remain |
+| Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
+| Testing | Reader/scanner tests and Android build run in CI; prototype has not been verified on a device |
 
-**All subsystems wired through JNI** — renderer, input, audio, save, game loop, folder scanner, test runner. The app compiles as arm64-v8a via NDK/CMake; on-device build (`./gradlew assembleDebug`) is pending a local Android SDK/NDK setup.
+The scan report's `CrackFIX/TMNTGame.exe` is a 32-bit Windows PE executable. Its presence does not make the game native or reveal the CAB payloads: the scan only recorded names and sizes. The user's installation also contains `data1.cab` and `data2.cab`; their contents have not yet been read. A true game port still needs the game data to be extracted/decoded and the Jade-specific assets, scenes, animation and gameplay to be implemented or reverse-engineered.
 
-**Still pending (need real hardware + user's legal PC files):**
-- Vulkan rendering of real BF assets (meshes/textures)
-- Ubisoft compressed audio decode (DecUbiSndGui)
-- On-device FPS via `adb shell dumpsys gfxinfo` + in-engine counter
-- Real Adreno/Mali performance profiling
-
-The Windows PC release uses Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. The archive layout includes `turtles.bf` and `sound.big` / `sound.fat`; BF header spec is testable via `tools/tmnt_bf_inspect.py` (BGEBF `BIG\0` hypothesis).
+The Windows PC release uses Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. Existing BF and sound readers are format-specific tools, not proof that those formats are the game's actual runtime resource layout. See [research findings](docs/RESEARCH_FINDINGS.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
 
 OpenJade is not a ready-made TMNT port: its documented target is the Prince of Persia trilogy (with Android `openjade-arm64.apk` now validated on Adreno + Mali), and its PoP scope does not imply TMNT compatibility. See [POP Android reference](docs/POP_ANDROID_REFERENCE.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
 

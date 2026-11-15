@@ -3,6 +3,9 @@ package com.tmnt2007.port
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.opengl.GLSurfaceView
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,6 +27,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var reportView: TextView
     private lateinit var exportLogButton: Button
+    private lateinit var homeLayout: LinearLayout
+    private var gameSurface: NativeGameSurface? = null
     @Volatile private var latestScanLog: String? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
 
@@ -135,15 +140,21 @@ class MainActivity : ComponentActivity() {
         reportView = TextView(this).apply {
             text = """
                 TMNT (2007) — Native Android Port
-                Foundation build — full game rendering is not implemented yet
+                Native GLES gameplay prototype — original game assets are not decoded yet
 
                 $version
 
+                Launch the prototype to test native rendering, movement, jump and attack.
                 Select the installed game folder for a metadata-only inventory.
                 Installer CAB files are identified by name and size only; no contents are read.
             """.trimIndent()
             textSize = 13f
             setPadding(24, 24, 24, 24)
+        }
+
+        val playButton = Button(this).apply {
+            text = "Play native prototype"
+            setOnClickListener { showNativePrototype() }
         }
 
         val folderButton = Button(this).apply {
@@ -185,9 +196,10 @@ class MainActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply {
             addView(reportView)
         }
-        val layout = LinearLayout(this).apply {
+        homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
             addView(rarButton)
@@ -196,7 +208,7 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ))
         }
-        setContentView(layout)
+        setContentView(homeLayout)
 
         val dm = resources.displayMetrics
         try { nativeInputSetScreen(dm.widthPixels, dm.heightPixels) }
@@ -204,6 +216,79 @@ class MainActivity : ComponentActivity() {
 
         try { nativeInit() }
         catch (e: UnsatisfiedLinkError) { Log.e(TAG, "nativeInit failed", e) }
+    }
+
+    private fun showNativePrototype() {
+        val surface = NativeGameSurface()
+        gameSurface = surface
+        val back = Button(this).apply {
+            text = "Back to tools"
+            setOnClickListener {
+                surface.onPause()
+                gameSurface = null
+                setContentView(homeLayout)
+            }
+        }
+        val overlay = FrameLayout(this).apply {
+            addView(surface, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(back, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.START
+            ))
+        }
+        setContentView(overlay)
+        surface.onResume()
+    }
+
+    override fun onPause() {
+        gameSurface?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameSurface?.onResume()
+    }
+
+    private inner class NativeGameSurface : GLSurfaceView(this@MainActivity) {
+        init {
+            setEGLContextClientVersion(2)
+            preserveEGLContextOnPause = true
+            setRenderer(object : GLSurfaceView.Renderer {
+                override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+                    nativeGameSurfaceCreated()
+                }
+                override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
+                    nativeGameSurfaceChanged(width, height)
+                }
+                override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+                    nativeGameFrame()
+                }
+            })
+            renderMode = RENDERMODE_CONTINUOUSLY
+            keepScreenOn = true
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
+            val id = event.getPointerId(index) % 10
+            val x = event.getX(index) / width.coerceAtLeast(1)
+            val y = event.getY(index) / height.coerceAtLeast(1)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> nativeInputTouchDown(id, x, y)
+                MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
+                    nativeInputTouchMove(event.getPointerId(i) % 10,
+                        event.getX(i) / width.coerceAtLeast(1),
+                        event.getY(i) / height.coerceAtLeast(1))
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> nativeInputTouchUp(id)
+            }
+            return true
+        }
     }
 
     /**
@@ -425,6 +510,10 @@ class MainActivity : ComponentActivity() {
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String
+    external fun nativeGameSurfaceCreated()
+    external fun nativeGameSurfaceChanged(width: Int, height: Int)
+    external fun nativeGameFrame()
+    external fun nativeGameSurfaceDestroyed()
 
     // Stage 10 — input
     external fun nativeInputSetScreen(w: Int, h: Int)

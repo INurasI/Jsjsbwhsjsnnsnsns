@@ -126,7 +126,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with SAF metadata-only folder scan fix. Commit ${GITHUB_SHA}." \
+            --notes "ARM64 debug APK with a native GLES gameplay prototype and SAF metadata-only scan. The original game assets are not yet loaded. Commit ${GITHUB_SHA}." \
             "$APK"
 
   validate:

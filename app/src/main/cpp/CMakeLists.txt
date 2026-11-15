@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Warnings — foundation only, no gameplay code yet
+# Warnings for the native prototype and asset-inspection code.
 add_compile_options(-Wall -Wextra -Wpedantic -Wno-unused-parameter)
 
 # Native lib — loaded via System.loadLibrary("tmnt2007") in MainActivity.kt
@@ -36,11 +36,13 @@ add_library(tmnt2007 SHARED
 find_library(log-lib log)
 find_library(android-lib android)
 find_library(egl-lib EGL)
+find_library(gles-lib GLESv2)
 
 target_link_libraries(tmnt2007
     ${log-lib}
     ${android-lib}
     ${egl-lib}
+    ${gles-lib}
 )
 
 target_include_directories(tmnt2007 PRIVATE

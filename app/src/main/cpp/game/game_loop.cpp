@@ -29,8 +29,11 @@ bool GameLoop::init(tmnt::renderer::Renderer* renderer, const tmnt::input::Input
 }
 
 void GameLoop::step() {
+    stepWithInput(input_->tick());
+}
+
+void GameLoop::stepWithInput(const tmnt::input::InputState& st) {
     sampler_.beginFrame();
-    auto st = input_->tick();
     gameplay_->tick(cfg_.tickDt, st);
     // Audio: play sounds on input edges, stop on release
     if (audio_) {

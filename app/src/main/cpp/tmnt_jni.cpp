@@ -5,7 +5,11 @@
 #include <sstream>
 #include <utility>
 #include <vector>
+#include <mutex>
+#include <cmath>
+#include <algorithm>
 #include <android/log.h>
+#include <GLES2/gl2.h>
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
 #include "input/input.h"
@@ -33,14 +37,148 @@ static tmnt::game::GameLoop* g_loop = nullptr;
 
 // Stage 9 — audio engine (Oboe on device, stub on host)
 static tmnt::audio::AudioEngine g_audio;
+static std::mutex g_gameMutex;
+static GLuint g_gameProgram = 0;
+static GLint g_gamePosition = -1;
+static GLint g_gameColor = -1;
+static int g_gameWidth = 1, g_gameHeight = 1;
 static bool g_audioInit = false;
 
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
 
-static const char* kVersion = "TMNT2007 foundation 0.1.0 | arm64-v8a | C++17 | Vulkan planned";
+static const char* kVersion = "TMNT2007 native gameplay prototype 0.2.0 | GLES2 | arm64-v8a";
+
+#ifdef __ANDROID__
+static GLuint compileGameShader(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        char log[512]{}; glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        LOGW("prototype shader compile failed: %s", log);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+static void drawGameTriangles(const GLfloat* vertices, size_t count, float r, float g, float b) {
+    if (!g_gameProgram || count == 0) return;
+    glUseProgram(g_gameProgram);
+    glUniform4f(g_gameColor, r, g, b, 1.0f);
+    glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 2, GL_FLOAT, GL_FALSE, 0, vertices);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(count));
+    glDisableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+}
+static void drawDisk(float cx, float cy, float rx, float ry, float r, float g, float b) {
+    constexpr int segments = 28;
+    GLfloat vertices[segments * 3 * 2];
+    size_t n = 0;
+    for (int i = 0; i < segments; ++i) {
+        const float a0 = 6.28318530718f * i / segments;
+        const float a1 = 6.28318530718f * (i + 1) / segments;
+        vertices[n++] = cx; vertices[n++] = cy;
+        vertices[n++] = cx + std::cos(a0) * rx; vertices[n++] = cy + std::sin(a0) * ry;
+        vertices[n++] = cx + std::cos(a1) * rx; vertices[n++] = cy + std::sin(a1) * ry;
+    }
+    drawGameTriangles(vertices, n / 2, r, g, b);
+}
+#endif
 
 extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
+#ifdef __ANDROID__
+    static const char* vertex = "attribute vec2 aPosition; void main(){ gl_Position=vec4(aPosition,0.0,1.0); }";
+    static const char* fragment = "precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor=uColor; }";
+    GLuint vs = compileGameShader(GL_VERTEX_SHADER, vertex);
+    GLuint fs = compileGameShader(GL_FRAGMENT_SHADER, fragment);
+    if (!vs || !fs) return;
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs); glAttachShader(program, fs); glLinkProgram(program);
+    glDeleteShader(vs); glDeleteShader(fs);
+    GLint ok = GL_FALSE; glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE) { glDeleteProgram(program); LOGW("prototype GLES program link failed"); return; }
+    if (g_gameProgram) glDeleteProgram(g_gameProgram);
+    g_gameProgram = program;
+    g_gamePosition = glGetAttribLocation(program, "aPosition");
+    g_gameColor = glGetUniformLocation(program, "uColor");
+    glDisable(GL_DEPTH_TEST);
+    LOGI("Native GLES prototype renderer ready");
+#endif
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceChanged(JNIEnv*, jobject, jint w, jint h) {
+    g_gameWidth = std::max(1, static_cast<int>(w));
+    g_gameHeight = std::max(1, static_cast<int>(h));
+#ifdef __ANDROID__
+    glViewport(0, 0, g_gameWidth, g_gameHeight);
+#endif
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    if (!g_loop) {
+        tmnt::renderer::Config cfg{}; cfg.backend = tmnt::renderer::Backend::Stub;
+        cfg.width = static_cast<uint32_t>(g_gameWidth); cfg.height = static_cast<uint32_t>(g_gameHeight);
+        if (!g_renderer) { g_renderer = tmnt::renderer::createRenderer(cfg.backend); if (g_renderer) g_renderer->init(cfg); }
+        g_loop = new tmnt::game::GameLoop();
+        std::string error;
+        if (!g_loop->init(g_renderer, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, error)) {
+            LOGW("prototype game loop init failed: %s", error.c_str()); delete g_loop; g_loop = nullptr;
+        }
+    }
+    tmnt::input::InputState state = g_input.tick();
+    if (g_loop) g_loop->stepWithInput(state);
+#ifdef __ANDROID__
+    glClearColor(0.035f, 0.075f, 0.095f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    // Simple native GLES training yard. Game assets are not yet decoded from the PC installer.
+    const GLfloat floor[] = {-1,-1, 1,-1, 1,-0.10f, -1,-1, 1,-0.10f, -1,-0.10f};
+    drawGameTriangles(floor, 6, 0.12f, 0.28f, 0.19f);
+    // Horizon and a few native geometry markers give a stable camera reference.
+    const GLfloat horizon[] = {-1,-0.105f, 1,-0.105f, 1,-0.085f, -1,-0.105f, 1,-0.085f, -1,-0.085f};
+    drawGameTriangles(horizon, 6, 0.35f, 0.47f, 0.34f);
+    tmnt::game::Vec3 pos{};
+    bool attack = false;
+    if (g_loop) pos = g_loop->gameplay().playerPos();
+    attack = state.attack;
+    const float scale = std::min(1.0f, static_cast<float>(g_gameHeight) / static_cast<float>(g_gameWidth));
+    const float px = std::clamp(pos.x * 0.10f, -0.50f, 0.50f);
+    const float py = std::clamp(pos.z * 0.06f, -0.12f, 0.16f);
+    const float bodyY = -0.20f + py + std::clamp(pos.y * 0.025f, 0.0f, 0.12f);
+    drawDisk(px, bodyY - 0.15f, 0.19f * scale, 0.045f, 0.025f,0.04f,0.035f); // shadow
+    drawDisk(px, bodyY, 0.13f * scale, 0.19f * scale, 0.18f,0.48f,0.20f); // shell/body
+    drawDisk(px, bodyY + 0.18f * scale, 0.085f * scale, 0.085f * scale, 0.31f,0.68f,0.29f); // head
+    // Blue bandana and two legs; deliberately original placeholder geometry, not ripped game art.
+    const GLfloat bandana[] = {px-0.083f*scale,bodyY+0.185f*scale, px+0.083f*scale,bodyY+0.185f*scale, px+0.074f*scale,bodyY+0.225f*scale,
+                               px-0.083f*scale,bodyY+0.185f*scale, px+0.074f*scale,bodyY+0.225f*scale, px-0.074f*scale,bodyY+0.225f*scale};
+    drawGameTriangles(bandana, 6, 0.12f,0.42f,0.92f);
+    const GLfloat legs[] = {px-0.09f*scale,bodyY-0.10f*scale, px-0.02f*scale,bodyY-0.10f*scale, px-0.04f*scale,bodyY-0.21f*scale,
+                            px+0.02f*scale,bodyY-0.10f*scale, px+0.09f*scale,bodyY-0.10f*scale, px+0.04f*scale,bodyY-0.21f*scale};
+    drawGameTriangles(legs, 6, 0.22f,0.56f,0.22f);
+    if (attack) drawDisk(px + 0.22f * scale, bodyY + 0.02f, 0.10f * scale, 0.10f * scale, 0.95f,0.78f,0.18f);
+    // Touch-control hints align with InputManager's normalized joystick/button zones.
+    drawDisk(-0.76f, -0.64f, 0.17f * scale, 0.17f * scale, 0.20f,0.30f,0.31f);
+    drawDisk(-0.76f + state.move.x * 0.10f, -0.64f - state.move.y * 0.10f,
+             0.055f * scale, 0.055f * scale, 0.57f,0.69f,0.63f);
+    drawDisk(0.10f, -0.64f, 0.09f * scale, 0.09f * scale, 0.70f,0.65f,0.24f); // jump zone
+    drawDisk(0.64f, -0.64f, 0.11f * scale, 0.11f * scale, 0.68f,0.24f,0.19f); // attack zone
+#endif
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceDestroyed(JNIEnv*, jobject) {
+#ifdef __ANDROID__
+    if (g_gameProgram) { glDeleteProgram(g_gameProgram); g_gameProgram = 0; }
+#endif
+}
 
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGetVersion(JNIEnv* env, jobject /*thiz*/) {
@@ -50,7 +188,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGetVersion(JNIEnv* env, jobject /*thiz
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInit(JNIEnv* /*env*/, jobject /*thiz*/) {
-    LOGI("nativeInit: foundation lib loaded — no game logic yet");
+    LOGI("nativeInit: native asset tools and prototype engine loaded");
     if (!g_renderer) {
         tmnt::renderer::Config cfg{};
         cfg.backend = tmnt::renderer::Backend::Stub;
@@ -202,26 +340,31 @@ Java_com_tmnt2007_port_MainActivity_nativeInputSetScreen(JNIEnv* /*env*/, jobjec
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTouchDown(JNIEnv* /*env*/, jobject /*thiz*/, jint id, jfloat nx, jfloat ny) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onTouchDown((int)id, (float)nx, (float)ny);
 }
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTouchMove(JNIEnv* /*env*/, jobject /*thiz*/, jint id, jfloat nx, jfloat ny) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onTouchMove((int)id, (float)nx, (float)ny);
 }
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTouchUp(JNIEnv* /*env*/, jobject /*thiz*/, jint id) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onTouchUp((int)id);
 }
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputGamepadButton(JNIEnv* /*env*/, jobject /*thiz*/, jint act, jboolean pressed) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onGamepadButton((tmnt::input::Action)(int)act, pressed);
 }
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputGamepadStick(JNIEnv* /*env*/, jobject /*thiz*/, jboolean left, jfloat x, jfloat y) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.onGamepadStick(left != 0, (float)x, (float)y);
 }
 
