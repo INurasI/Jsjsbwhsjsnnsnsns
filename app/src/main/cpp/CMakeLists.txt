@@ -17,6 +17,7 @@ add_library(tmnt2007 SHARED
     resources/bf_reader.cpp
     resources/folder_scanner.cpp
     resources/virtus_reader.cpp
+    resources/installshield_reader.cpp
     audio/sound_reader.cpp
     audio/audio_engine.cpp
     input/input.cpp
@@ -32,21 +33,47 @@ add_library(tmnt2007 SHARED
     game/game_loop.cpp
 )
 
+# MIT-licensed Unshield 1.6.2: InstallShield 5+ cabinet table reader.
+# The small data1.hdr index is copied from the user's SAF folder into app cache before parsing.
+add_library(unshield STATIC
+    vendor/unshield/lib/component.c
+    vendor/unshield/lib/converter.c
+    vendor/unshield/lib/directory.c
+    vendor/unshield/lib/file.c
+    vendor/unshield/lib/file_group.c
+    vendor/unshield/lib/helper.c
+    vendor/unshield/lib/libunshield.c
+    vendor/unshield/lib/log.c
+    vendor/unshield/lib/md5/md5c.c
+)
+set_target_properties(unshield PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_definitions(unshield PRIVATE USE_OUR_OWN_MD5=1 _POSIX_C_SOURCE=200809L)
+target_include_directories(unshield PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield/lib
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield/lib/md5
+)
+
 # Android NDK platform libraries. GLES renderer probes EGL during initialization.
 find_library(log-lib log)
 find_library(android-lib android)
 find_library(egl-lib EGL)
 find_library(gles-lib GLESv2)
+find_library(z-lib z)
 
 target_link_libraries(tmnt2007
     ${log-lib}
     ${android-lib}
     ${egl-lib}
     ${gles-lib}
+    ${z-lib}
+    unshield
 )
 
 target_include_directories(tmnt2007 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor/unshield/lib
 )
 
 # Future modules (empty placeholders — not compiled until implemented)

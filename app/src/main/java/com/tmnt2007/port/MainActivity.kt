@@ -2,6 +2,7 @@ package com.tmnt2007.port
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.StatFs
 import android.util.Log
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
@@ -92,6 +93,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickInstallerFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("InstallShield folder selection cancelled")
+        } else {
+            reportView.text = "Reading the small data1.hdr index from the selected installer set…"
+            scanExecutor.execute {
+                val result = inspectInstallShieldFolder(uri)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = result
+                        exportLogButton.isEnabled = true
+                        reportView.text = result
+                    }
+                }
+            }
+        }
+    }
+
     private val pickRarArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -163,15 +184,20 @@ class MainActivity : ComponentActivity() {
         }
 
         exportLogButton = Button(this).apply {
-            text = "Download last scan log"
+            text = "Save last scan / CAB report"
             isEnabled = false
             setOnClickListener {
                 if (latestScanLog == null) {
                     appendReport("Run a folder scan before exporting its log.")
                 } else {
-                    exportScanLog.launch("tmnt-folder-scan-${System.currentTimeMillis()}.txt")
+                    exportScanLog.launch("tmnt-report-${System.currentTimeMillis()}.txt")
                 }
             }
+        }
+
+        val cabButton = Button(this).apply {
+            text = "List files inside InstallShield CABs"
+            setOnClickListener { pickInstallerFolder.launch(null) }
         }
 
         val rarButton = Button(this).apply {
@@ -202,6 +228,7 @@ class MainActivity : ComponentActivity() {
             addView(playButton)
             addView(folderButton)
             addView(exportLogButton)
+            addView(cabButton)
             addView(rarButton)
             addView(bfButton)
             addView(scroll, LinearLayout.LayoutParams(
@@ -288,6 +315,97 @@ class MainActivity : ComponentActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> nativeInputTouchUp(id)
             }
             return true
+        }
+    }
+
+    /** Copy only the recognized InstallShield set to temporary app storage and ask libunshield to list its index. */
+    private fun inspectInstallShieldFolder(uri: Uri): String {
+        val work = File(cacheDir, "tmnt-installshield-inspect")
+        try {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "InstallShield SAF grant is temporary: ${e.javaClass.simpleName}")
+            }
+            val root = DocumentFile.fromTreeUri(this, uri)
+                ?: return "InstallShield inspection failed: selected folder is unavailable."
+            val grouped = LinkedHashMap<String, MutableList<DocumentFile>>()
+            val visited = HashSet<String>()
+            val stack = java.util.ArrayDeque<Pair<DocumentFile, Int>>()
+            stack.add(root to 0)
+            var visitedCount = 0
+            while (stack.isNotEmpty() && visitedCount < MAX_INSTALLER_SCAN_NODES) {
+                val (directory, depth) = stack.removeLast()
+                if (!visited.add(directory.uri.toString())) continue
+                visitedCount++
+                val children = try {
+                    directory.listFiles().toList()
+                } catch (e: Exception) {
+                    Log.w(TAG, "InstallShield folder enumeration failed: ${e.javaClass.simpleName}")
+                    continue
+                }
+                val local = grouped.getOrPut(directory.uri.toString()) { ArrayList() }
+                for (child in children) {
+                    visitedCount++
+                    val name = child.name ?: continue
+                    val lower = name.lowercase(Locale.ROOT)
+                    if (child.isDirectory && depth < MAX_INSTALLER_SCAN_DEPTH) {
+                        stack.add(child to depth + 1)
+                    } else if (lower == "data1.hdr" || INSTALLSHIELD_CAB_NAME.matches(lower)) {
+                        local.add(child)
+                    }
+                    if (visitedCount >= MAX_INSTALLER_SCAN_NODES) break
+                }
+            }
+            val set = grouped.values.firstOrNull { files ->
+                val names = files.mapNotNull { it.name?.lowercase(Locale.ROOT) }.toSet()
+                "data1.hdr" in names && "data1.cab" in names
+            } ?: return "No complete InstallShield set found. Choose the folder containing data1.hdr and data1.cab; data2.cab and later volumes must be alongside them."
+            val headerDocument = set.firstOrNull { it.name.equals("data1.hdr", true) }
+                ?: return "InstallShield header data1.hdr is missing."
+            if (headerDocument.length() > MAX_INSTALLSHIELD_HEADER_BYTES) {
+                return "data1.hdr is unexpectedly large (${formatBytes(headerDocument.length())}); refusing to parse it."
+            }
+            val inputs = listOf(headerDocument)
+            val totalBytes = headerDocument.length().coerceAtLeast(0L)
+            if (StatFs(cacheDir.absolutePath).availableBytes < totalBytes + 1024L * 1024L) {
+                return "Not enough free app-cache space to read the ${formatBytes(totalBytes)} data1.hdr index."
+            }
+
+            work.deleteRecursively()
+            if (!work.mkdirs() && !work.isDirectory) throw IllegalStateException("Could not create temporary import directory")
+            var copied = 0L
+            inputs.forEach { document ->
+                val name = document.name ?: throw IllegalStateException("CAB member has no name")
+                val output = File(work, name)
+                val inputStream = contentResolver.openInputStream(document.uri)
+                    ?: throw IllegalStateException("Android could not open $name")
+                inputStream.use { source ->
+                    output.outputStream().buffered().use { sink ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = source.read(buffer)
+                            if (n < 0) break
+                            copied += n
+                            if (copied > MAX_INSTALLSHIELD_HEADER_BYTES) {
+                                throw IllegalArgumentException("data1.hdr exceeded the 64 MiB safety limit while copying")
+                            }
+                            sink.write(buffer, 0, n)
+                        }
+                    }
+                }
+            }
+            val header = File(work, "data1.hdr")
+            Log.i(TAG, "Inspecting user-selected InstallShield set: files=${inputs.size}, bytes=$copied (temporary copy)")
+            return nativeInspectInstallShield(header.absolutePath)
+        } catch (e: Exception) {
+            Log.e(TAG, "InstallShield inspection failed", e)
+            return "InstallShield inspection failed\n${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+        } finally {
+            work.deleteRecursively()
         }
     }
 
@@ -507,6 +625,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeOnGameFolderPicked(uri: String): String
     external fun nativeScanFolderEntries(entries: String): String
     external fun nativeInspectBfFd(fd: Int, size: Long): String
+    external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String
@@ -553,6 +672,10 @@ class MainActivity : ComponentActivity() {
         private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_VISIBLE_ENTRIES = 2500
         private const val MAX_VISIBLE_FOLDER_ENTRIES = 500
+        private const val MAX_INSTALLER_SCAN_NODES = 20000
+        private const val MAX_INSTALLER_SCAN_DEPTH = 32
+        private const val MAX_INSTALLSHIELD_HEADER_BYTES = 64L * 1024L * 1024L
+        private val INSTALLSHIELD_CAB_NAME = Regex("data\\d+\\.cab", RegexOption.IGNORE_CASE)
         private const val NATIVE_SCAN_BATCH_SIZE = 128
         private val INSTALLER_EXTENSIONS = setOf("cab", "hdr", "inx", "isn", "ini", "bin")
 

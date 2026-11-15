@@ -157,6 +157,20 @@ jobs:
             app/src/main/cpp/resources/folder_scanner.cpp tests/test_folder_scanner.cpp \
             -o /tmp/test_folder_scanner
           /tmp/test_folder_scanner
+          mkdir -p /tmp/unshield-objects
+          for src in component converter directory file file_group helper libunshield log; do
+            gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \
+              -Iapp/src/main/cpp/vendor/unshield/lib -Iapp/src/main/cpp/vendor/unshield/lib/md5 \
+              -c "app/src/main/cpp/vendor/unshield/lib/${src}.c" -o "/tmp/unshield-objects/${src}.o"
+          done
+          gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \
+            -Iapp/src/main/cpp/vendor/unshield/lib -Iapp/src/main/cpp/vendor/unshield/lib/md5 \
+            -c app/src/main/cpp/vendor/unshield/lib/md5/md5c.c -o /tmp/unshield-objects/md5c.o
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            -Iapp/src/main/cpp/vendor/unshield -Iapp/src/main/cpp/vendor/unshield/lib \
+            app/src/main/cpp/resources/installshield_reader.cpp tests/test_installshield_reader.cpp \
+            /tmp/unshield-objects/*.o -lz -o /tmp/test_installshield_reader
+          /tmp/test_installshield_reader
 
       - name: Inventory tool help
         run: python3 tools/tmnt_inventory.py --help

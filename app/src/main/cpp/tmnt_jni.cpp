@@ -8,6 +8,7 @@
 #include <mutex>
 #include <cmath>
 #include <algorithm>
+#include <exception>
 #include <android/log.h>
 #include <GLES2/gl2.h>
 #include "renderer/renderer.h"
@@ -17,6 +18,7 @@
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
 #include "resources/virtus_reader.h"
+#include "resources/installshield_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -259,8 +261,25 @@ Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobjec
     return out;
 }
 
-// SAF metadata batches only: each line is a validated relative-path|signed-size pair.
-// No file descriptor or content URI reaches the filesystem scanner; CAB contents are never read.
+// SAF folder batches remain metadata-only. CAB parsing is a separate explicit user action below.
+// Each scanner row is just a validated relative-path|signed-size pair.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInspectInstallShield(JNIEnv* env, jobject /*thiz*/, jstring path) {
+    if (path == nullptr) return env->NewStringUTF("InstallShield inspection failed: empty path.");
+    const char* chars = env->GetStringUTFChars(path, nullptr);
+    if (chars == nullptr || env->ExceptionCheck()) return nullptr;
+    std::string report;
+    try {
+        report = tmnt::resources::inspectInstallShieldSet(chars);
+    } catch (const std::exception& e) {
+        report = std::string("InstallShield inspection failed safely: ") + e.what();
+    } catch (...) {
+        report = "InstallShield inspection failed safely: unknown native error.";
+    }
+    env->ReleaseStringUTFChars(path, chars);
+    return env->NewStringUTF(report.c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeScanFolderEntries(JNIEnv* env, jobject /*thiz*/, jstring entries) {
     if (entries == nullptr) return env->NewStringUTF("scan rejected: null input");
