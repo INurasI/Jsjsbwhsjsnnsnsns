@@ -87,6 +87,24 @@ class SafTreeScannerTest {
         assertEquals(3, result.directoryCount)
     }
 
+    @Test fun exportedLogContainsEveryMetadataFieldAndErrorsWithoutTreeUris() {
+        val result = SafScanResult(
+            files = listOf(SafFileEntry("Sound/sound.big", "sound.big", 1024, "big")),
+            issues = listOf(SafScanIssue("Support", "listFiles", "Permission denied")),
+            directoryCount = 3,
+            duplicateCount = 1,
+            truncated = false,
+            suppressedIssueCount = 0,
+        )
+
+        val log = SafTreeScanner.formatLog(result, listOf("native batch files=1"))
+
+        assertTrue(log.contains("Sound/sound.big\tsound.big\t1024\tbig"))
+        assertTrue(log.contains("listFiles\tSupport\tPermission denied"))
+        assertTrue(log.contains("native batch files=1"))
+        assertFalse(log.contains("content://"))
+    }
+
     @Test fun escapesLineProtocolDelimitersAndRejectsDotSegments() {
         assertEquals("x%7Cy%25z%0Aw", SafTreeScanner.sanitizeSegment("x|y%z\nw"))
         assertEquals("", SafTreeScanner.sanitizeSegment(".."))

@@ -42,6 +42,35 @@ object SafTreeScanner {
     const val MAX_PATH_CHARS = 2048
     private const val MAX_ISSUES = 500
 
+    /** Full metadata-only text export, without exposing the private content:// tree URI. */
+    fun formatLog(result: SafScanResult, nativeReports: List<String> = emptyList()): String {
+        val out = StringBuilder()
+        out.appendLine("TMNT 2007 folder scan — metadata only")
+        out.appendLine("files=${result.files.size} folders=${result.directoryCount} duplicates_skipped=${result.duplicateCount} truncated=${result.truncated}")
+        out.appendLine("No file contents were opened or extracted.")
+        out.appendLine()
+        out.appendLine("PATH\tNAME\tSIZE_BYTES\tEXTENSION")
+        for (file in result.files) {
+            out.append(file.path).append('\t')
+                .append(file.name).append('\t')
+                .append(file.sizeBytes).append('\t')
+                .append(file.extension).appendLine()
+        }
+        out.appendLine()
+        out.appendLine("ERRORS (${result.issues.size + result.suppressedIssueCount})")
+        for (issue in result.issues) {
+            out.append(issue.operation).append('\t').append(issue.path).append('\t')
+                .append(issue.message.replace('\n', ' ').replace('\r', ' ')).appendLine()
+        }
+        if (result.suppressedIssueCount > 0) out.appendLine("suppressed\t${result.suppressedIssueCount} additional issues")
+        if (nativeReports.isNotEmpty()) {
+            out.appendLine()
+            out.appendLine("NATIVE VALIDATION")
+            nativeReports.forEach(out::appendLine)
+        }
+        return out.toString()
+    }
+
     private data class Pending(val node: SafTreeNode, val relativePath: String, val depth: Int)
 
     fun scan(root: SafTreeNode?): SafScanResult {

@@ -23,7 +23,41 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
 
     private lateinit var reportView: TextView
+    private lateinit var exportLogButton: Button
+    @Volatile private var latestScanLog: String? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
+
+    private data class FolderScanOutput(val screenText: String, val fullLog: String)
+
+    private val exportScanLog = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { destination ->
+        if (destination == null) {
+            Log.i(TAG, "SAF log-save picker cancelled")
+        } else {
+            val snapshot = latestScanLog
+            if (snapshot == null) {
+                appendReport("No completed folder scan log to save yet.")
+            } else {
+                scanExecutor.execute {
+                    try {
+                        val stream = contentResolver.openOutputStream(destination, "wt")
+                            ?: throw IllegalStateException("Android could not create the selected text document")
+                        stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
+                        Log.i(TAG, "SAF scan report exported (${snapshot.length()} chars)")
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) appendReport("Full scan log saved via the system file picker.")
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Could not export scan report", e)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) appendReport("Log export failed: ${e.javaClass.simpleName}: ${e.message}")
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val pickGameFolder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -35,14 +69,19 @@ class MainActivity : ComponentActivity() {
             reportView.text = "Scanning folder metadata… Large CAB files are not opened."
             Log.i(TAG, "SAF tree selected (URI redacted)")
             scanExecutor.execute {
-                val message = try {
+                val output = try {
                     scanGameFolder(uri)
                 } catch (e: Exception) {
                     Log.e(TAG, "SAF scan failed unexpectedly", e)
-                    "Folder scan stopped safely: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    val message = "Folder scan stopped safely: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    FolderScanOutput(message, "TMNT folder scan failed\n${e.stackTraceToString()}\n")
                 }
                 runOnUiThread {
-                    if (!isFinishing && !isDestroyed) reportView.text = message
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = output.fullLog
+                        exportLogButton.isEnabled = true
+                        reportView.text = output.screenText
+                    }
                 }
             }
         }
@@ -112,6 +151,18 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { pickGameFolder.launch(null) }
         }
 
+        exportLogButton = Button(this).apply {
+            text = "Download last scan log"
+            isEnabled = false
+            setOnClickListener {
+                if (latestScanLog == null) {
+                    appendReport("Run a folder scan before exporting its log.")
+                } else {
+                    exportScanLog.launch("tmnt-folder-scan-${System.currentTimeMillis()}.txt")
+                }
+            }
+        }
+
         val rarButton = Button(this).apply {
             text = "Select RAR — inspect contents"
             setOnClickListener {
@@ -138,6 +189,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
             addView(folderButton)
+            addView(exportLogButton)
             addView(rarButton)
             addView(bfButton)
             addView(scroll, LinearLayout.LayoutParams(
@@ -259,7 +311,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Traverse SAF nodes off the UI thread; only names, relative paths, sizes and extensions cross JNI. */
-    private fun scanGameFolder(uri: Uri): String {
+    private fun scanGameFolder(uri: Uri): FolderScanOutput {
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -322,7 +374,10 @@ class MainActivity : ComponentActivity() {
             output += "Native metadata validation: ${nativeReports.size} batch(es); details in Logcat."
         }
         if (root == null) output += "SAF root was unavailable; check the selected folder permission."
-        return output.joinToString("\n")
+        return FolderScanOutput(
+            screenText = output.joinToString("\n"),
+            fullLog = SafTreeScanner.formatLog(scan, nativeReports),
+        )
     }
 
     private fun folderEntryKind(entry: SafFileEntry): String = when (entry.extension) {
