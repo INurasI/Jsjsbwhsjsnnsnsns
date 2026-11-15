@@ -53,6 +53,15 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ProbeError, "exceeds VIF"):
             parse_payload(make_payload(ref_qwc=3))
 
+    def test_vif_v4_32_candidate_is_compared_with_element_bounds(self) -> None:
+        code = (0x6C << 24) | (2 << 16) | 0x8053
+        vectors = struct.pack("<8f", 0, 0, 0, 1, 1, 1, 1, 1)
+        result = parse_vif_program(code.to_bytes(4, "little") + vectors, 0, (0, 0, 0, 1, 1, 1, 1, 1))
+        candidate = result["raw_v4_32_address_0x53_candidate"]
+        self.assertEqual(candidate["records"], 2)
+        self.assertEqual(candidate["within_element_bounds"], 2)
+        self.assertEqual(candidate["bbox_violations"], 0)
+
     def test_vif_parser_accounts_packed_v4_5_source_words(self) -> None:
         code = (0x6F << 24) | (5 << 16) | 0x8000
         result = parse_vif_program(struct.pack("<I", code) + bytes(12), 0)

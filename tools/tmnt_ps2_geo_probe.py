@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -63,7 +64,11 @@ def unwrap_file_entry(raw: bytes) -> bytes:
     return raw
 
 
-def parse_vif_program(program: bytes, element_index: int) -> dict[str, Any]:
+def parse_vif_program(
+    program: bytes,
+    element_index: int,
+    bounds_8f: tuple[float, ...] | None = None,
+) -> dict[str, Any]:
     """Parse the VIF command/data stream assembled from one observed DMA program.
 
     This validates command framing and unpack input lengths; it does not apply
@@ -76,6 +81,14 @@ def parse_vif_program(program: bytes, element_index: int) -> dict[str, Any]:
     write_length = 1
     opcode_counts: dict[str, int] = {}
     unpack_patterns: dict[tuple[Any, ...], dict[str, Any]] = {}
+    candidate_position = {
+        "vu_address": 0x53,
+        "records": 0,
+        "within_element_bounds": 0,
+        "nonfinite_records": 0,
+        "xyz_min": [float("inf")] * 3,
+        "xyz_max": [float("-inf")] * 3,
+    }
 
     def record(opcode: str) -> None:
         opcode_counts[opcode] = opcode_counts.get(opcode, 0) + 1
@@ -159,14 +172,44 @@ def parse_vif_program(program: bytes, element_index: int) -> dict[str, Any]:
             })
             item["commands"] += 1
             item["source_bytes"] += input_bytes
+            if opcode == "UNPACK_V4_32" and (immediate & 0x3FF) == candidate_position["vu_address"]:
+                source = program[data_start:data_start + input_bytes]
+                for vector in struct.iter_unpack("<4f", source):
+                    xyz = vector[:3]
+                    candidate_position["records"] += 1
+                    if not all(math.isfinite(value) for value in xyz):
+                        candidate_position["nonfinite_records"] += 1
+                        continue
+                    for axis, value in enumerate(xyz):
+                        candidate_position["xyz_min"][axis] = min(candidate_position["xyz_min"][axis], value)
+                        candidate_position["xyz_max"][axis] = max(candidate_position["xyz_max"][axis], value)
+                    if bounds_8f is not None and all(
+                        bounds_8f[axis] <= xyz[axis] <= bounds_8f[axis + 4] for axis in range(3)
+                    ):
+                        candidate_position["within_element_bounds"] += 1
         else:
             raise ProbeError(f"element {element_index} has unhandled VIF command 0x{command:02x} at 0x{cursor - 4:x}")
+
+    position_summary = None
+    if candidate_position["records"]:
+        finite_records = candidate_position["records"] - candidate_position["nonfinite_records"]
+        position_summary = {
+            **candidate_position,
+            "xyz_min": candidate_position["xyz_min"] if finite_records else None,
+            "xyz_max": candidate_position["xyz_max"] if finite_records else None,
+            "bbox_check_available": bounds_8f is not None,
+            "bbox_violations": (
+                candidate_position["records"] - candidate_position["within_element_bounds"]
+                if bounds_8f is not None else None
+            ),
+        }
 
     return {
         "assembled_bytes": len(program),
         "consumed_bytes": cursor,
         "command_counts": opcode_counts,
         "unpack_patterns": list(unpack_patterns.values()),
+        "raw_v4_32_address_0x53_candidate": position_summary,
     }
 
 
@@ -197,6 +240,8 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
         start = cursor
         _need(data, cursor, 40, f"element {element_index} bounds/counts")
         bounds = struct.unpack_from("<8f", data, cursor)
+        if not all(math.isfinite(value) for value in bounds):
+            raise ProbeError(f"element {element_index} has non-finite bound fields")
         cursor += 32
         triangle_count = _u32(data, cursor, f"element {element_index} triangle/count field")
         local_bone_count = _count(data, cursor + 4, MAX_BONES, f"element {element_index} local bone")
@@ -268,7 +313,7 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                     raise ProbeError(f"unhandled DMA tag ID {tag_id}; refusing to guess its layout")
             if cursor != program_end:
                 raise ProbeError(f"DMA program {program_index} command parsing crossed its declared end")
-            vif_summary = parse_vif_program(bytes(assembled_vif), element_index)
+            vif_summary = parse_vif_program(bytes(assembled_vif), element_index, tuple(bounds))
             dma_summaries.append({
                 "id": program_id,
                 "bytes": program_size,
@@ -277,6 +322,7 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                 "vif_commands_consumed": vif_summary["consumed_bytes"],
                 "vif_command_counts": vif_summary["command_counts"],
                 "unpack_patterns": vif_summary["unpack_patterns"],
+                "raw_v4_32_address_0x53_candidate": vif_summary["raw_v4_32_address_0x53_candidate"],
             })
 
         elements.append({
