@@ -133,6 +133,11 @@ int main() {
     assert(ok && bigError.find("BIG 0x2a") != std::string::npos);
 
     auto extractionIso = makeIso();
+    uint8_t* extractionBf = extractionIso.data() + 24 * kBlock;
+    put32(extractionBf + 8, 2);
+    put32(extractionBf + 0x44, 1585000);
+    put32(extractionBf + 0x44 + 8, 1590000);
+    put32(extractionBf + 1585000, 4996);
     char sourcePath[] = "/tmp/tmnt-ps2-source-XXXXXX";
     char outputPath[] = "/tmp/tmnt-ps2-output-XXXXXX";
     const int sourceFd = mkstemp(sourcePath);
@@ -143,12 +148,12 @@ int main() {
     uint32_t copied = 0;
     std::string extractError;
     assert(bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 0, outputFd, copied, extractError));
-    assert(copied == kBfBytes - 1590000);
+    assert(copied == 5000);
     assert(lseek(outputFd, 0, SEEK_END) == static_cast<off_t>(copied));
     uint8_t extractedPrefix[4]{};
     assert(pread(outputFd, extractedPrefix, sizeof(extractedPrefix), 0) == sizeof(extractedPrefix));
     assert(extractedPrefix[0] == static_cast<uint8_t>(copied - 4));
-    assert(!bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 1, outputFd, copied, extractError));
+    assert(!bigReader.copyEntryFdRange(sourceFd, 24 * kBlock, kBfBytes, 2, outputFd, copied, extractError));
     close(sourceFd); close(outputFd); unlink(sourcePath); unlink(outputPath);
     std::puts("PS2 ISO9660 reader tests passed");
     return 0;

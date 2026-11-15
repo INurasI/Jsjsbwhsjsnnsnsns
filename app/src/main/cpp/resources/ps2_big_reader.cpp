@@ -166,14 +166,22 @@ bool Ps2BigReader::copyEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t 
     if (offsetsEnd > kNamesTable || namesEnd > archiveBytes) {
         error = "Таблица ресурсов TURTLES.BF повреждена или выходит за границы."; return false;
     }
-    uint8_t offsets[8]{};
-    if (!readExactAt(sourceFd, baseOffset, kOffsetTable + uint64_t(entryIndex) * 8, offsets, 8)) {
-        error = "Не удалось прочитать смещения выбранного ресурса."; return false;
+    uint8_t startBytes[4]{};
+    if (!readExactAt(sourceFd, baseOffset, kOffsetTable + uint64_t(entryIndex) * 8, startBytes, sizeof(startBytes))) {
+        error = "Не удалось прочитать начальное смещение выбранного ресурса."; return false;
     }
-    const uint64_t start = le32(offsets);
-    const uint64_t end = entryIndex + 1 < entryCount ? le32(offsets + 4) : archiveBytes;
-    if (start < namesEnd || end < start || end > archiveBytes || end - start > 64ULL * 1024ULL * 1024ULL) {
-        error = "Диапазон выбранного ресурса недопустим или превышает лимит 64 МиБ."; return false;
+    const uint64_t start = le32(startBytes);
+    uint64_t end = archiveBytes;
+    if (entryIndex + 1 < entryCount) {
+        uint8_t nextBytes[4]{};
+        if (!readExactAt(sourceFd, baseOffset, kOffsetTable + uint64_t(entryIndex + 1) * 8,
+                         nextBytes, sizeof(nextBytes))) {
+            error = "Не удалось прочитать смещение следующего ресурса."; return false;
+        }
+        end = le32(nextBytes);
+    }
+    if (start < namesEnd || end < start || end > archiveBytes || end - start > UINT32_MAX) {
+        error = "Диапазон выбранного ресурса недопустим или превышает возможности формата."; return false;
     }
     uint64_t remaining = end - start;
     std::array<uint8_t, 64 * 1024> buffer{};

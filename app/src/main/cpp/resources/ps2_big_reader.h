@@ -49,7 +49,7 @@ public:
     bool inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
                         Ps2BigReport& out, std::string& error) const;
     // Copies one raw indexed resource (including its observed 4-byte length word)
-    // without loading the full ISO/archive into memory. Refuses entries larger than 64 MiB.
+    // in bounded chunks without loading the full ISO/archive into memory.
     bool copyEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
                           uint32_t entryIndex, int outputFd, uint32_t& bytesCopied,
                           std::string& error) const;
