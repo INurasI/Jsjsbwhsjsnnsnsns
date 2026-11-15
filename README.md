@@ -19,7 +19,9 @@ Research and development project for a native ARM64 Android port of the **Window
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
 | Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
 | Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
-| Original game content | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
+| PS2 input analysis | MIPS ELF header probe and bounded `SOUNDPS2.FAT` metadata parser; no PS2 runtime/gameplay yet |
+| Original game content | The supplied PS2 ZIP contains only `SLUS_215.95`, `SOUNDPS2.FAT`, and `SYSTEM.CNF`; BIG/data/modules/video assets are still missing |
+| PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
 | Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
 | Testing | Reader/scanner tests and Android build run in CI; prototype has not been verified on a device |
 
@@ -42,6 +44,7 @@ OpenJade is not a ready-made TMNT port: its documented target is the Prince of P
 
 - [Technical baseline and evidence](docs/TECHNICAL_BASELINE.md)
 - [Research findings](docs/RESEARCH_FINDINGS.md)
+- [Initial PS2 file analysis](docs/PS2_RESEARCH.md)
 - [Architecture decision (A/B/C)](docs/ARCHITECTURE.md)
 - [PoP Android reference](docs/POP_ANDROID_REFERENCE.md)
 - [Build guide — foundation APK](docs/BUILD_GUIDE.md)

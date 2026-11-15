@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
     private val scanExecutor = Executors.newSingleThreadExecutor()
 
     private data class FolderScanOutput(val screenText: String, val fullLog: String)
+    private data class Ps2Document(val relativePath: String, val document: DocumentFile)
 
     private val exportScanLog = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -112,6 +113,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickPs2Folder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("PS2 folder selection cancelled")
+        } else {
+            reportView.text = "Inspecting PS2 file headers and SOUNDPS2.FAT; no PS2 executable will be run…"
+            scanExecutor.execute {
+                val result = inspectPs2Folder(uri)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = result
+                        exportLogButton.isEnabled = true
+                        reportView.text = result
+                    }
+                }
+            }
+        }
+    }
+
     private val pickRarArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -165,8 +186,9 @@ class MainActivity : ComponentActivity() {
                 $version
 
                 Launch the prototype to test native rendering, movement, jump and attack.
-                Select the installed game folder for a metadata-only inventory.
-                Installer CAB files are identified by name and size only; no contents are read.
+                Select the PS2 data folder to inspect its MIPS ELF and SOUNDPS2.FAT index.
+                PS2 ELF is never executed; BIG audio payloads are not read or decoded yet.
+                Installer CAB files are identified by name and size only unless explicitly inspected.
             """.trimIndent()
             textSize = 13f
             setPadding(24, 24, 24, 24)
@@ -199,6 +221,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { pickInstallerFolder.launch(null) }
         }
 
+        val ps2Button = Button(this).apply {
+            text = "Inspect PS2 game folder"
+            setOnClickListener { pickPs2Folder.launch(null) }
+        }
+
         val rarButton = Button(this).apply {
             text = "Select RAR — inspect contents"
             setOnClickListener {
@@ -228,6 +255,7 @@ class MainActivity : ComponentActivity() {
             addView(folderButton)
             addView(exportLogButton)
             addView(cabButton)
+            addView(ps2Button)
             addView(rarButton)
             addView(bfButton)
             addView(scroll, LinearLayout.LayoutParams(
@@ -315,6 +343,138 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
+    }
+
+    /** Read PS2 ELF/FAT metadata from a user-selected tree; never execute the PS2 ELF or read BIG payloads. */
+    private fun inspectPs2Folder(uri: Uri): String {
+        try {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "PS2 SAF grant is temporary: ${e.javaClass.simpleName}")
+            }
+            val root = DocumentFile.fromTreeUri(this, uri)
+                ?: return "PS2 folder is unavailable."
+            val stack = java.util.ArrayDeque<Pair<DocumentFile, String>>()
+            val visited = HashSet<String>()
+            val found = ArrayList<Ps2Document>()
+            val presentFolders = HashSet<String>()
+            stack.add(root to "")
+            var visitedCount = 0
+            var fileCount = 0
+            var directoryCount = 0
+            while (stack.isNotEmpty() && visitedCount < MAX_PS2_SCAN_NODES) {
+                val (directory, parentPath) = stack.removeLast()
+                if (!visited.add(directory.uri.toString())) continue
+                visitedCount++
+                val children = try {
+                    directory.listFiles().toList()
+                } catch (e: Exception) {
+                    Log.w(TAG, "PS2 SAF enumeration failed: ${e.javaClass.simpleName}")
+                    continue
+                }
+                for (child in children) {
+                    visitedCount++
+                    val name = child.name ?: continue
+                    val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
+                    val lower = name.lowercase(Locale.ROOT)
+                    val canonicalName = lower.substringBefore(';')
+                    if (child.isDirectory) {
+                        directoryCount++
+                        if (canonicalName == "data" || canonicalName == "modules" || canonicalName == "video") presentFolders.add(canonicalName.uppercase(Locale.ROOT))
+                        if (path.count { it == '/' } < MAX_PS2_SCAN_DEPTH) stack.add(child to path)
+                    } else {
+                        fileCount++
+                        if (canonicalName.startsWith("slus_") || canonicalName == "soundps2.fat" ||
+                            canonicalName == "soundps2.big" || canonicalName == "system.cnf") {
+                            found.add(Ps2Document(path, child))
+                        }
+                    }
+                    if (visitedCount >= MAX_PS2_SCAN_NODES) break
+                }
+            }
+            val elf = found.firstOrNull { it.document.name?.substringBefore(';')?.lowercase(Locale.ROOT)?.startsWith("slus_") == true }
+            val fat = found.firstOrNull { it.document.name?.substringBefore(';')?.equals("soundps2.fat", true) == true }
+            val big = found.firstOrNull { it.document.name?.substringBefore(';')?.equals("soundps2.big", true) == true }
+            val cnf = found.firstOrNull { it.document.name?.substringBefore(';')?.equals("system.cnf", true) == true }
+            val report = StringBuilder()
+            report.appendLine("PS2 asset inventory — metadata only; no ELF is executed")
+            report.appendLine("files=$fileCount directories=$directoryCount visited_nodes=$visitedCount")
+            report.appendLine("DATA=${if ("DATA" in presentFolders) "present" else "not found"}  MODULES=${if ("MODULES" in presentFolders) "present" else "not found"}  VIDEO=${if ("VIDEO" in presentFolders) "present" else "not found"}")
+            report.appendLine("SLUS executable=${elf?.relativePath ?: "not found"}")
+            report.appendLine("SOUNDPS2.FAT=${fat?.relativePath ?: "not found"} (${fat?.document?.length()?.let(::formatBytes) ?: "—"})")
+            report.appendLine("SOUNDPS2.BIG=${big?.relativePath ?: "not found"} (${big?.document?.length()?.let(::formatBytes) ?: "—"})")
+            report.appendLine("SYSTEM.CNF=${cnf?.relativePath ?: "not found"}")
+
+            if (elf != null) {
+                val bytes = readDocumentPrefix(elf.document, 52)
+                if (bytes.size >= 52 && bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() &&
+                    bytes[2] == 'L'.code.toByte() && bytes[3] == 'F'.code.toByte()) {
+                    val elfClass = bytes[4].toInt() and 0xff
+                    val dataEncoding = bytes[5].toInt() and 0xff
+                    val machine = readLe16(bytes, 18)
+                    val entry = readLe32(bytes, 24)
+                    report.appendLine("ELF probe: class=$elfClass encoding=$dataEncoding machine=$machine entry=0x${entry?.toString(16) ?: "?"}")
+                    if (elfClass == 1 && dataEncoding == 1 && machine == 8) report.appendLine("architecture=PS2 MIPS ELF32 little-endian")
+                } else {
+                    report.appendLine("ELF probe: invalid/truncated ELF header")
+                }
+            }
+            if (cnf != null) {
+                val text = readDocumentPrefix(cnf.document, 4096).toString(Charsets.US_ASCII)
+                    .replace('\u0000', ' ').trim()
+                if (text.isNotEmpty()) report.appendLine("SYSTEM.CNF contents:\n$text")
+            }
+            if (fat != null) {
+                val fatSize = fat.document.length()
+                if (fatSize in 20..MAX_PS2_FAT_BYTES) {
+                    try {
+                        contentResolver.openFileDescriptor(fat.document.uri, "r")?.use { pfd ->
+                            report.appendLine(nativeInspectPs2FatFd(pfd.fd, fatSize, big?.document?.length() ?: -1L))
+                        } ?: report.appendLine("FAT parse skipped: Android could not open the index.")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "PS2 FAT index parse failed", e)
+                        report.appendLine("FAT parse failed: ${e.javaClass.simpleName}: ${e.message}")
+                    }
+                } else {
+                    report.appendLine("FAT parse skipped: index size is unknown or outside limits.")
+                }
+            }
+            if (visitedCount >= MAX_PS2_SCAN_NODES) report.appendLine("Tree scan limit reached; some files may be missing from this inventory.")
+            return report.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "PS2 inventory failed", e)
+            return "PS2 inventory failed\n${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+        }
+    }
+
+    private fun readDocumentPrefix(document: DocumentFile, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(maxBytes)
+        contentResolver.openInputStream(document.uri)?.use { input ->
+            val buffer = ByteArray(4096)
+            while (out.size() < maxBytes) {
+                val count = input.read(buffer, 0, minOf(buffer.size, maxBytes - out.size()))
+                if (count < 0) break
+                if (count > 0) out.write(buffer, 0, count)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun readLe16(bytes: ByteArray, offset: Int): Int? {
+        if (bytes.size < offset + 2) return null
+        return (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+    }
+
+    private fun readLe32(bytes: ByteArray, offset: Int): Long? {
+        if (bytes.size < offset + 4) return null
+        return (bytes[offset].toLong() and 0xff) or
+            ((bytes[offset + 1].toLong() and 0xff) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xff) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xff) shl 24)
     }
 
     /** Safely records only the fixed InstallShield header prefix; the native parser stays disabled during crash triage. */
@@ -624,6 +784,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeScanFolderEntries(entries: String): String
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
+    external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()
     external fun nativeRendererInfo(): String
@@ -672,6 +833,9 @@ class MainActivity : ComponentActivity() {
         private const val MAX_VISIBLE_FOLDER_ENTRIES = 500
         private const val MAX_INSTALLER_SCAN_NODES = 20000
         private const val MAX_INSTALLER_SCAN_DEPTH = 32
+        private const val MAX_PS2_SCAN_NODES = 20000
+        private const val MAX_PS2_SCAN_DEPTH = 32
+        private const val MAX_PS2_FAT_BYTES = 64L * 1024L * 1024L
         private const val MAX_INSTALLSHIELD_HEADER_BYTES = 64L * 1024L * 1024L
         private val INSTALLSHIELD_CAB_NAME = Regex("data\\d+\\.cab", RegexOption.IGNORE_CASE)
         private const val NATIVE_SCAN_BATCH_SIZE = 128

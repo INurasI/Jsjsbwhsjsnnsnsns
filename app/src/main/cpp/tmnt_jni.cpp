@@ -19,6 +19,7 @@
 #include "resources/bf_reader.h"
 #include "resources/virtus_reader.h"
 #include "resources/installshield_reader.h"
+#include "resources/ps2_fat_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -263,6 +264,20 @@ Java_com_tmnt2007_port_MainActivity_nativeOnGameFolderPicked(JNIEnv* env, jobjec
 
 // SAF folder batches remain metadata-only. CAB parsing is a separate explicit user action below.
 // Each scanner row is just a validated relative-path|signed-size pair.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeInspectPs2FatFd(JNIEnv* env, jobject /*thiz*/, jint fd, jlong tableSize, jlong bigSize) {
+    tmnt::resources::Ps2FatReader reader;
+    tmnt::resources::Ps2FatReport report;
+    std::string error;
+    if (tableSize < 0 || !reader.parseFd(static_cast<int>(fd), static_cast<uint64_t>(tableSize), report, error)) {
+        const std::string message = "PS2 SOUNDPS2.FAT parse failed: " + (error.empty() ? std::string("invalid table size") : error);
+        return env->NewStringUTF(message.c_str());
+    }
+    const uint64_t knownBigSize = bigSize < 0 ? UINT64_MAX : static_cast<uint64_t>(bigSize);
+    const std::string result = tmnt::resources::Ps2FatReader::formatReport(report, knownBigSize);
+    return env->NewStringUTF(result.c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInspectInstallShield(JNIEnv* env, jobject /*thiz*/, jstring path) {
     if (path == nullptr) return env->NewStringUTF("InstallShield inspection failed: empty path.");

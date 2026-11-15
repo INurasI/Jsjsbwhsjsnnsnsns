@@ -18,6 +18,7 @@ add_library(tmnt2007 SHARED
     resources/folder_scanner.cpp
     resources/virtus_reader.cpp
     resources/installshield_reader.cpp
+    resources/ps2_fat_reader.cpp
     audio/sound_reader.cpp
     audio/audio_engine.cpp
     input/input.cpp
