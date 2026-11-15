@@ -50,9 +50,22 @@ jobs:
 
       - name: Build arm64-v8a debug APK
         run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
-          exit ${PIPESTATUS[0]}
+          set +e
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace > /tmp/build.log 2>&1
+          status=$?
+          tail -n 160 /tmp/build.log
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### ARM64 APK build failure (last 160 log lines)"
+              echo '```text'
+              tail -n 160 /tmp/build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '(^e: |error:|FAILURE:|What went wrong:|Execution failed)' /tmp/build.log | tail -n 20 | while IFS= read -r line; do
+              echo "::error title=Gradle build::$line"
+            done
+          fi
+          exit "$status"
 
       - name: Run Kotlin SAF scanner tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
@@ -64,13 +77,15 @@ jobs:
             gzip -c /tmp/build.log > /tmp/build.log.gz
           fi
 
-      - name: Upload build log
+      - name: Upload build log (best effort; quota may be full)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-build-log
           path: /tmp/build.log.gz
           if-no-files-found: ignore
+          retention-days: 1
 
       - name: Publish build log to ci-build-logs branch on failure
         if: failure()
@@ -90,13 +105,15 @@ jobs:
             echo "log published"
           fi
 
-      - name: Upload APK
+      - name: Upload APK artifact (best effort; quota may be full)
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-debug-arm64
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 1
 
       - name: Publish APK release asset
         if: success() && github.event_name == 'push'
