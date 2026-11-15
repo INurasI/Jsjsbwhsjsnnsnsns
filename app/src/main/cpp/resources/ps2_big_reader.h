@@ -11,6 +11,9 @@ struct Ps2BigEntry {
     uint32_t size = 0;
     std::string name;
     std::string prefixHex;
+    uint32_t payloadLengthField = 0;
+    bool payloadLengthMatches = false;
+    std::string metadataHashHex;
 };
 
 struct Ps2BigReport {
@@ -24,14 +27,16 @@ struct Ps2BigReport {
 };
 
 // Reader for the PS2 TMNT 2007 TURTLES.BF layout described by the published
-// tmnt_2007 QuickBMS script. Metadata only: resource payloads are never read.
+// tmnt_2007 QuickBMS script. Reads index metadata and at most 16 bytes per block;
+// resource payloads are never extracted or decoded.
 class Ps2BigReader {
 public:
     static constexpr uint64_t kOffsetTable = 0x44;
     static constexpr uint64_t kNamesTable = 0x182670;
     static constexpr uint64_t kNameRecordBytes = 124;
     static constexpr uint32_t kMaxEntries = 100000;
-    static constexpr size_t kMaxListedEntries = 64;
+    // A full PS2 index is small enough to inspect; cap still protects malformed archives.
+    static constexpr size_t kMaxListedEntries = 2500;
 
     bool inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
                         Ps2BigReport& out, std::string& error) const;

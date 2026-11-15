@@ -12,16 +12,16 @@ Research and development project for a native ARM64 Android port of TMNT (2007),
 
 ## Current status
 
-**Current status: native gameplay prototype, not a complete game port.** The app now has a GLES2 surface rendered from C++, native game-loop ticks, and touch movement/jump/attack controls. The on-screen turtle and arena are placeholder geometry, not extracted game assets.
+**Current status: native gameplay prototype and full PS2 resource-index lab, not a complete game port.** The app has a GLES2 surface rendered from C++, native game-loop ticks, and touch movement/jump/attack controls. The on-screen turtle and arena are placeholder geometry, not extracted game assets. The new ISO report is substantially more detailed but is reverse-engineering support, not a runtime for the original game.
 
 | Area | Status |
 |---|---|
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
 | Native gameplay foundation | Input, movement/jump physics and frame loop wired; synthetic scene only |
 | Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
-| PS2 input analysis | Bounded ISO9660 reader opens a user-selected 2048-byte-sector `.iso` directly via SAF (no extraction); indexes `SOUNDPS2.FAT` and the documented PS2 `TURTLES.BF` name/offset table |
+| PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
-| Original game content | The supplied PS2 ZIP contains only `SLUS_215.95`, `SOUNDPS2.FAT`, and `SYSTEM.CNF`; BIG/data/modules/video assets are still missing |
+| Original game content | User has a full local PS2 ISO with `TURTLES.BF`, `SOUNDPS2.BIG/.FAT`, `MODULES`, and `VIDEO`; assets are not uploaded to this repository |
 | PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
 | Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
 | Testing | Reader/scanner tests and Android build run in CI; prototype has not been verified on a device |

@@ -126,7 +126,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with Russian UI and direct SAF ISO9660 inspection. It parses SOUNDPS2.FAT and the PS2 TURTLES.BF name/offset index in place; no 4 GB copy/extraction. This is not yet a playable TMNT port: the PS2 ELF is never executed and original game assets are not rendered. Commit ${GITHUB_SHA}." \
+            --notes "ARM64 debug APK with Russian UI and a detailed PS2 asset lab. It parses all TURTLES.BF resource ranges and metadata hashes, checks the observed size-prefix pattern, reads only 16 bytes per resource, and inspects SOUNDPS2.FAT directly from the SAF ISO without extracting the 4 GB image. This is not yet a playable TMNT port: the PS2 ELF is never executed and proprietary assets are not decoded/rendered. Commit ${GITHUB_SHA}." \
             "$APK"
 
   validate:

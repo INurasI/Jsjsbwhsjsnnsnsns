@@ -64,6 +64,7 @@ std::vector<uint8_t> makeIso() {
     uint8_t* bf = iso.data() + 24 * kBlock;
     std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 0x12345678); put32(bf + 8, 1);
     put32(bf + 0x44, 1590000); // first resource payload offset
+    put32(bf + 1590000, kBfBytes - 1590000 - 4); // observed length prefix = payload bytes - 4
     std::memcpy(bf + 0x182670 + 60, "model_player", 12);
 
     uint8_t* fat = iso.data() + 25 * kBlock;
@@ -102,8 +103,10 @@ int main() {
     assert(report.find("SYSTEM.CNF;1") != std::string::npos);
     assert(report.find("DATA/") != std::string::npos);
     assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
-    assert(report.find("TURTLES.BF (формат PS2 BIG): ресурсов 1") != std::string::npos);
-    assert(report.find("имя=model/player") != std::string::npos);
+    assert(report.find("ресурсов: 1") != std::string::npos);
+    assert(report.find("model/player") != std::string::npos);
+    assert(report.find("len+4? | первые байты") != std::string::npos);
+    assert(report.find(" | да | ") != std::string::npos);
     assert(report.find("sound/test.sb1") != std::string::npos);
     assert(report.find("Проверка диапазонов FAT: пройдена") != std::string::npos);
     assert(report.find("не распаковывались") != std::string::npos);

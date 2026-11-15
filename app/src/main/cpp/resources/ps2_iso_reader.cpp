@@ -292,7 +292,7 @@ std::string Ps2IsoReader::formatReport(const Ps2IsoReport& report) {
     if (!report.soundIndexReport.empty()) out << "\n" << report.soundIndexReport;
     if (!report.turtlesBfReport.empty()) out << "\n" << report.turtlesBfReport;
     if (report.scanLimited) out << "\nДостигнут лимит безопасного обхода; часть содержимого могла остаться непроверенной.\n";
-    out << "\nФайлы не распаковывались. Считаны только метаданные FAT/BF и SYSTEM.CNF; ELF PS2 не запускался.\n";
+    out << "\nОбраз не распаковывался. Из каждого BF-блока прочитаны только первые 16 байт для проверки заголовка; остальное содержимое и ELF PS2 не запускались и не декодировались.\n";
     return out.str();
 }
 } // namespace tmnt::resources

@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null) {
             appendReport("Выбор ISO отменён.")
         } else {
-            reportView.text = "Читаю структуру ISO9660 без распаковки. Большие игровые файлы целиком не загружаются…"
+            reportView.text = "Исследую ISO9660 и полный индекс TURTLES.BF. ISO не распаковывается; из каждого ресурса читаются только первые 16 байт…"
             scanExecutor.execute {
                 val result = try {
                     contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -212,16 +212,19 @@ class MainActivity : ComponentActivity() {
 
                 $version
 
-                Выберите ISO-образ PS2: приложение прочитает его каталоги без распаковки.
-                ISO открывается прямо с телефона, большие файлы целиком в память не копируются.
-                ELF-файл PS2 не запускается. Полный игровой движок пока не реализован.
+                Выберите ISO PS2: приложение построит подробный каталог 1 847 ресурсов TURTLES.BF,
+                проверит диапазоны, хэш-поля и первые 16 байт блоков, а также SOUNDPS2.FAT.
+                ISO открывается прямо с телефона без распаковки и полной загрузки в память.
+                Это большая нативная лаборатория ресурсов, не игровой движок: ELF PS2 не запускается,
+                содержимое ресурсов не декодируется, оригинальный игровой процесс ещё не работает.
             """.trimIndent()
             textSize = 13f
+            textIsSelectable = true
             setPadding(24, 24, 24, 24)
         }
 
         val isoButton = Button(this).apply {
-            text = "Проверить ISO PS2 без распаковки"
+            text = "Собрать подробный каталог ISO PS2"
             setOnClickListener { pickPs2Iso.launch(arrayOf("*/*")) }
         }
 

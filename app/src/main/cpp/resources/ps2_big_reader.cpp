@@ -40,6 +40,18 @@ std::string bytesHex(const uint8_t* bytes, size_t length) {
     }
     return out.str();
 }
+bool looksLikePath(const std::string& value) {
+    if (value.empty()) return false;
+    bool hasAlphaNumeric = false;
+    for (unsigned char c : value) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            hasAlphaNumeric = true;
+        } else if (c != '_' && c != '-' && c != '.' && c != '/') {
+            return false;
+        }
+    }
+    return hasAlphaNumeric;
+}
 }
 
 bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveBytes,
@@ -104,19 +116,22 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
             while (nameLength < 64 && rawName[nameLength] != 0) ++nameLength;
             while (nameLength && (rawName[nameLength - 1] == ' ')) --nameLength;
             std::string name(reinterpret_cast<const char*>(rawName), nameLength);
-            bool printable = true;
-            for (unsigned char c : name) if (c < 0x20 || c > 0x7e) printable = false;
-            if (!printable) name.clear();
             std::replace(name.begin(), name.end(), '_', '/');
+            if (!looksLikePath(name)) name.clear();
             uint8_t payloadPrefix[16]{};
             const uint64_t payloadBytes = nextOffset - currentOffset;
             const size_t prefixBytes = static_cast<size_t>(std::min<uint64_t>(payloadBytes, sizeof(payloadPrefix)));
             if (prefixBytes && !readExactAt(fd, baseOffset, currentOffset, payloadPrefix, prefixBytes)) {
                 error = "Не удалось прочитать сигнатуру ресурса TURTLES.BF."; return false;
             }
+            uint8_t rawHash[32]{};
+            std::memcpy(rawHash, metadata + 4, sizeof(rawHash));
+            const uint32_t lengthField = prefixBytes >= 4 ? le32(payloadPrefix) : 0;
             out.entries.push_back({static_cast<uint32_t>(currentOffset),
                                    static_cast<uint32_t>(payloadBytes),
-                                   std::move(name), bytesHex(payloadPrefix, prefixBytes)});
+                                   std::move(name), bytesHex(payloadPrefix, prefixBytes),
+                                   lengthField, payloadBytes >= 4 && uint64_t(lengthField) + 4 == payloadBytes,
+                                   bytesHex(rawHash, sizeof(rawHash))});
         }
         currentOffset = nextOffset;
     }
@@ -125,19 +140,30 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
 }
 
 std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
+    const size_t named = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
+        [](const Ps2BigEntry& entry) { return !entry.name.empty(); }));
+    const size_t lengthMatches = static_cast<size_t>(std::count_if(report.entries.begin(), report.entries.end(),
+        [](const Ps2BigEntry& entry) { return entry.payloadLengthMatches; }));
     std::ostringstream out;
-    out << "TURTLES.BF (формат PS2 BIG): ресурсов " << report.entryCount
-        << "; неизвестное поле заголовка=" << formatHex(report.opaqueHeaderWord)
-        << "; конец таблицы имён=" << formatHex(report.namesTableEnd) << "\n"
-        << "Первые ресурсы (смещения и имена из индекса; данные не читались):\n";
+    out << "TURTLES.BF (индекс PS2 BIG)\n"
+        << "Размер: " << report.archiveBytes << " байт; ресурсов: " << report.entryCount << "\n"
+        << "Неизвестное поле заголовка: " << formatHex(report.opaqueHeaderWord)
+        << "; таблица имён заканчивается на " << formatHex(report.namesTableEnd) << "\n"
+        << "Проверка префиксов: поле длины + 4 совпало с размером у " << lengthMatches
+        << " из " << report.entries.size() << " прочитанных блоков. Это наблюдение, не подтверждённый тип/кодек.\n"
+        << "Похоже на путь имён: " << named << "; показаны данные всех записей, включая индекс, диапазон, первые байты и 32-байтовый хэш.\n"
+        << "Смещения диапазонов относительные к TURTLES.BF; сами блоки не распаковывались.\n"
+        << "Формат: индекс | смещение | байты | имя если похоже на путь | len32 | len+4? | первые байты | хэш\n";
     for (size_t i = 0; i < report.entries.size(); ++i) {
         const auto& entry = report.entries[i];
-        out << "  " << i << "  смещение=" << entry.offset << " размер=" << entry.size;
-        if (!entry.name.empty()) out << " имя=" << entry.name;
-        if (!entry.prefixHex.empty()) out << " начало=" << entry.prefixHex;
-        out << "\n";
+        out << i << " | " << entry.offset << " | " << entry.size << " | ";
+        if (!entry.name.empty()) out << entry.name;
+        out << " | " << formatHex(entry.payloadLengthField) << " | "
+            << (entry.payloadLengthMatches ? "да" : "нет") << " | "
+            << entry.prefixHex << " | " << entry.metadataHashHex << "\n";
     }
-    if (report.truncatedListing) out << "… пропущено ресурсов в отчёте: " << (report.entryCount - report.entries.size()) << "\n";
+    if (report.truncatedListing) out << "ПРЕДУПРЕЖДЕНИЕ: список ограничен безопасным лимитом; не показано "
+        << (report.entryCount - report.entries.size()) << " записей.\n";
     return out.str();
 }
 } // namespace tmnt::resources
