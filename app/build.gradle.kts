@@ -13,7 +13,7 @@ android {
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
         versionCode = 1
-        versionName = "0.6.0-native-controls-preview"
+        versionName = "0.7.0-jade-index-controls-preview"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"

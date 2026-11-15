@@ -73,6 +73,11 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
     if (!readExactAt(fd, baseOffset, 0, header, sizeof(header))) { error = "Не удалось прочитать заголовок TURTLES.BF."; return false; }
     if (std::memcmp(header, "BIG\0", 4) != 0) { error = "Сигнатура TURTLES.BF не равна BIG\\0."; return false; }
     out.opaqueHeaderWord = le32(header + 4);
+    if (out.opaqueHeaderWord != 0x2a) {
+        error = "Неподдерживаемый параметр PS2 BIG (ожидался Jade BIG 0x2a, получено " +
+                formatHex(out.opaqueHeaderWord) + ").";
+        return false;
+    }
     out.entryCount = le32(header + 8);
     if (out.entryCount == 0 || out.entryCount > kMaxEntries) {
         error = "Число ресурсов TURTLES.BF равно нулю или превышает безопасный лимит."; return false;
@@ -111,12 +116,11 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
 
         if (i < listed) {
             const uint8_t* metadata = namesBlock.data() + size_t(i) * kNameRecordBytes;
-            const uint8_t* rawName = metadata + 60;
+            const uint8_t* rawName = metadata + kNameFieldOffset;
             size_t nameLength = 0;
-            while (nameLength < 64 && rawName[nameLength] != 0) ++nameLength;
+            while (nameLength < kNameFieldBytes && rawName[nameLength] != 0) ++nameLength;
             while (nameLength && (rawName[nameLength - 1] == ' ')) --nameLength;
             std::string name(reinterpret_cast<const char*>(rawName), nameLength);
-            std::replace(name.begin(), name.end(), '_', '/');
             if (!looksLikePath(name)) name.clear();
             uint8_t payloadPrefix[16]{};
             const uint64_t payloadBytes = nextOffset - currentOffset;
@@ -125,13 +129,16 @@ bool Ps2BigReader::inspectFdRange(int fd, uint64_t baseOffset, uint64_t archiveB
                 error = "Не удалось прочитать сигнатуру ресурса TURTLES.BF."; return false;
             }
             uint8_t rawHash[32]{};
-            std::memcpy(rawHash, metadata + 4, sizeof(rawHash));
+            std::memcpy(rawHash, metadata + kHashFieldOffset, sizeof(rawHash));
             const uint32_t lengthField = prefixBytes >= 4 ? le32(payloadPrefix) : 0;
+            std::array<uint32_t, 5> opaqueFields{};
+            for (size_t field = 0; field < opaqueFields.size(); ++field)
+                opaqueFields[field] = le32(metadata + field * 4);
             out.entries.push_back({static_cast<uint32_t>(currentOffset),
                                    static_cast<uint32_t>(payloadBytes),
                                    std::move(name), bytesHex(payloadPrefix, prefixBytes),
                                    lengthField, payloadBytes >= 4 && uint64_t(lengthField) + 4 == payloadBytes,
-                                   bytesHex(rawHash, sizeof(rawHash))});
+                                   opaqueFields, bytesHex(rawHash, sizeof(rawHash))});
         }
         currentOffset = nextOffset;
     }
@@ -147,20 +154,27 @@ std::string Ps2BigReader::formatReport(const Ps2BigReport& report) {
     std::ostringstream out;
     out << "TURTLES.BF (индекс PS2 BIG)\n"
         << "Размер: " << report.archiveBytes << " байт; ресурсов: " << report.entryCount << "\n"
-        << "Неизвестное поле заголовка: " << formatHex(report.opaqueHeaderWord)
-        << "; таблица имён заканчивается на " << formatHex(report.namesTableEnd) << "\n"
+        << "Параметр Jade BIG: " << formatHex(report.opaqueHeaderWord)
+        << "; таблица имён/записей заканчивается на " << formatHex(report.namesTableEnd) << "\n"
         << "Проверка префиксов: поле длины + 4 совпало с размером у " << lengthMatches
         << " из " << report.entries.size() << " прочитанных блоков. Это наблюдение, не подтверждённый тип/кодек.\n"
-        << "Похоже на путь имён: " << named << "; показаны данные всех записей, включая индекс, диапазон, первые байты и 32-байтовый хэш.\n"
-        << "Смещения диапазонов относительные к TURTLES.BF; сами блоки не распаковывались.\n"
-        << "Формат: индекс | смещение | байты | имя если похоже на путь | len32 | len+4? | первые байты | хэш\n";
+        << "Имя из поля записи: правдоподобных ASCII-идентификаторов " << named
+        << "; также показаны 5 неизвестных u32-полей и 32-байтовое hash-поле.\n"
+        << "Для BIG parameter 0x2a generic Jade layout задаёт имя на +20, hash на +88, stride 124; смещения диапазонов относительные к TURTLES.BF.\n"
+        << "Сами блоки не распаковывались. Поля метаданных не интерпретируются как пути без подтверждения.\n"
+        << "Формат: индекс | смещение | байты | id/имя | len32 | len+4? | первые байты | meta[0..4] | hash32\n";
     for (size_t i = 0; i < report.entries.size(); ++i) {
         const auto& entry = report.entries[i];
         out << i << " | " << entry.offset << " | " << entry.size << " | ";
         if (!entry.name.empty()) out << entry.name;
         out << " | " << formatHex(entry.payloadLengthField) << " | "
             << (entry.payloadLengthMatches ? "да" : "нет") << " | "
-            << entry.prefixHex << " | " << entry.metadataHashHex << "\n";
+            << entry.prefixHex << " | ";
+        for (size_t field = 0; field < entry.recordFields.size(); ++field) {
+            if (field) out << ',';
+            out << formatHex(entry.recordFields[field]);
+        }
+        out << " | " << entry.metadataHashHex << "\n";
     }
     if (report.truncatedListing) out << "ПРЕДУПРЕЖДЕНИЕ: список ограничен безопасным лимитом; не показано "
         << (report.entryCount - report.entries.size()) << " записей.\n";

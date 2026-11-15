@@ -62,10 +62,12 @@ std::vector<uint8_t> makeIso() {
     std::memcpy(iso.data() + 22 * kBlock, "ELF-TEST", 8);
 
     uint8_t* bf = iso.data() + 24 * kBlock;
-    std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 0x12345678); put32(bf + 8, 1);
+    std::memcpy(bf, "BIG\0", 4); put32(bf + 4, 0x2a); put32(bf + 8, 1);
     put32(bf + 0x44, 1590000); // first resource payload offset
     put32(bf + 1590000, kBfBytes - 1590000 - 4); // observed length prefix = payload bytes - 4
-    std::memcpy(bf + 0x182670 + 60, "model_player", 12);
+    put32(bf + 0x182670 + 12, 3); // opaque file-table field (often folder index)
+    std::memcpy(bf + 0x182670 + 20, "model_player", 12);
+    std::memcpy(bf + 0x182670 + 88, "0123456789abcdef0123456789abcdef", 32);
 
     uint8_t* fat = iso.data() + 25 * kBlock;
     const std::string audioPath = "sound/test.sb1";
@@ -104,7 +106,9 @@ int main() {
     assert(report.find("DATA/") != std::string::npos);
     assert(report.find("DATA/TURTLES.BF;1") != std::string::npos);
     assert(report.find("ресурсов: 1") != std::string::npos);
-    assert(report.find("model/player") != std::string::npos);
+    assert(report.find("model_player") != std::string::npos);
+    assert(report.find("30 31 32 33 34 35 36 37") != std::string::npos);
+    assert(report.find("meta[0..4]") != std::string::npos);
     assert(report.find("len+4? | первые байты") != std::string::npos);
     assert(report.find(" | да | ") != std::string::npos);
     assert(report.find("sound/test.sb1") != std::string::npos);
@@ -120,6 +124,11 @@ int main() {
     mismatchedVolume[16 * kBlock + 84] ^= 1;
     const std::string volumeError = run(mismatchedVolume, ok);
     assert(!ok && volumeError.find("тома") != std::string::npos);
+
+    auto unsupportedBig = makeIso();
+    put32(unsupportedBig.data() + 24 * kBlock + 4, 0x24);
+    const std::string bigError = run(unsupportedBig, ok);
+    assert(ok && bigError.find("BIG 0x2a") != std::string::npos);
     std::puts("PS2 ISO9660 reader tests passed");
     return 0;
 }
