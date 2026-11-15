@@ -6,6 +6,7 @@
 #include <map>
 #include <new>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace tmnt::resources {
@@ -129,6 +130,8 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
         }
         const size_t payloadOffset = pos + 12;
         const uint32_t type = payloadBytes >= 4 ? le32(data + payloadOffset) : 0;
+        const uint32_t recordKey = le32(data + recordOffset + 8);
+        report.records.push_back({fileEntryIndex, recordKey, type, payloadBytes});
         ++counts[type];
 
         if (type == 0x6f61672e && payloadBytes >= 20) { // '.gao'
@@ -144,8 +147,19 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
                     std::string value(reinterpret_cast<const char*>(name), nameBytes);
                     while (!value.empty() && value.back() == '\0') value.pop_back();
                     if (!value.empty()) {
+                        uint32_t referenceA = 0, referenceB = 0;
+                        bool hasReferencePair = false;
+                        if (payloadBytes >= 20 && (le32(data + payloadOffset + 12) & 0x4000U) != 0) {
+                            const size_t linkOffset = size_t(nameBytes) + 122;
+                            if (linkOffset <= payloadBytes && payloadBytes - linkOffset >= 8) {
+                                referenceA = le32(data + payloadOffset + linkOffset);
+                                referenceB = le32(data + payloadOffset + linkOffset + 4);
+                                hasReferencePair = true;
+                            }
+                        }
                         report.gameObjects.push_back({fileEntryIndex, recordOffset, payloadOffset,
-                                                      payloadBytes, std::move(value)});
+                                                      payloadBytes, referenceA, referenceB,
+                                                      hasReferencePair, std::move(value)});
                     }
                 }
             }
@@ -198,16 +212,40 @@ std::string Ps2ResourceDecoder::formatReport(const PopLzoStats& stats,
         << "Types (little-endian u32):\n";
     for (const auto& item : entries.types)
         out << "  " << typeName(item.type) << " : " << item.count << "\n";
+    std::unordered_map<uint32_t, std::vector<const JadeFileEntryRecord*>> recordsByKey;
+    recordsByKey.reserve(entries.records.size());
+    for (const auto& record : entries.records) recordsByKey[record.key].push_back(&record);
+    auto printReference = [&out, &recordsByKey](const char* label, uint32_t key) {
+        out << label << "=0x" << std::hex << std::setw(8) << std::setfill('0') << key << std::dec;
+        const auto found = recordsByKey.find(key);
+        if (found == recordsByKey.end()) { out << " (no sibling key match)"; return; }
+        const auto& matches = found->second;
+        out << " (" << matches.size() << " sibling match" << (matches.size() == 1 ? "" : "es") << ":";
+        const size_t listed = std::min<size_t>(matches.size(), 8);
+        for (size_t i = 0; i < listed; ++i) {
+            const auto* match = matches[i];
+            out << " FileEntry#" << match->fileEntryIndex << "/type=" << typeName(match->type);
+        }
+        if (listed < matches.size()) out << " ...";
+        out << ')';
+    };
     out << "Named .gao FileEntry records (index is zero-based for export):\n";
     const size_t shown = std::min<size_t>(entries.gameObjects.size(), 256);
     for (size_t i = 0; i < shown; ++i) {
         const auto& item = entries.gameObjects[i];
         out << "  .gao #" << i << " (FileEntry #" << item.fileEntryIndex
-            << ", " << item.payloadBytes << " payload bytes): " << item.name << "\n";
+            << ", " << item.payloadBytes << " payload bytes): " << item.name;
+        if (item.hasReferencePair) {
+            out << "; candidate direct keys: ";
+            printReference("A", item.referenceA); out << "; ";
+            printReference("B", item.referenceB);
+        }
+        out << "\n";
     }
     if (shown < entries.gameObjects.size())
         out << "  ... " << (entries.gameObjects.size() - shown) << " additional .gao records not listed\n";
-    out << "Export writes the exact FileEntry record, including its 12-byte wrapper.\n";
+    out << "Where present, direct keys are a candidate Jade convention (not semantic proof).\n"
+        << "Export writes the exact FileEntry record, including its 12-byte wrapper.\n";
     out << "This is an experimental Jade-format interpretation; it does not yet decode meshes, textures, animation, or gameplay.\n";
     return out.str();
 }

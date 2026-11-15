@@ -14,18 +14,26 @@ void append32(std::vector<uint8_t>& out, uint32_t v) {
     out.push_back(static_cast<uint8_t>(v >> 16));
     out.push_back(static_cast<uint8_t>(v >> 24));
 }
-std::vector<uint8_t> makeEntry(uint32_t type, const std::string& name) {
+std::vector<uint8_t> makeEntry(uint32_t type, const std::string& name,
+                               uint32_t identity = 0x042076a6, uint32_t entryKey = 0x04008bb4,
+                               uint32_t referenceA = 0, uint32_t referenceB = 0) {
     std::vector<uint8_t> payload;
     append32(payload, type);
     append32(payload, 13); // observed .gao version word
     append32(payload, 8);
-    append32(payload, 0x042076a6);
+    append32(payload, identity);
     append32(payload, static_cast<uint32_t>(name.size()));
     payload.insert(payload.end(), name.begin(), name.end());
+    if ((identity & 0x4000U) != 0) {
+        const size_t linksOffset = name.size() + 122;
+        while (payload.size() < linksOffset) payload.push_back(0);
+        append32(payload, referenceA);
+        append32(payload, referenceB);
+    }
     std::vector<uint8_t> entry;
     append32(entry, static_cast<uint32_t>(payload.size()));
     append32(entry, tmnt::resources::Ps2ResourceDecoder::kFileEntryMagic);
-    append32(entry, 0x04008bb4);
+    append32(entry, entryKey);
     entry.insert(entry.end(), payload.begin(), payload.end());
     return entry;
 }
@@ -78,6 +86,22 @@ int main() {
     assert(extracted == makeEntry(0x6f61672e, "ACT_Enemy_BlackGator.gao"));
     assert(!decoder.extractGameObjectRecord(decoded.data(), decoded.size(), 1, extracted, error));
     assert(extracted.empty());
+
+    std::vector<uint8_t> linked = makeEntry(0x6f61672e, "M_Test.gao", 0x4000, 0x99,
+                                             0x8100020f, 0x81000210);
+    const auto linkedMesh = makeEntry(1, "", 0, 0x8100020f);
+    const auto linkedMaterial = makeEntry(5, "", 0, 0x81000210);
+    linked.insert(linked.end(), linkedMesh.begin(), linkedMesh.end());
+    linked.insert(linked.end(), linkedMaterial.begin(), linkedMaterial.end());
+    tmnt::resources::JadeFileEntryReport linkedReport;
+    assert(decoder.inspectFileEntries(linked.data(), linked.size(), linkedReport, error));
+    assert(linkedReport.entryCount == 3 && linkedReport.gameObjects.size() == 1);
+    assert(linkedReport.gameObjects[0].hasReferencePair);
+    assert(linkedReport.gameObjects[0].referenceA == 0x8100020f);
+    assert(linkedReport.gameObjects[0].referenceB == 0x81000210);
+    const std::string linkedText = tmnt::resources::Ps2ResourceDecoder::formatReport(stats, linkedReport);
+    assert(linkedText.find("FileEntry#1/type=0x00000001") != std::string::npos);
+    assert(linkedText.find("FileEntry#2/type=0x00000005") != std::string::npos);
 
     auto broken = packed;
     broken[0] ^= 1;

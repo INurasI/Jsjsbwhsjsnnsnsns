@@ -18,11 +18,21 @@ struct JadeFileEntryTypeCount {
     size_t count = 0;
 };
 
+struct JadeFileEntryRecord {
+    size_t fileEntryIndex = 0;
+    uint32_t key = 0;
+    uint32_t type = 0;
+    uint32_t payloadBytes = 0;
+};
+
 struct JadeGameObjectEntry {
     size_t fileEntryIndex = 0;
     size_t recordOffset = 0;
     size_t payloadOffset = 0;
     uint32_t payloadBytes = 0;
+    uint32_t referenceA = 0;
+    uint32_t referenceB = 0;
+    bool hasReferencePair = false;
     std::string name;
 };
 
@@ -30,6 +40,7 @@ struct JadeFileEntryReport {
     size_t entryCount = 0;
     size_t consumedBytes = 0;
     std::vector<JadeFileEntryTypeCount> types;
+    std::vector<JadeFileEntryRecord> records;
     std::vector<JadeGameObjectEntry> gameObjects;
 };
 
