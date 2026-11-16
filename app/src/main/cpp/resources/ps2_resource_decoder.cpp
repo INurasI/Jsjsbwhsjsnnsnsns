@@ -32,7 +32,7 @@ std::string typeName(uint32_t type) {
 
 bool Ps2ResourceDecoder::decodePopLzo(const uint8_t* input, size_t inputBytes,
                                       std::vector<uint8_t>& output, PopLzoStats& stats,
-                                      std::string& error) const {
+                                      std::string& error, size_t maxDecodedBytes) const {
     output.clear();
     stats = PopLzoStats{};
     if (!input || inputBytes < 12) { error = "Ресурс слишком короткий для LZO-контейнера."; return false; }
@@ -40,6 +40,7 @@ bool Ps2ResourceDecoder::decodePopLzo(const uint8_t* input, size_t inputBytes,
     if (stats.storedLength != inputBytes - 4) {
         error = "Внутреннее поле размера не совпадает с длиной выбранного ресурса."; return false;
     }
+    maxDecodedBytes = std::min(maxDecodedBytes, kMaxDecodedBytes);
 
     size_t pos = 4;
     bool sawFinalChunk = false;
@@ -58,8 +59,8 @@ bool Ps2ResourceDecoder::decodePopLzo(const uint8_t* input, size_t inputBytes,
         if (decodedBytes > kChunkBytes || encodedBytes > inputBytes - pos) {
             error = "Размер LZO-блока выходит за границы чанка или ресурса."; return false;
         }
-        if (stats.decodedBytes > kMaxDecodedBytes - decodedBytes) {
-            error = "Распакованный ресурс превышает безопасный лимит 512 МиБ."; return false;
+        if (decodedBytes > maxDecodedBytes || stats.decodedBytes > maxDecodedBytes - decodedBytes) {
+            error = "Распакованный ресурс превышает установленный лимит памяти."; return false;
         }
 
         const size_t outputStart = output.size();
@@ -131,7 +132,7 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
         const size_t payloadOffset = pos + 12;
         const uint32_t type = payloadBytes >= 4 ? le32(data + payloadOffset) : 0;
         const uint32_t recordKey = le32(data + recordOffset + 8);
-        report.records.push_back({fileEntryIndex, recordKey, type, payloadBytes});
+        report.records.push_back({fileEntryIndex, recordKey, type, payloadBytes, recordOffset, payloadOffset});
         ++counts[type];
 
         if (type == 0x6f61672e && payloadBytes >= 20) { // '.gao'
@@ -196,6 +197,31 @@ bool Ps2ResourceDecoder::extractGameObjectRecord(const uint8_t* data, size_t dat
         error = "Недостаточно памяти для копии выбранной .gao FileEntry."; return false;
     }
     std::memcpy(record.data(), data + item.recordOffset, recordBytes);
+    error.clear();
+    return true;
+}
+
+bool Ps2ResourceDecoder::extractFileEntryPayloadByKey(const uint8_t* data, size_t dataBytes,
+                                                        uint32_t key, std::vector<uint8_t>& payload,
+                                                        std::string& error) const {
+    payload.clear();
+    JadeFileEntryReport entries;
+    if (!inspectFileEntries(data, dataBytes, entries, error)) return false;
+    const JadeFileEntryRecord* match = nullptr;
+    for (const auto& record : entries.records) {
+        if (record.key != key) continue;
+        if (match) { error = "Selected FileEntry key is ambiguous (duplicate key)."; return false; }
+        match = &record;
+    }
+    if (!match) { error = "Selected FileEntry key was not found in the decoded resource."; return false; }
+    if (match->payloadOffset > dataBytes || match->payloadBytes > dataBytes - match->payloadOffset) {
+        error = "Selected FileEntry payload range exceeds the decoded resource."; return false;
+    }
+    try {
+        payload.assign(data + match->payloadOffset, data + match->payloadOffset + match->payloadBytes);
+    } catch (const std::bad_alloc&) {
+        error = "Insufficient memory for the selected FileEntry payload."; return false;
+    }
     error.clear();
     return true;
 }

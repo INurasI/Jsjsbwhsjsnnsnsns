@@ -91,11 +91,11 @@ static UnshieldIoCallbacks unshield_default_io_callbacks = {
  */
 static bool unshield_create_filename_pattern(Unshield* unshield, const char* filename)/*{{{*/
 {
-  /* 
+  /*
      TODO
-     Correct his function so that it handles filenames with more than one dot ('.')! 
+     Correct his function so that it handles filenames with more than one dot ('.')!
    */
-  
+
   if (unshield && filename)
   {
     char pattern[256];
@@ -131,7 +131,7 @@ static bool unshield_get_common_header(Header* header)
 }
 
 static bool unshield_get_cab_descriptor(Header* header)
-{  
+{
   if (header->common.cab_descriptor_size)
   {
     uint8_t* p = header->data + header->common.cab_descriptor_offset;
@@ -221,9 +221,9 @@ static bool unshield_get_file_table(Header* header)
   {
     header->file_table[i] = READ_UINT32(p); p += 4;
   }
-  
+
   return true;
-}  
+}
 
 static bool unshield_header_get_components(Header* header)/*{{{*/
 {
@@ -323,7 +323,7 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
   for (i = 1; iterate; i++)
   {
     FILE* file = unshield_fopen_for_reading(unshield, i, HEADER_SUFFIX);
-    
+
     if (file)
     {
       unshield_trace("Reading header from .hdr file %i.", i);
@@ -331,7 +331,7 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
     }
     else
     {
-      unshield_trace("Could not open .hdr file %i. Reading header from .cab file %i instead.", 
+      unshield_trace("Could not open .hdr file %i. Reading header from .cab file %i instead.",
           i, i);
       file = unshield_fopen_for_reading(unshield, i, CABINET_SUFFIX);
     }
@@ -363,7 +363,7 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
 
       if (bytes_read != header->size)
       {
-        unshield_error("Failed to read from header file %i. Expected = %i, read = %i", 
+        unshield_error("Failed to read from header file %i. Expected = %i, read = %i",
             i, header->size, bytes_read);
         goto error;
       }
@@ -395,7 +395,7 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
         header->major_version = 5;
 #endif
 
-      unshield_trace("Version 0x%08x handled as major version %i", 
+      unshield_trace("Version 0x%08x handled as major version %i",
           header->common.version,
           header->major_version);
 
@@ -539,7 +539,7 @@ void unshield_close(Unshield* unshield)/*{{{*/
       }
 
       FREE(header->file_table);
-      
+
       FREE(header->data);
       FREE(header);
 

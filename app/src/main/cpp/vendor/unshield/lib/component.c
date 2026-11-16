@@ -60,7 +60,7 @@ UnshieldComponent* unshield_component_new(Header* header, uint32_t offset)
 
   for (i = 0; i < self->file_group_count; i++)
   {
-    self->file_group_names[i] = unshield_header_get_string(header, READ_UINT32(p)); 
+    self->file_group_names[i] = unshield_header_get_string(header, READ_UINT32(p));
     p += 4;
   }
 
@@ -75,5 +75,3 @@ void unshield_component_destroy(UnshieldComponent* self)
     free(self);
   }
 }
-
-

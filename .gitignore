@@ -18,6 +18,7 @@ venv/
 local.properties
 
 # Game data — proprietary, user-supplied only
+research-output/
 *.bf
 *.big
 *.fat

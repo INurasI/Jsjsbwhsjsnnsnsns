@@ -1,24 +1,27 @@
 name: CI
-# Үнемді workflow — biasanya тек метадерек құралыны тексереді, ауыр NDK/CMake build жоқ.
-# APK-сборка запускается вручную или при push в main/arena/**/work/** ветки.
+# Fast tests run on pushes; the resource-intensive Android/NDK build is manual on demand.
 on:
   push:
     branches: [main, "arena/**", "work/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_android_apk:
+        description: "Build the ARM64 debug APK (uses Android SDK/NDK minutes)"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   apk:
-    # APK-сборка: ручной запрос либо push в arena-ветку
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/') || startsWith(github.ref, 'refs/heads/work/')))
+    # Expensive SDK/NDK install and APK build run only when explicitly requested.
+    if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,24 +90,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      - name: Publish build log to ci-build-logs branch on failure
-        if: failure()
-        run: |
-          set -e
-          git config user.email "ci@github.actions"
-          git config user.name "CI"
-          git checkout -B ci-build-logs 2>/dev/null || true
-          mkdir -p logs
-          tail -c 200000 /tmp/build.log > "logs/build-${GITHUB_RUN_ID}.log"
-          git add logs
-          if git diff --cached --quiet; then
-            echo "nothing to publish"
-          else
-            git commit -m "ci: build log for run ${GITHUB_RUN_ID}"
-            git push origin ci-build-logs:ci-build-logs
-            echo "log published"
-          fi
-
       - name: Upload APK artifact (best effort; quota may be full)
         if: success()
         continue-on-error: true
@@ -114,20 +99,6 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 1
-
-      - name: Publish APK release asset
-        if: success() && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          APK=$(find app/build/outputs/apk/debug -type f -name '*.apk' | head -1)
-          test -n "$APK"
-          gh release create "tmnt2007-debug-${GITHUB_RUN_ID}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "TMNT2007 debug APK (run ${GITHUB_RUN_ID})" \
-            --notes "ARM64 debug APK with Russian UI, dual-stick multitouch and gamepad prototype controls, PS2 TURTLES.BF 0x2a index parsing, and optional single-entry raw BF export for resource-format analysis. Proprietary resources are not decoded/rendered; the original gameplay is not implemented. Commit ${GITHUB_SHA}." \
-            "$APK"
 
   validate:
     runs-on: ubuntu-latest
@@ -177,6 +148,21 @@ jobs:
             app/src/main/cpp/game/camera.cpp app/src/main/cpp/game/scene.cpp \
             -o /tmp/test_native_controls
           /tmp/test_native_controls
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp tests/test_wavefront_obj_reader.cpp \
+            -o /tmp/test_wavefront_obj_reader
+          /tmp/test_wavefront_obj_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp tests/test_ps2_geo_mesh_reader.cpp \
+            -o /tmp/test_ps2_geo_mesh_reader
+          /tmp/test_ps2_geo_mesh_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_iso_geo_loader.cpp app/src/main/cpp/resources/ps2_iso_reader.cpp \
+            app/src/main/cpp/resources/ps2_big_reader.cpp app/src/main/cpp/resources/ps2_fat_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_iso_geo_loader.cpp \
+            -o /tmp/test_ps2_iso_geo_loader
+          /tmp/test_ps2_iso_geo_loader
           mkdir -p /tmp/unshield-objects
           for src in component converter directory file file_group helper libunshield log; do
             gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \

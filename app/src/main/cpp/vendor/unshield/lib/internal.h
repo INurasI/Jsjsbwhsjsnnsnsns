@@ -64,7 +64,7 @@ UnshieldComponent* unshield_component_new(Header* header, uint32_t offset);
 void unshield_component_destroy(UnshieldComponent* self);
 
 
-/* 
+/*
    Internal file group functions
  */
 
@@ -174,5 +174,4 @@ static inline uint64_t get_unaligned_le64(const uint8_t *p)
 #define READ_INT32(p)   ((int32_t)READ_UINT32(p))
 
 
-#endif 
-
+#endif

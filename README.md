@@ -1,6 +1,6 @@
 # TMNT (2007) — Native Android Port
 
-Research and development project for a native ARM64 Android port of TMNT (2007), with the **PS2 version as the current target**. The Android app does not use a PS2 emulator; its current gameplay view remains a prototype, not the original game.
+Research and development toward a native ARM64 Android port of TMNT (2007), with the **PS2 version as the current target**. The app does not use a PS2 emulator; it now decodes one verified original GEO mesh from a user-selected ISO, but the original game is not yet playable.
 
 ## Project constraints
 
@@ -12,19 +12,19 @@ Research and development project for a native ARM64 Android port of TMNT (2007),
 
 ## Current status
 
-**Current status: native gameplay/control prototype and full PS2 resource-index lab, not a complete game port.** The prototype now has visible aspect-correct dual sticks, independent multitouch Attack/Jump/Dodge/Special/Pause controls, gamepad and keyboard input, camera-relative movement, one-shot jump and short dodge behavior. The on-screen turtle and arena are still placeholder geometry, not extracted game assets; these controls do not yet reproduce TMNT's original animation/combat or level logic. The ISO report is reverse-engineering support, not a runtime for the original game.
+**Current status: first original-asset rendering milestone, not a complete game port.** The native GLES view can decode the observed PS2 GEO DMA/VIF/VU staging subset directly—including the skinned Black Gator and five tested unskinned sibling meshes—or import a user-supplied OBJ, then render recovered triangles with orbit/zoom controls; game-derived files are not bundled. This is static bind-pose geometry with generated normals and a neutral material—not VU execution or skinning. Original textures, animation playback, levels, combat and campaign logic are not yet implemented. There is no synthetic turtle/arena presented as game content.
 
 | Area | Status |
 |---|---|
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
-| Native gameplay foundation | Aspect-correct touch/gamepad/keyboard controls, camera-relative movement, jump/dodge actions and frame loop; synthetic scene only |
-| Native GLES prototype | C++ shader/geometry render through `GLSurfaceView`; needs device verification |
+| Original mesh rendering | Bounded native PS2 GEO subset + OBJ import and GLES2 render path; static geometry only |
+| Native GLES mesh viewer | Renders a statically decoded original GEO mesh through `GLSurfaceView`; device verification pending |
 | PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
 | Original game content | User has a full local PS2 ISO with `TURTLES.BF`, `SOUNDPS2.BIG/.FAT`, `MODULES`, and `VIDEO`; assets are not uploaded to this repository |
 | PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
 | Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
-| Testing | Reader/scanner tests and Android build run in CI; prototype has not been verified on a device |
+| Testing | Host tests run in CI; ARM64 APK build is manually triggerable but not run here; no device verification yet |
 
 The scan report's `CrackFIX/TMNTGame.exe` is a 32-bit Windows PE executable. Its presence does not make the game native or reveal the CAB payloads: the scan only recorded names and sizes. The user's installation also contains `data1.cab` and `data2.cab`; their contents have not yet been read. A true game port still needs the game data to be extracted/decoded and the Jade-specific assets, scenes, animation and gameplay to be implemented or reverse-engineered.
 

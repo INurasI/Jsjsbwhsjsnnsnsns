@@ -146,6 +146,5 @@ UNSHIELD_API bool unshield_is_unicode(Unshield* unshield);
 }
 #endif
 
-  
-#endif
 
+#endif

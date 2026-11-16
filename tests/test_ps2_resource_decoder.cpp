@@ -72,6 +72,8 @@ int main() {
     assert(decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error));
     assert(decoded == expected);
     assert(stats.chunkCount == 1 && stats.decodedBytes == expected.size());
+    assert(!decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error, expected.size() - 1));
+    assert(decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error));
     assert(decoder.inspectFileEntries(decoded.data(), decoded.size(), entries, error));
     assert(entries.entryCount == 2);
     assert(entries.gameObjects.size() == 1);
@@ -99,6 +101,14 @@ int main() {
     assert(linkedReport.gameObjects[0].hasReferencePair);
     assert(linkedReport.gameObjects[0].referenceA == 0x8100020f);
     assert(linkedReport.gameObjects[0].referenceB == 0x81000210);
+    std::vector<uint8_t> keyedPayload;
+    assert(decoder.extractFileEntryPayloadByKey(linked.data(), linked.size(), 0x8100020f, keyedPayload, error));
+    assert(keyedPayload.size() == linkedMesh.size() - 12 && keyedPayload[0] == 1);
+    assert(!decoder.extractFileEntryPayloadByKey(linked.data(), linked.size(), 0xdeadbeef, keyedPayload, error));
+    assert(keyedPayload.empty());
+    const auto duplicate = makeEntry(3, "", 0, 0x8100020f);
+    auto ambiguous = linked; ambiguous.insert(ambiguous.end(), duplicate.begin(), duplicate.end());
+    assert(!decoder.extractFileEntryPayloadByKey(ambiguous.data(), ambiguous.size(), 0x8100020f, keyedPayload, error));
     const std::string linkedText = tmnt::resources::Ps2ResourceDecoder::formatReport(stats, linkedReport);
     assert(linkedText.find("FileEntry#1/type=0x00000001") != std::string::npos);
     assert(linkedText.find("FileEntry#2/type=0x00000005") != std::string::npos);

@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from tmnt_ps2_animation_probe import MAGIC, build_report, parse_list, read_records  # noqa: E402
+
+
+class TmntPs2AnimationProbeTests(unittest.TestCase):
+    def test_parses_empty_candidate_track_list(self) -> None:
+        payload = struct.pack("<IHH", 0xFFFFFFFF, 0, 0)
+        end, parsed = parse_list(payload)
+        self.assertEqual(end, len(payload))
+        self.assertEqual(parsed["ref"], 0xFFFFFFFF)
+        self.assertEqual(parsed["count"], 0)
+        self.assertEqual(parsed["tracks"], [])
+
+    def test_reads_fileentry_stream_and_last_duplicate_wins(self) -> None:
+        first = b"first"
+        second = b"last"
+        stream = (struct.pack("<III", len(first), MAGIC, 0x1234) + first
+                  + struct.pack("<III", len(second), MAGIC, 0x1234) + second)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "records.bin"
+            path.write_bytes(stream)
+            self.assertEqual(read_records(path)[0x1234], second)
+
+    def test_action_item_stride_and_transition_tail_account_for_record(self) -> None:
+        bg_kit, rod_kit = 0x04008BE2, 0x04008C0D
+        bg_action, rod_action = 0x04001000, 0x04002000
+        empty_list = struct.pack("<IHH", 0xFFFFFFFF, 0, 0)
+
+        def make_action(track_key: int, transition_pointer: int) -> bytes:
+            payload = bytearray(52)
+            payload[0] = 1  # item count
+            payload[1] = 0xFF
+            struct.pack_into("<I", payload, 2, track_key)
+            struct.pack_into("<I", payload, 38, transition_pointer)
+            if transition_pointer != 0:
+                payload.extend(struct.pack("<II", 1, 5))  # count, gran
+                payload.extend(struct.pack("<I", 7))  # one binary BAS key
+                payload.extend(struct.pack("<HBB", 3, 1, 2))  # one transition value
+            return bytes(payload)
+
+        records = {
+            bg_kit: struct.pack("<I", bg_action),
+            rod_kit: struct.pack("<I", rod_action),
+            bg_action: make_action(0x17000117, 0),
+            rod_action: make_action(0x17000131, 0xFFFFFFFF),
+            0x17000117: empty_list,
+            0x17000131: empty_list,
+        }
+        report = build_report(records)
+        roots = report["root_action_kits"]
+        self.assertEqual(roots[0]["action_payload_size_counts"], {"52": 1})
+        self.assertEqual(roots[0]["transition_array_count_counts"], {"0": 1})
+        self.assertEqual(roots[1]["action_payload_size_counts"], {"68": 1})
+        self.assertEqual(roots[1]["transition_array_count_counts"], {"1": 1})
+        self.assertEqual(roots[1]["actions"][0]["transition_counts"], [1])
+
+    def test_rejects_bad_fileentry_magic(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "bad.bin"
+            path.write_bytes(struct.pack("<III", 0, 0, 1))
+            with self.assertRaisesRegex(ValueError, "invalid FileEntry"):
+                read_records(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

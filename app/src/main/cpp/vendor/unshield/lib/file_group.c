@@ -25,7 +25,7 @@ UnshieldFileGroup* unshield_file_group_new(Header* header, uint32_t offset)/*{{{
   self->last_file  = READ_INT32(p); p += 4;
 
 #if VERBOSE
-  unshield_trace("File group %08x first file = %i, last file = %i", 
+  unshield_trace("File group %08x first file = %i, last file = %i",
       offset, self->first_file, self->last_file);
 #endif
 
@@ -76,4 +76,3 @@ const char* unshield_file_group_name(Unshield* unshield, int index)/*{{{*/
   else
     return NULL;
 }/*}}}*/
-

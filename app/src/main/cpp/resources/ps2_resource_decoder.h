@@ -23,6 +23,8 @@ struct JadeFileEntryRecord {
     uint32_t key = 0;
     uint32_t type = 0;
     uint32_t payloadBytes = 0;
+    size_t recordOffset = 0;
+    size_t payloadOffset = 0;
 };
 
 struct JadeGameObjectEntry {
@@ -55,13 +57,15 @@ public:
 
     bool decodePopLzo(const uint8_t* input, size_t inputBytes,
                       std::vector<uint8_t>& output, PopLzoStats& stats,
-                      std::string& error) const;
+                      std::string& error, size_t maxDecodedBytes = kMaxDecodedBytes) const;
     bool inspectFileEntries(const uint8_t* data, size_t dataBytes,
                             JadeFileEntryReport& report, std::string& error) const;
     // Extracts an exact outer FileEntry record (12-byte wrapper plus its .gao payload).
     bool extractGameObjectRecord(const uint8_t* data, size_t dataBytes,
                                  size_t gameObjectIndex, std::vector<uint8_t>& record,
                                  std::string& error) const;
+    bool extractFileEntryPayloadByKey(const uint8_t* data, size_t dataBytes, uint32_t key,
+                                      std::vector<uint8_t>& payload, std::string& error) const;
     static std::string formatReport(const PopLzoStats& stats,
                                     const JadeFileEntryReport& entries);
 };

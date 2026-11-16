@@ -79,6 +79,7 @@ def parse_vif_program(
     cursor = 0
     cycle_length = 1
     write_length = 1
+    mask_word = 0
     opcode_counts: dict[str, int] = {}
     unpack_patterns: dict[tuple[Any, ...], dict[str, Any]] = {}
     candidate_position = {
@@ -114,7 +115,7 @@ def parse_vif_program(
         elif command in (0x10, 0x11, 0x13, 0x14, 0x15, 0x17):
             record({0x10: "FLUSHE", 0x11: "FLUSH", 0x13: "FLUSHA", 0x14: "MSCAL", 0x15: "MSCALF", 0x17: "MSCNT"}[command])
         elif command == 0x20:  # STMASK has one following u32.
-            _need(program, cursor, 4, f"element {element_index} VIF STMASK data")
+            mask_word = _u32(program, cursor, f"element {element_index} VIF STMASK data")
             cursor += 4
             record("STMASK")
         elif command in (0x30, 0x31):  # STROW / STCOL each carry four u32 values.
@@ -134,8 +135,6 @@ def parse_vif_program(
             record("MPG")
         elif 0x60 <= command <= 0x7F:
             masked = bool(command & 0x10)
-            if masked:
-                raise ProbeError(f"element {element_index} uses masked UNPACK; mask-dependent sizing is not implemented")
             vector_components = ((command >> 2) & 0x3) + 1
             format_code = command & 0x3
             if format_code == 0:
@@ -153,20 +152,35 @@ def parse_vif_program(
             wl = write_length or 256
             vectors_with_input = count if wl <= cl else cl * (count // wl) + min(count % wl, cl)
             bytes_per_vector = 2 if format_code == 3 else vector_components * component_bytes
-            input_bytes = vectors_with_input * bytes_per_vector
+            if masked:
+                if cl != wl:
+                    raise ProbeError(f"element {element_index} masked UNPACK with unequal CL/WL is not implemented")
+                input_bytes = 0
+                for vector_index in range(count):
+                    mask_column = min(vector_index % cl, 3)
+                    used_components = set()
+                    for output_component in range(4):
+                        mask_mode = (mask_word >> (2 * (mask_column * 4 + output_component))) & 0x3
+                        if mask_mode == 0 and (vector_components != 3 or output_component < 3):
+                            used_components.add(output_component % vector_components)
+                    if used_components:
+                        input_bytes += 2 if format_code == 3 else len(used_components) * component_bytes
+            else:
+                input_bytes = vectors_with_input * bytes_per_vector
             data_start = cursor
             _need(program, cursor, input_bytes, f"element {element_index} UNPACK input")
             cursor = (cursor + input_bytes + 3) & ~3
             _need(program, data_start, cursor - data_start, f"element {element_index} UNPACK alignment")
-            opcode = f"UNPACK_V{vector_components}_{format_name}"
+            opcode = f"UNPACK_V{vector_components}_{format_name}" + ("_M" if masked else "")
             record(opcode)
-            key = (opcode, count, immediate & 0x3FF, bool(immediate & 0x4000), bool(immediate & 0x8000))
+            key = (opcode, count, immediate & 0x3FF, bool(immediate & 0x4000), bool(immediate & 0x8000), masked)
             item = unpack_patterns.setdefault(key, {
                 "format": opcode,
                 "count": count,
                 "address": immediate & 0x3FF,
                 "unsigned": bool(immediate & 0x4000),
                 "top_relative": bool(immediate & 0x8000),
+                "masked": masked,
                 "commands": 0,
                 "source_bytes": 0,
             })
@@ -213,23 +227,63 @@ def parse_vif_program(
     }
 
 
-def parse_payload(raw: bytes) -> dict[str, Any]:
+def parse_payload(raw: bytes, *, include_vif_program_data: bool = False) -> dict[str, Any]:
     data = unwrap_file_entry(raw)
     if len(data) < BONE_TABLE_OFFSET:
         raise ProbeError("payload is shorter than the observed GEO prefix and bone count")
 
-    bone_count = _count(data, BONE_COUNT_OFFSET, MAX_BONES, "candidate bone table")
-    bone_table_end = BONE_TABLE_OFFSET + bone_count * BONE_RECORD_BYTES
-    _need(data, BONE_TABLE_OFFSET, bone_count * BONE_RECORD_BYTES, "candidate bone table")
-    declared_buffer_size = _u32(data, bone_table_end, "candidate element-data-buffer size")
-    if declared_buffer_size != len(data) - bone_table_end:
-        raise ProbeError(
-            f"element-data-buffer size {declared_buffer_size} does not match remaining bytes "
-            f"({len(data) - bone_table_end})"
-        )
-    element_data_offset = bone_table_end + 4
-    if _u32(data, element_data_offset, "element-data marker") != ELEMENT_MARKER:
-        raise ProbeError(f"expected F0CEFACE marker at 0x{element_data_offset:x}")
+    prefix_word = _u32(data, BONE_COUNT_OFFSET, "candidate pre-buffer count")
+    primary_layout = False
+    bone_count: int | None = None
+    bone_table_end: int | None = None
+    if prefix_word <= MAX_BONES:
+        candidate_end = BONE_TABLE_OFFSET + prefix_word * BONE_RECORD_BYTES
+        if candidate_end + 8 <= len(data):
+            size_matches = _u32(data, candidate_end, "candidate element-data-buffer size") == len(data) - candidate_end
+            marker_matches = _u32(data, candidate_end + 4, "candidate element-data marker") == ELEMENT_MARKER
+            if size_matches and marker_matches:
+                primary_layout = True
+                bone_count = prefix_word
+                bone_table_end = candidate_end
+
+    if primary_layout:
+        assert bone_count is not None and bone_table_end is not None
+        declared_buffer_size = len(data) - bone_table_end
+        element_data_offset = bone_table_end + 4
+    else:
+        if prefix_word <= MAX_BONES:
+            candidate_end = BONE_TABLE_OFFSET + prefix_word * BONE_RECORD_BYTES
+            if candidate_end + 8 <= len(data) and _u32(data, candidate_end + 4, "candidate element-data marker") == ELEMENT_MARKER:
+                claimed_size = _u32(data, candidate_end, "candidate element-data-buffer size")
+                raise ProbeError(
+                    f"element-data-buffer size {claimed_size} does not match remaining bytes "
+                    f"({len(data) - candidate_end})"
+                )
+        # Some small type-1 entries in this sample place the buffer-size word
+        # directly in their short prefix; do not infer a bone table for them.
+        alternate_offsets = []
+        marker_offsets = []
+        scan_end = min(0x40, len(data) - 8)
+        for candidate_offset in range(BONE_TABLE_OFFSET, scan_end + 1, 4):
+            if _u32(data, candidate_offset + 4, "alternate element-data marker") != ELEMENT_MARKER:
+                continue
+            marker_offsets.append(candidate_offset)
+            if _u32(data, candidate_offset, "alternate buffer-size candidate") == len(data) - candidate_offset:
+                alternate_offsets.append(candidate_offset)
+        if len(alternate_offsets) != 1:
+            if not alternate_offsets and len(marker_offsets) == 1:
+                marker_offset = marker_offsets[0]
+                claimed_size = _u32(data, marker_offset, "alternate buffer-size candidate")
+                raise ProbeError(
+                    f"element-data-buffer size {claimed_size} does not match remaining bytes "
+                    f"({len(data) - marker_offset})"
+                )
+            if prefix_word > MAX_BONES:
+                raise ProbeError(f"candidate pre-buffer count {prefix_word} exceeds safety limit and no unique alternate framing matched")
+            raise ProbeError("no unique exact-size/element-marker framing matched the candidate GEO prefix")
+        bone_table_end = alternate_offsets[0]
+        declared_buffer_size = len(data) - bone_table_end
+        element_data_offset = bone_table_end + 4
 
     cursor = element_data_offset + 4
     element_count = _count(data, cursor, MAX_ELEMENTS, "mesh element")
@@ -282,14 +336,26 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                 raise ProbeError(f"DMA program {program_index} size {program_size} is not a whole 16-byte command")
             program_end = cursor + program_size
             command_count = 0
+            ref_tag_count = 0
+            ret_tag_count = 0
+            end_tag_count = 0
+            nonzero_ret_qwc_count = 0
             assembled_vif = bytearray()
             while cursor < program_end:
+                _need(data, cursor, 16, f"element {element_index} DMA command")
                 tag = struct.unpack_from("<Q", data, cursor)[0]
                 qwc = tag & 0xFFFF
                 tag_id = (tag >> 28) & 0x7
                 address = (tag >> 32) & 0x7FFFFFFF
+                extra_size = qwc * 16 if tag_id not in (0, 3, 4) else 0
+                if extra_size > MAX_STREAM_BYTES:
+                    raise ProbeError(f"DMA tag payload size {extra_size} exceeds safety limit")
+                _need(data, cursor + 16, extra_size, f"element {element_index} DMA tag payload")
+                if cursor + 16 + extra_size > program_end:
+                    raise ProbeError(f"DMA tag payload exceeds declared program {program_index} end")
                 inline_vif = data[cursor + 8:cursor + 16]
-                cursor += 16  # 8-byte DMA tag plus the observed 8-byte command payload.
+                extra_vif = data[cursor + 16:cursor + 16 + extra_size]
+                cursor += 16 + extra_size
                 command_count += 1
                 assembled_vif.extend(inline_vif)
                 if tag_id == 3:  # REF: references bytes in a VIF data stream.
@@ -306,24 +372,39 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
                         )
                     assembled_vif.extend(stream[byte_offset:byte_offset + requested])
                     total_refs += 1
-                elif tag_id == 6:  # RET, the only other tag observed in this sample.
-                    if qwc != 0:
-                        raise ProbeError(f"unexpected non-empty DMA RET in element {element_index}")
+                    ref_tag_count += 1
+                elif tag_id == 1:  # CNT: inline quadwords then continue with the following command.
+                    assembled_vif.extend(extra_vif)
+                elif tag_id == 6:  # RET: serializer includes its QWC payload before returning.
+                    ret_tag_count += 1
+                    if qwc:
+                        nonzero_ret_qwc_count += 1
+                    assembled_vif.extend(extra_vif)
+                elif tag_id == 7:  # END: inline quadwords are the final VIF bytes in this simple chain.
+                    end_tag_count += 1
+                    assembled_vif.extend(extra_vif)
                 else:
-                    raise ProbeError(f"unhandled DMA tag ID {tag_id}; refusing to guess its layout")
+                    raise ProbeError(f"unhandled or non-linear DMA tag ID {tag_id}; refusing to guess chain flow")
             if cursor != program_end:
                 raise ProbeError(f"DMA program {program_index} command parsing crossed its declared end")
             vif_summary = parse_vif_program(bytes(assembled_vif), element_index, tuple(bounds))
-            dma_summaries.append({
+            dma_summary = {
                 "id": program_id,
                 "bytes": program_size,
                 "commands": command_count,
+                "ref_tags": ref_tag_count,
+                "ret_tags": ret_tag_count,
+                "end_tags": end_tag_count,
+                "ret_tags_with_nonzero_qwc": nonzero_ret_qwc_count,
                 "vif_bytes": vif_summary["assembled_bytes"],
                 "vif_commands_consumed": vif_summary["consumed_bytes"],
                 "vif_command_counts": vif_summary["command_counts"],
                 "unpack_patterns": vif_summary["unpack_patterns"],
                 "raw_v4_32_address_0x53_candidate": vif_summary["raw_v4_32_address_0x53_candidate"],
-            })
+            }
+            if include_vif_program_data:
+                dma_summary["_vif_program_data"] = bytes(assembled_vif)
+            dma_summaries.append(dma_summary)
 
         elements.append({
             "index": element_index,
@@ -343,8 +424,10 @@ def parse_payload(raw: bytes) -> dict[str, Any]:
 
     return {
         "payload_bytes": len(data),
+        "prebuffer_layout": "counted_72_byte_records" if primary_layout else "alternate_exact_size_marker_framing",
         "bone_count_candidate": bone_count,
-        "bone_record_stride_candidate": BONE_RECORD_BYTES,
+        "uninterpreted_prefix_word_at_0x18": None if primary_layout else prefix_word,
+        "bone_record_stride_candidate": BONE_RECORD_BYTES if primary_layout else None,
         "candidate_buffer_size": declared_buffer_size,
         "candidate_buffer_size_offset": bone_table_end,
         "element_data_offset_candidate": element_data_offset,

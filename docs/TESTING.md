@@ -1,6 +1,6 @@
 # Testing
 
-**Status:** Android debug APKs compile in GitHub Actions; this document tracks host and device verification. The original TMNT game itself is not yet playable.
+**Status:** CI has a manually triggered Android debug APK job; the APK build and device verification have not been run in this checkpoint. The original TMNT game itself is not yet playable.
 
 ## Stages (from task §10)
 
@@ -81,5 +81,4 @@ Native controls now include aspect-correct left/right touch sticks, five separat
 - Android APK build and on-device picker test: **not run** in this checkpoint.
 - Real TMNT PC turtles.bf validation: **pending**; synthetic fixtures do not confirm
   the actual game archive format.
-- The full game is not playable yet: the renderer/game modules remain foundation
-  components and no real TMNT mesh, texture, animation or level has been decoded.
+- The full game is not playable yet. Native code parses a bounded, observed PS2 GEO DMA/VIF/VU staging subset and submits its static mesh to GLES; the app's selected-ISO path reads one TURTLES.BF entry, LZO-decodes it, selects a FileEntry key, and hands the GEO payload to that parser. Host parser tests pass on synthetic data and locally on six original samples: Black Gator plus five unskinned sibling meshes. The OBJ route remains available. No PS2 VU instruction execution, skinning, texture/material decoding, original animation playback, levels, collision or campaign gameplay is implemented. Android build and device verification are pending.

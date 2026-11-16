@@ -1,6 +1,6 @@
 # game — Stage 7, 8, 12 (scene, character, physics, gameplay, loop)
 
-**Status:** fully implemented — 7 modules, all host-tested, JNI-wired.
+**Status:** foundation modules only. Host control tests pass, but these modules do not yet load the original game's assets or implement its campaign/gameplay.
 
 ## Modules
 

@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
     private var pendingJadeResourceIndex = -1
     private var pendingJadeGameObjectIndex = -1
     private var pendingJadeIso: Uri? = null
+    private var pendingGeoResourceIndex = 13
+    private var pendingGeoFileEntryKey = 0x8100020fL
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val heldMoveKeys = HashSet<Int>()
 
@@ -150,6 +152,98 @@ class MainActivity : ComponentActivity() {
                         exportLogButton.isEnabled = true
                         reportView.text = result
                     }
+                }
+            }
+        }
+    }
+
+    private val pickOriginalGeo = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri == null) appendReport("Импорт оригинального PS2 GEO отменён.") else loadOriginalAsset(uri, true) }
+
+    private val pickOriginalObj = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri == null) appendReport("Импорт OBJ отменён.") else loadOriginalAsset(uri, false) }
+
+    private val pickOriginalPs2Iso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) appendReport("Импорт GEO из PS2 ISO отменён.") else {
+            reportView.text = "Читаю один ресурс из ISO, декодирую FileEntry 0x${pendingGeoFileEntryKey.toString(16)} и GEO…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeLoadPs2GeoFd(pfd.fd, pfd.statSize, pendingGeoResourceIndex, pendingGeoFileEntryKey)
+                    } ?: "GEO import failed: ISO не открылся."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PS2 ISO GEO import failed", e)
+                    "GEO import failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        reportView.text = result
+                        if (result.startsWith("Loaded original PS2 GEO")) showOriginalMeshViewer()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestOriginalPs2GeoImport() {
+        val resourceField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(pendingGeoResourceIndex.toString())
+            hint = "Номер ресурса TURTLES.BF"
+        }
+        val keyField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText("0x${pendingGeoFileEntryKey.toString(16)}")
+            hint = "GEO FileEntry key"
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+            addView(resourceField)
+            addView(keyField)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Импортировать GEO из собственной PS2 ISO")
+            .setMessage("ISO читается непосредственно через выбранный SAF-дескриптор: образ не копируется в files/ приложения. Укажите ресурс TURTLES.BF и ключ GEO FileEntry. Для исследованного Black Gator: ресурс 13, ключ 0x8100020f.")
+            .setView(fields)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Выбрать ISO") { _, _ ->
+                val index = resourceField.text.toString().trim().toIntOrNull()
+                val rawKey = keyField.text.toString().trim().removePrefix("0x").removePrefix("0X")
+                val key = rawKey.toLongOrNull(16)
+                if (index == null || index !in 0..99_999 || key == null || key !in 0..0xffffffffL) {
+                    appendReport("Неверный индекс ресурса или FileEntry key. Проверьте значения и повторите импорт.")
+                } else {
+                    pendingGeoResourceIndex = index
+                    pendingGeoFileEntryKey = key
+                    pickOriginalPs2Iso.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
+    private fun loadOriginalAsset(uri: Uri, isPs2Geo: Boolean) {
+        reportView.text = if (isPs2Geo) "Декодирую PS2 GEO и загружаю оригинальную геометрию в GLES…"
+            else "Проверяю OBJ и загружаю геометрию в нативный GLES renderer…"
+        scanExecutor.execute {
+            val result = try {
+                contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    if (isPs2Geo) nativeLoadOriginalGeoFd(pfd.fd, pfd.statSize)
+                    else nativeLoadOriginalObjFd(pfd.fd, pfd.statSize)
+                } ?: "Asset import failed: файл не открылся."
+            } catch (e: Exception) {
+                Log.e(TAG, "Original mesh import failed", e)
+                "Asset import failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    reportView.text = result
+                    if (result.startsWith("Loaded original PS2 GEO:") || result.startsWith("Loaded original mesh:"))
+                        showOriginalMeshViewer()
                 }
             }
         }
@@ -428,20 +522,21 @@ class MainActivity : ComponentActivity() {
 
         reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — исследовательский прототип Android
-                Игровой прототип. Оригинальные ресурсы игры ещё не подключены.
+                TMNT (2007) — нативный порт, исследовательский этап Android
+                Импортёр оригинальной GEO-геометрии подключён к GLES; игру целиком портом пока не считать.
 
                 $version
 
                 Выберите ISO PS2: приложение построит подробный каталог 1 847 ресурсов TURTLES.BF,
                 проверит диапазоны, строки метаданных TURTLES.BF и первые 16 байт блоков, а также SOUNDPS2.FAT.
                 ISO открывается прямо с телефона без распаковки и полной загрузки в память.
-                В прототипе есть экранные стики и кнопки атаки/прыжка/уклонения/спецприёма.
-                Геймпад: левый стик — ходьба, правый — камера, A — прыжок, B — уклон, X — атака, Y — спец.
-                Клавиатура: WASD/стрелки, Space/J/K/L. Это ещё не оригинальная игра: ELF PS2 не запускается,
-                отдельный сырой ресурс можно сохранить или исследовать экспериментальным декодером;
-                оригинальный игровой процесс ещё не работает. Для реверс-инжиниринга можно анализировать один
-                ресурс: экспериментальный LZO/FileEntry-декодер показывает внутренние записи, но не игровые модели.
+                Можно выбрать свою PS2 ISO, индекс TURTLES.BF и GEO FileEntry key: ресурс декодируется на Android
+                без извлечения всего образа. Также можно открыть отдельный raw GEO payload или OBJ. Пока загружаются
+                только оригинальные треугольники в bind pose;
+                игровые текстуры, анимация, уровни и логика
+                кампании ещё не перенесены. Левый стик масштабирует модель, правый вращает камеру; это просмотрщик,
+                а не оригинальный игровой процесс. ELF PS2 не запускается;
+                ресурсы берутся из собственной копии игры и не встраиваются в APK.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -468,9 +563,19 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { requestPs2GameObjectExport() }
         }
 
-        val playButton = Button(this).apply {
-            text = "Проверить нативное управление (прототип)"
-            setOnClickListener { showNativePrototype() }
+        val originalPs2IsoGeoButton = Button(this).apply {
+            text = "Загрузить GEO напрямую из PS2 ISO"
+            setOnClickListener { requestOriginalPs2GeoImport() }
+        }
+
+        val originalGeoButton = Button(this).apply {
+            text = "Декодировать уже извлечённый GEO payload"
+            setOnClickListener { pickOriginalGeo.launch(arrayOf("*/*")) }
+        }
+
+        val originalMeshButton = Button(this).apply {
+            text = "Загрузить GEO-модель из OBJ"
+            setOnClickListener { pickOriginalObj.launch(arrayOf("*/*")) }
         }
 
         val folderButton = Button(this).apply {
@@ -529,7 +634,9 @@ class MainActivity : ComponentActivity() {
             addView(extractResourceButton)
             addView(analyzeResourceButton)
             addView(extractGameObjectButton)
-            addView(playButton)
+            addView(originalPs2IsoGeoButton)
+            addView(originalGeoButton)
+            addView(originalMeshButton)
             addView(folderButton)
             addView(exportLogButton)
             addView(cabButton)
@@ -550,7 +657,7 @@ class MainActivity : ComponentActivity() {
         catch (e: UnsatisfiedLinkError) { Log.e(TAG, "nativeInit failed", e) }
     }
 
-    private fun showNativePrototype() {
+    private fun showOriginalMeshViewer() {
         nativeInputReset()
         val surface = NativeGameSurface()
         gameSurface = surface
@@ -662,13 +769,8 @@ class MainActivity : ComponentActivity() {
             val short = minOf(w, h)
             val leftR = short * 0.15f
             val rightR = short * 0.12f
-            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "ХОД")
-            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "КАМ")
-            drawButton(canvas, w * 0.87f, h * 0.78f, short * 0.095f, "АТАКА")
-            drawButton(canvas, w * 0.66f, h * 0.78f, short * 0.095f, "ПРЫЖОК")
-            drawButton(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "УКЛОН")
-            drawButton(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "СПЕЦ")
-            drawButton(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "Ⅱ")
+            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "ZOOM")
+            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "ORBIT")
         }
 
         private fun drawStick(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
@@ -691,13 +793,6 @@ class MainActivity : ComponentActivity() {
             canvas.drawCircle(kx, ky, radius * 0.36f, knob)
             label.textSize = resources.displayMetrics.scaledDensity * 10f
             canvas.drawText(text, cx, cy + radius + label.textSize * 1.35f, label)
-        }
-
-        private fun drawButton(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
-            canvas.drawCircle(cx, cy, radius, fill)
-            canvas.drawCircle(cx, cy, radius, rim)
-            label.textSize = resources.displayMetrics.scaledDensity * 11f
-            canvas.drawText(text, cx, cy + label.textSize * 0.34f, label)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1253,6 +1348,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeRender()
     external fun nativeRendererInfo(): String
     external fun nativeGameSurfaceCreated()
+    external fun nativeLoadOriginalObjFd(fd: Int, size: Long): String
+    external fun nativeLoadOriginalGeoFd(fd: Int, size: Long): String
+    external fun nativeLoadPs2GeoFd(fd: Int, imageBytes: Long, resourceIndex: Int, geoKey: Long): String
     external fun nativeGameSurfaceChanged(width: Int, height: Int)
     external fun nativeGameFrame()
     external fun nativeGameSurfaceDestroyed()

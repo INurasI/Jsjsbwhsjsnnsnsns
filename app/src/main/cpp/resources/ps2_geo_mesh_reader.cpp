@@ -1,0 +1,387 @@
+#include "ps2_geo_mesh_reader.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <limits>
+#include <unordered_map>
+
+namespace tmnt::resources {
+namespace {
+constexpr uint32_t kFileEntryMagic = 0xEEFFC099u;
+constexpr uint32_t kElementMarker = 0xF0CEFACEu;
+constexpr uint32_t kElementsEnd = 0xDEADBEEFu;
+constexpr size_t kBoneCountOffset = 0x18;
+constexpr size_t kBoneRecordBytes = 72;
+constexpr size_t kVuMemoryBytes = 0x4000;
+constexpr uint32_t kMaxBones = 4096;
+constexpr uint32_t kMaxElements = 128;
+constexpr uint32_t kMaxStreams = 64;
+constexpr uint32_t kMaxStreamBytes = 64u * 1024u * 1024u;
+constexpr size_t kMaxOutputTriangles = 300000;
+
+bool rangeOk(size_t length, size_t offset, size_t count) {
+    return offset <= length && count <= length - offset;
+}
+
+bool readU32(const uint8_t* data, size_t length, size_t offset, uint32_t& out) {
+    if (!rangeOk(length, offset, 4)) return false;
+    out = uint32_t(data[offset]) | (uint32_t(data[offset + 1]) << 8) |
+          (uint32_t(data[offset + 2]) << 16) | (uint32_t(data[offset + 3]) << 24);
+    return true;
+}
+
+bool readI32(const uint8_t* data, size_t length, size_t offset, int32_t& out) {
+    uint32_t value;
+    if (!readU32(data, length, offset, value)) return false;
+    std::memcpy(&out, &value, sizeof(out));
+    return true;
+}
+
+bool readF32(const uint8_t* data, size_t length, size_t offset, float& out) {
+    uint32_t value;
+    if (!readU32(data, length, offset, value)) return false;
+    std::memcpy(&out, &value, sizeof(out));
+    return std::isfinite(out);
+}
+
+uint32_t u32At(const std::array<uint8_t, kVuMemoryBytes>& memory, size_t offset) {
+    return uint32_t(memory[offset]) | (uint32_t(memory[offset + 1]) << 8) |
+           (uint32_t(memory[offset + 2]) << 16) | (uint32_t(memory[offset + 3]) << 24);
+}
+
+int32_t i32At(const std::array<uint8_t, kVuMemoryBytes>& memory, size_t offset) {
+    const uint32_t value = u32At(memory, offset);
+    int32_t result;
+    std::memcpy(&result, &value, sizeof(result));
+    return result;
+}
+
+float f32At(const std::array<uint8_t, kVuMemoryBytes>& memory, size_t offset) {
+    const uint32_t value = u32At(memory, offset);
+    float result;
+    std::memcpy(&result, &value, sizeof(result));
+    return result;
+}
+
+struct ElementInfo {
+    std::array<float, 8> bounds{};
+    uint32_t triangleCount = 0;
+    std::vector<uint8_t> palette;
+    std::unordered_map<int32_t, std::vector<uint8_t>> vifStreams;
+};
+
+bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
+                  const std::array<float, 3>& c, ObjMesh& out, std::string& error) {
+    const float ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
+    const float vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
+    float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+    const float magnitude=std::sqrt(nx*nx+ny*ny+nz*nz);
+    if (!std::isfinite(magnitude) || magnitude < 1e-12f) {
+        error = "GEO strip contains a degenerate triangle";
+        return false;
+    }
+    nx/=magnitude; ny/=magnitude; nz/=magnitude;
+    const std::array<float, 3> points[3] = {a,b,c};
+    for (const auto& p : points) out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],nx,ny,nz});
+    // The source GEO is two-sided in the exporter; submit reversed faces too,
+    // with their own normals so GLES works without back-face culling.
+    const std::array<float, 3> reversed[3] = {a,c,b};
+    for (const auto& p : reversed) out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],-nx,-ny,-nz});
+    out.triangleCount += 2;
+    return true;
+}
+
+bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
+                    const ElementInfo& element, ObjMesh& out, uint64_t& sourceVertices,
+                    uint64_t& sourceTriangles, std::string& error) {
+    // The observed DMA-ID-1 layout uses 40 slots when a local bone palette is
+    // present and 64 slots for static/unskinned elements.
+    const bool skinnedLayout = element.palette.size() >= 2;
+    const size_t slots = skinnedLayout ? 40 : 64;
+    const uint32_t nloop = u32At(memory, 32) & 0x7fffu;
+    if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
+    const size_t positionOffset = (skinnedLayout ? 0x53u : 0x03u) * 16;
+    const size_t uvOffset = (skinnedLayout ? 0x7bu : 0x43u) * 16;
+    std::array<std::array<float, 3>, 64> positions{};
+    for (size_t i = 0; i < nloop; ++i) {
+        for (size_t axis = 0; axis < 3; ++axis) {
+            positions[i][axis] = f32At(memory, positionOffset + i * 16 + axis * 4);
+            if (!std::isfinite(positions[i][axis]) ||
+                positions[i][axis] < element.bounds[axis] - 1e-4f ||
+                positions[i][axis] > element.bounds[axis + 4] + 1e-4f) {
+                error = "decoded GEO vertex is non-finite or outside its stored element bounds";
+                return false;
+            }
+        }
+        const float w = f32At(memory, positionOffset + i * 16 + 12);
+        if (!std::isfinite(w)) { error = "decoded GEO vertex has a non-finite fourth component"; return false; }
+    }
+
+    sourceVertices += nloop;
+    for (size_t i = 2; i < nloop; ++i) {
+        const int32_t stripFlag = i32At(memory, uvOffset + i * 16 + 8);
+        if (stripFlag != 0) continue;
+        if (out.triangleCount + 2 > kMaxOutputTriangles) {
+            error = "GEO mesh exceeds output triangle safety limit"; return false;
+        }
+        if (!emitTriangle(positions[i - 2], positions[i - 1], positions[i], out, error)) return false;
+        ++sourceTriangles;
+    }
+
+    for (size_t i = 0; i < nloop; ++i) for (size_t axis = 0; axis < 3; ++axis) {
+        const float value = positions[i][axis];
+        out.boundsMin[axis] = std::min(out.boundsMin[axis], value);
+        out.boundsMax[axis] = std::max(out.boundsMax[axis], value);
+    }
+    return true;
+}
+
+bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
+                ObjMesh& out, uint64_t& sourceVertices, uint64_t& sourceTriangles,
+                std::string& error) {
+    if (program.empty() || program.size() % 4 != 0) { error = "assembled GEO VIF stream is empty or unaligned"; return false; }
+    std::array<uint8_t, kVuMemoryBytes> memory{};
+    size_t cursor = 0;
+    bool pendingWrites = false;
+    while (cursor < program.size()) {
+        if (program.size() - cursor < 4) { error = "truncated GEO VIF command"; return false; }
+        const uint32_t word = uint32_t(program[cursor]) | (uint32_t(program[cursor+1]) << 8) |
+                              (uint32_t(program[cursor+2]) << 16) | (uint32_t(program[cursor+3]) << 24);
+        cursor += 4;
+        const uint32_t command = (word >> 24) & 0x7fu;
+        const uint32_t number = (word >> 16) & 0xffu;
+        const uint32_t immediate = word & 0xffffu;
+        if (command == 0x00) continue; // NOP
+        if (command == 0x17) { // MSCNT: observed batch boundary; no VU code is executed.
+            if (pendingWrites) {
+                if (!decodeSnapshot(memory, element, out, sourceVertices, sourceTriangles, error)) return false;
+                pendingWrites = false;
+            }
+            continue;
+        }
+        if (command < 0x60 || command > 0x7f) {
+            error = "GEO VIF opcode 0x" + std::to_string(command) + " at byte " + std::to_string(cursor - 4) + " is outside the observed NOP/UNPACK/MSCNT subset";
+            return false;
+        }
+        const bool masked = (command & 0x10u) != 0;
+        const uint32_t components = ((command >> 2) & 3u) + 1u;
+        const uint32_t format = command & 3u;
+        if (masked || format == 3u) { error = "masked and V4_5 GEO UNPACK formats are not supported by this importer"; return false; }
+        const uint32_t width = format == 0 ? 4u : format == 1 ? 2u : 1u;
+        const uint32_t count = number ? number : 256u;
+        if (count > 256u) { error = "GEO UNPACK count exceeds VIF limit"; return false; }
+        const uint32_t address = immediate & 0x3ffu;
+        // The observed GEO uploads target absolute VU addresses (Tops remains zero).
+        if (immediate & 0x8000u) { /* top-relative address with Tops=0 */ }
+        const size_t targetStart = static_cast<size_t>(address) * 16;
+        if (targetStart >= memory.size() || count > (memory.size() - targetStart) / 16) {
+            error = "GEO VIF UNPACK target exceeds VU data memory"; return false;
+        }
+        const size_t sourceBytes = static_cast<size_t>(count) * components * width;
+        const size_t alignedBytes = (sourceBytes + 3u) & ~size_t(3u);
+        if (!rangeOk(program.size(), cursor, alignedBytes)) { error = "GEO VIF UNPACK source data is truncated"; return false; }
+        for (uint32_t vector = 0; vector < count; ++vector) {
+            const size_t dst = targetStart + static_cast<size_t>(vector) * 16;
+            const size_t src = cursor + static_cast<size_t>(vector) * components * width;
+            for (uint32_t lane = 0; lane < 4; ++lane) {
+                const uint32_t sourceComponent = lane % components;
+                const size_t source = src + sourceComponent * width;
+                uint32_t value = 0;
+                if (width == 4) {
+                    value = uint32_t(program[source]) | (uint32_t(program[source+1]) << 8) |
+                            (uint32_t(program[source+2]) << 16) | (uint32_t(program[source+3]) << 24);
+                } else if (width == 2) {
+                    const uint16_t raw = uint16_t(program[source]) | (uint16_t(program[source+1]) << 8);
+                    const int16_t signedValue = static_cast<int16_t>(raw);
+                    value = static_cast<uint32_t>(static_cast<int32_t>(signedValue));
+                } else {
+                    const int8_t signedValue = static_cast<int8_t>(program[source]);
+                    value = static_cast<uint32_t>(static_cast<int32_t>(signedValue));
+                }
+                const size_t dest = dst + lane * 4;
+                memory[dest] = static_cast<uint8_t>(value);
+                memory[dest+1] = static_cast<uint8_t>(value >> 8);
+                memory[dest+2] = static_cast<uint8_t>(value >> 16);
+                memory[dest+3] = static_cast<uint8_t>(value >> 24);
+            }
+        }
+        cursor += alignedBytes;
+        pendingWrites = true;
+    }
+    if (pendingWrites && !decodeSnapshot(memory, element, out, sourceVertices, sourceTriangles, error)) return false;
+    return true;
+}
+
+bool assembleDma(const uint8_t* data, size_t length, size_t& cursor, size_t programEnd,
+                 const ElementInfo& element, std::vector<uint8_t>& assembled, std::string& error) {
+    uint32_t tags = 0;
+    while (cursor < programEnd) {
+        if (++tags > 4096 || !rangeOk(length, cursor, 16) || cursor + 16 > programEnd) {
+            error = "truncated or excessive GEO DMA tag chain"; return false;
+        }
+        uint64_t tag = 0;
+        for (unsigned i = 0; i < 8; ++i) tag |= uint64_t(data[cursor + i]) << (8 * i);
+        const uint32_t qwc = static_cast<uint32_t>(tag & 0xffffu);
+        const uint32_t tagId = static_cast<uint32_t>((tag >> 28) & 7u);
+        const uint32_t address = static_cast<uint32_t>((tag >> 32) & 0x7fffffffu);
+        const size_t extraBytes = (tagId == 0 || tagId == 3 || tagId == 4) ? 0 : static_cast<size_t>(qwc) * 16;
+        if (extraBytes > kMaxStreamBytes || !rangeOk(length, cursor + 16, extraBytes) || cursor + 16 + extraBytes > programEnd) {
+            error = "GEO DMA inline payload exceeds declared bounds"; return false;
+        }
+        if (assembled.size() > kMaxStreamBytes || extraBytes > kMaxStreamBytes - assembled.size() ||
+            8 > kMaxStreamBytes - assembled.size() - extraBytes) {
+            error = "assembled GEO VIF stream exceeds limit"; return false;
+        }
+        assembled.insert(assembled.end(), data + cursor + 8, data + cursor + 16);
+        if (tagId == 3) {
+            const int32_t streamId = static_cast<int32_t>((address >> 24) & 0xffu);
+            const size_t offset = address & 0xffffffu;
+            const auto found = element.vifStreams.find(streamId);
+            const size_t requested = static_cast<size_t>(qwc) * 16;
+            if (found == element.vifStreams.end() || !rangeOk(found->second.size(), offset, requested)) {
+                error = "GEO DMA REF references a missing or out-of-range VIF stream"; return false;
+            }
+            assembled.insert(assembled.end(), found->second.begin() + static_cast<ptrdiff_t>(offset),
+                             found->second.begin() + static_cast<ptrdiff_t>(offset + requested));
+        } else if (tagId == 1 || tagId == 6 || tagId == 7) {
+            assembled.insert(assembled.end(), data + cursor + 16, data + cursor + 16 + extraBytes);
+        } else {
+            error = "unsupported nonlinear GEO DMA tag ID"; return false;
+        }
+        cursor += 16 + extraBytes;
+    }
+    return cursor == programEnd;
+}
+
+bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& out,
+                  uint64_t& sourceVertices, uint64_t& sourceTriangles, std::string& error) {
+    ElementInfo element;
+    if (!rangeOk(length, cursor, 40)) { error = "truncated GEO element header"; return false; }
+    for (size_t i = 0; i < 8; ++i) if (!readF32(data, length, cursor + i*4, element.bounds[i])) {
+        error = "GEO element has non-finite bounds"; return false;
+    }
+    cursor += 32;
+    uint32_t localBoneCount;
+    if (!readU32(data,length,cursor,element.triangleCount) || !readU32(data,length,cursor+4,localBoneCount) || localBoneCount > kMaxBones) {
+        error = "invalid GEO triangle or local-bone count"; return false;
+    }
+    cursor += 8;
+    if (!rangeOk(length,cursor,localBoneCount)) { error = "truncated GEO local-bone palette"; return false; }
+    element.palette.assign(data+cursor,data+cursor+localBoneCount);
+    cursor += localBoneCount;
+    uint32_t vifCount;
+    if (!readU32(data,length,cursor,vifCount) || vifCount > kMaxStreams) { error="invalid GEO VIF stream count"; return false; }
+    cursor += 4;
+    for (uint32_t i=0;i<vifCount;++i) {
+        int32_t streamId; uint32_t streamSize;
+        if (!readI32(data,length,cursor,streamId) || !readU32(data,length,cursor+4,streamSize) || streamSize>kMaxStreamBytes) {
+            error="invalid GEO VIF stream header"; return false;
+        }
+        cursor+=8;
+        if (!rangeOk(length,cursor,streamSize) || element.vifStreams.count(streamId)) { error="truncated or duplicate GEO VIF stream"; return false; }
+        element.vifStreams.emplace(streamId,std::vector<uint8_t>(data+cursor,data+cursor+streamSize));
+        cursor+=streamSize;
+    }
+    uint32_t dmaCount;
+    if (!readU32(data,length,cursor,dmaCount) || dmaCount != 1) {
+        error="only one observed DMA program per GEO element is currently supported"; return false;
+    }
+    cursor+=4;
+    int32_t dmaId; uint32_t programSize;
+    if (!readI32(data,length,cursor,dmaId) || !readU32(data,length,cursor+4,programSize) || programSize > kMaxStreamBytes || programSize%16) {
+        error="invalid GEO DMA program header"; return false;
+    }
+    cursor+=8;
+    if (!rangeOk(length,cursor,programSize)) { error="truncated GEO DMA program"; return false; }
+    const size_t programEnd=cursor+programSize;
+    std::vector<uint8_t> vifProgram;
+    if (!assembleDma(data,length,cursor,programEnd,element,vifProgram,error)) return false;
+    if (dmaId != 1 || vifProgram.empty()) { error="unsupported GEO DMA ID or empty VIF program"; return false; }
+    const uint64_t trianglesBefore = sourceTriangles;
+    if (!executeVif(vifProgram,element,out,sourceVertices,sourceTriangles,error)) return false;
+    const uint64_t elementTriangles = sourceTriangles - trianglesBefore;
+    if (element.triangleCount != elementTriangles) {
+        error = "GEO stored triangle count does not match decoded strip restarts";
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool Ps2GeoMeshReader::decode(const uint8_t* input, size_t inputSize, ObjMesh& out, std::string& error) const {
+    out = {};
+    std::fill(out.boundsMin, out.boundsMin + 3, std::numeric_limits<float>::max());
+    std::fill(out.boundsMax, out.boundsMax + 3, std::numeric_limits<float>::lowest());
+    if (!input || inputSize == 0 || inputSize > kMaxPayloadBytes) {
+        error="GEO payload is empty or exceeds 64 MiB"; return false;
+    }
+    const uint8_t* data=input;
+    size_t length=inputSize;
+    uint32_t magic=0;
+    if (readU32(data,length,4,magic) && magic==kFileEntryMagic) {
+        uint32_t wrappedSize;
+        if (!readU32(data,length,0,wrappedSize) || wrappedSize != length-12) { error="GEO FileEntry wrapper size mismatch"; return false; }
+        data+=12; length=wrappedSize;
+    }
+    if (length < 0x1c) { error="GEO payload shorter than observed prefix"; return false; }
+    uint32_t prefixCount=0, bufferSize=0, marker=0;
+    size_t boneTableEnd=0;
+    bool countedBoneTable=false;
+    bool alternateFraming=false;
+    if (readU32(data,length,kBoneCountOffset,prefixCount) && prefixCount<=kMaxBones) {
+        const size_t candidateEnd=0x1c+static_cast<size_t>(prefixCount)*kBoneRecordBytes;
+        if (rangeOk(length,candidateEnd,8) && readU32(data,length,candidateEnd,bufferSize) &&
+            readU32(data,length,candidateEnd+4,marker) && marker==kElementMarker &&
+            bufferSize==length-candidateEnd) {
+            boneTableEnd=candidateEnd;
+            countedBoneTable=true;
+        }
+    }
+    if (!countedBoneTable) {
+        // A small number of verified unskinned siblings place the exact-size
+        // marker at an alternate aligned prefix offset; accept only one exact match.
+        size_t matchedOffset=0, matchCount=0;
+        const size_t scanEnd=std::min<size_t>(0x40,length>=8?length-8:0);
+        for (size_t offset=0x1c;offset<=scanEnd;offset+=4) {
+            uint32_t sizeWord=0,markerWord=0;
+            if (readU32(data,length,offset,sizeWord) && readU32(data,length,offset+4,markerWord) &&
+                markerWord==kElementMarker && sizeWord==length-offset) {
+                matchedOffset=offset; ++matchCount;
+            }
+        }
+        if (matchCount!=1) {
+            error="no unique exact-size GEO element-buffer framing matched"; return false;
+        }
+        boneTableEnd=matchedOffset;
+        alternateFraming=true;
+    }
+    size_t cursor=boneTableEnd+8;
+    uint32_t elementCount;
+    if (!readU32(data,length,cursor,elementCount) || elementCount==0 || elementCount>kMaxElements) {
+        error="invalid GEO mesh element count"; return false;
+    }
+    cursor+=4;
+    uint64_t sourceVertices=0,sourceTriangles=0;
+    for (uint32_t i=0;i<elementCount;++i) {
+        if (!parseElement(data,length,cursor,out,sourceVertices,sourceTriangles,error)) { out={}; return false; }
+    }
+    uint32_t endMarker;
+    if (!readU32(data,length,cursor,endMarker) || endMarker!=kElementsEnd) { out={}; error="GEO DEADBEEF end marker missing"; return false; }
+    cursor+=4;
+    if (cursor != length) {
+        uint32_t trailingMarker=0;
+        const size_t trailingBytes=length-cursor;
+        if (!alternateFraming || trailingBytes>1024 ||
+            !readU32(data,length,cursor,trailingMarker) || trailingMarker!=kElementMarker) {
+            out={}; error="unexpected trailing bytes after GEO end marker"; return false;
+        }
+    }
+    out.sourceVertexCount=sourceVertices;
+    return sourceTriangles>0;
+}
+
+} // namespace tmnt::resources

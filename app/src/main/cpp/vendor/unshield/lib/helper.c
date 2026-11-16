@@ -112,7 +112,7 @@ FILE* unshield_fopen_for_reading(Unshield* unshield, int index, const char* suff
           break;
         }
       }
-      
+
       if (dent == NULL)
       {
         unshield_trace("File %s not found even case insensitive\n",filename);
@@ -176,9 +176,9 @@ bool unshield_read_common_header(uint8_t** buffer, CommonHeader* common)
 
 #if VERBOSE
   unshield_trace("Common header: %08x %08x %08x %08x",
-      common->version, 
-      common->volume_info, 
-      common->cab_descriptor_offset, 
+      common->version,
+      common->volume_info,
+      common->cab_descriptor_offset,
       common->cab_descriptor_size);
 #endif
 
@@ -192,7 +192,7 @@ bool unshield_read_common_header(uint8_t** buffer, CommonHeader* common)
 uint8_t* unshield_header_get_buffer(Header* header, uint32_t offset)
 {
   if (offset)
-    return 
+    return
       header->data +
       header->common.cab_descriptor_offset +
       offset;
@@ -236,7 +236,7 @@ static StringBuffer* unshield_add_string_buffer(Header* header)
 
 static const char* unshield_utf16_to_utf8(Header* header, const uint16_t* utf16)
 {
-  StringBuffer* string_buffer = unshield_add_string_buffer(header); 
+  StringBuffer* string_buffer = unshield_add_string_buffer(header);
   int length = unshield_strlen_utf16(utf16);
   int buffer_size = 3 * length + 1;
   char* target = string_buffer->string = NEW(char, buffer_size);
@@ -265,5 +265,3 @@ const char* unshield_header_get_string(Header* header, uint32_t offset)
 {
   return unshield_get_utf8_string(header, unshield_header_get_buffer(header, offset));
 }
-
-

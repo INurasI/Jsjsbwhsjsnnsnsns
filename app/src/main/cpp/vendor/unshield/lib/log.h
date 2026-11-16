@@ -26,4 +26,3 @@ void _unshield_log(int level, const char* file, int line, const char* format, ..
 
 
 #endif
-

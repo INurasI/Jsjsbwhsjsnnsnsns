@@ -25,6 +25,9 @@
 #include "resources/ps2_iso_reader.h"
 #include "resources/ps2_big_reader.h"
 #include "resources/ps2_resource_decoder.h"
+#include "resources/wavefront_obj_reader.h"
+#include "resources/ps2_geo_mesh_reader.h"
+#include "resources/ps2_iso_geo_loader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -48,14 +51,37 @@ static tmnt::audio::AudioEngine g_audio;
 static std::mutex g_gameMutex;
 static GLuint g_gameProgram = 0;
 static GLint g_gamePosition = -1;
+static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
+static GLint g_gameMvp = -1;
+static tmnt::resources::ObjMesh g_originalMesh;
+static bool g_originalMeshLoaded = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
+static float g_modelYaw = 0.0f, g_modelPitch = 0.12f, g_modelDistance = 3.8f;
 static bool g_audioInit = false;
 
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
 
-static const char* kVersion = "TMNT2007 native gameplay/control prototype 0.3.0 | GLES2 | arm64-v8a";
+static bool readFdBounded(int fd, uint64_t bytes, uint64_t maximum,
+                          std::vector<uint8_t>& out, std::string& error) {
+    if (fd < 0 || bytes == 0 || bytes > maximum) {
+        error = "input is empty or exceeds the bounded import size";
+        return false;
+    }
+    out.resize(static_cast<size_t>(bytes));
+    uint64_t offset = 0;
+    while (offset < bytes) {
+        const size_t request = static_cast<size_t>(std::min<uint64_t>(bytes - offset, 1024u * 1024u));
+        const ssize_t got = pread(fd, out.data() + offset, request, static_cast<off_t>(offset));
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) { error = "short read from selected asset"; out.clear(); return false; }
+        offset += static_cast<uint64_t>(got);
+    }
+    return true;
+}
+
+static const char* kVersion = "TMNT2007 original GEO mesh renderer milestone 0.4.0 | GLES2 | arm64-v8a";
 
 #ifdef __ANDROID__
 static GLuint compileGameShader(GLenum type, const char* source) {
@@ -66,33 +92,46 @@ static GLuint compileGameShader(GLenum type, const char* source) {
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
     if (ok != GL_TRUE) {
         char log[512]{}; glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        LOGW("prototype shader compile failed: %s", log);
+        LOGW("original-mesh shader compile failed: %s", log);
         glDeleteShader(shader);
         return 0;
     }
     return shader;
 }
-static void drawGameTriangles(const GLfloat* vertices, size_t count, float r, float g, float b) {
-    if (!g_gameProgram || count == 0) return;
-    glUseProgram(g_gameProgram);
-    glUniform4f(g_gameColor, r, g, b, 1.0f);
-    glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
-    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 2, GL_FLOAT, GL_FALSE, 0, vertices);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(count));
-    glDisableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+
+static void multiply4(const float a[16], const float b[16], float out[16]) {
+    for (int col = 0; col < 4; ++col)
+        for (int row = 0; row < 4; ++row) {
+            out[col * 4 + row] = 0.0f;
+            for (int k = 0; k < 4; ++k) out[col * 4 + row] += a[k * 4 + row] * b[col * 4 + k];
+        }
 }
-static void drawDisk(float cx, float cy, float rx, float ry, float r, float g, float b) {
-    constexpr int segments = 28;
-    GLfloat vertices[segments * 3 * 2];
-    size_t n = 0;
-    for (int i = 0; i < segments; ++i) {
-        const float a0 = 6.28318530718f * i / segments;
-        const float a1 = 6.28318530718f * (i + 1) / segments;
-        vertices[n++] = cx; vertices[n++] = cy;
-        vertices[n++] = cx + std::cos(a0) * rx; vertices[n++] = cy + std::sin(a0) * ry;
-        vertices[n++] = cx + std::cos(a1) * rx; vertices[n++] = cy + std::sin(a1) * ry;
-    }
-    drawGameTriangles(vertices, n / 2, r, g, b);
+
+static void perspective4(float fovy, float aspect, float nearZ, float farZ, float out[16]) {
+    std::fill(out, out + 16, 0.0f);
+    const float f = 1.0f / std::tan(fovy * 0.5f);
+    out[0] = f / std::max(0.01f, aspect);
+    out[5] = f;
+    out[10] = (farZ + nearZ) / (nearZ - farZ);
+    out[11] = -1.0f;
+    out[14] = (2.0f * farZ * nearZ) / (nearZ - farZ);
+}
+
+static void lookAt4(const float eye[3], const float target[3], float out[16]) {
+    float fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+    float fl = std::sqrt(fx*fx + fy*fy + fz*fz); fx /= fl; fy /= fl; fz /= fl;
+    float sx = -fz, sy = 0.0f, sz = fx;
+    float sl = std::sqrt(sx*sx + sy*sy + sz*sz); sx /= sl; sy /= sl;
+    const float ux = sy*fz - sz*fy, uy = sz*fx - sx*fz, uz = sx*fy - sy*fx;
+    const float values[16] = {
+        sx, ux, -fx, 0.0f,
+        sy, uy, -fy, 0.0f,
+        sz, uz, -fz, 0.0f,
+        -(sx*eye[0] + sy*eye[1] + sz*eye[2]),
+        -(ux*eye[0] + uy*eye[1] + uz*eye[2]),
+        fx*eye[0] + fy*eye[1] + fz*eye[2], 1.0f
+    };
+    std::copy(values, values + 16, out);
 }
 #endif
 
@@ -101,8 +140,8 @@ extern "C" {
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
 #ifdef __ANDROID__
-    static const char* vertex = "attribute vec2 aPosition; void main(){ gl_Position=vec4(aPosition,0.0,1.0); }";
-    static const char* fragment = "precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor=uColor; }";
+    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uMvp; varying float vLight; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(vec3(aNormal.x,aNormal.z,-aNormal.y)),normalize(vec3(0.35,0.8,0.45))),0.0); }";
+    static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; void main(){ gl_FragColor=vec4(uColor.rgb*vLight,uColor.a); }";
     GLuint vs = compileGameShader(GL_VERTEX_SHADER, vertex);
     GLuint fs = compileGameShader(GL_FRAGMENT_SHADER, fragment);
     if (!vs || !fs) return;
@@ -114,10 +153,93 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     if (g_gameProgram) glDeleteProgram(g_gameProgram);
     g_gameProgram = program;
     g_gamePosition = glGetAttribLocation(program, "aPosition");
+    g_gameNormal = glGetAttribLocation(program, "aNormal");
     g_gameColor = glGetUniformLocation(program, "uColor");
-    glDisable(GL_DEPTH_TEST);
-    LOGI("Native GLES prototype renderer ready");
+    g_gameMvp = glGetUniformLocation(program, "uMvp");
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    LOGI("Original-mesh GLES renderer ready");
 #endif
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalObjFd(JNIEnv* env, jobject, jint fd, jlong fileBytes) {
+    if (fileBytes <= 0) return env->NewStringUTF("OBJ import failed: file size is unavailable or empty.");
+    try {
+        tmnt::resources::ObjMesh candidate;
+        std::string error;
+        tmnt::resources::WavefrontObjReader reader;
+        if (!reader.parseFd(static_cast<int>(fd), static_cast<uint64_t>(fileBytes), candidate, error))
+            return env->NewStringUTF(("OBJ import failed: " + error).c_str());
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        std::ostringstream message;
+        message << "Loaded original mesh: " << g_originalMesh.sourceVertexCount << " source vertices, "
+                << g_originalMesh.triangleCount << " triangles. No animation/materials loaded.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("OBJ import failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("OBJ import failed safely: unknown error.");
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject, jint fd, jlong fileBytes) {
+    try {
+        std::vector<uint8_t> bytes;
+        std::string error;
+        if (fileBytes <= 0) return env->NewStringUTF("GEO import failed: file size is unavailable or empty.");
+        if (!readFdBounded(static_cast<int>(fd), static_cast<uint64_t>(fileBytes),
+                           tmnt::resources::Ps2GeoMeshReader::kMaxPayloadBytes, bytes, error))
+            return env->NewStringUTF(("GEO import failed: " + error).c_str());
+        tmnt::resources::ObjMesh candidate;
+        tmnt::resources::Ps2GeoMeshReader reader;
+        if (!reader.decode(bytes.data(), bytes.size(), candidate, error))
+            return env->NewStringUTF(("GEO import failed: " + error).c_str());
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        std::ostringstream message;
+        message << "Loaded original PS2 GEO: " << g_originalMesh.sourceVertexCount << " vertices, "
+                << g_originalMesh.triangleCount / 2 << " strip triangles. Bind-pose mesh only; no animation/materials.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("GEO import failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("GEO import failed safely: unknown error.");
+    }
+}
+
+// The user's ISO remains at its SAF location; the loader reads its descriptor in place.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jint fd, jlong imageBytes,
+                                                        jint resourceIndex, jlong geoKey) {
+    if (imageBytes <= 0 || resourceIndex < 0 || geoKey < 0 || uint64_t(geoKey) > 0xffffffffull)
+        return env->NewStringUTF("GEO import failed: invalid ISO size, resource index, or FileEntry key.");
+    try {
+        tmnt::resources::ObjMesh candidate;
+        tmnt::resources::Ps2IsoGeoLoadReport report;
+        std::string error;
+        tmnt::resources::Ps2IsoGeoLoader loader;
+        if (!loader.load(static_cast<int>(fd), static_cast<uint64_t>(imageBytes),
+                         static_cast<uint32_t>(resourceIndex), static_cast<uint32_t>(geoKey),
+                         candidate, report, error))
+            return env->NewStringUTF(("GEO import failed: " + error).c_str());
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        std::ostringstream message;
+        message << "Loaded original PS2 GEO directly from ISO resource " << report.resourceIndex << ": "
+                << g_originalMesh.sourceVertexCount << " vertices, " << g_originalMesh.triangleCount / 2
+                << " strip triangles; ISO was not copied to app storage. Static bind-pose geometry only.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("GEO import failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("GEO import failed safely: unknown error.");
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -132,53 +254,50 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceChanged(JNIEnv*, jobject, j
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
-    if (!g_loop) {
-        tmnt::renderer::Config cfg{}; cfg.backend = tmnt::renderer::Backend::Stub;
-        cfg.width = static_cast<uint32_t>(g_gameWidth); cfg.height = static_cast<uint32_t>(g_gameHeight);
-        if (!g_renderer) { g_renderer = tmnt::renderer::createRenderer(cfg.backend); if (g_renderer) g_renderer->init(cfg); }
-        g_loop = new tmnt::game::GameLoop();
-        std::string error;
-        if (!g_loop->init(g_renderer, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, error)) {
-            LOGW("prototype game loop init failed: %s", error.c_str()); delete g_loop; g_loop = nullptr;
-        }
-    }
-    tmnt::input::InputState state = g_input.tick();
-    if (g_loop && !state.pause) g_loop->stepWithInput(state);
+    const tmnt::input::InputState state = g_input.tick();
+    constexpr float frameDt = 1.0f / 60.0f;
+    g_modelYaw = std::remainder(g_modelYaw + state.camera.x * 1.8f * frameDt, 6.28318530718f);
+    g_modelPitch = std::clamp(g_modelPitch - state.camera.y * 1.5f * frameDt, -0.75f, 0.85f);
+    g_modelDistance = std::clamp(g_modelDistance - state.move.y * 2.5f * frameDt, 1.8f, 8.0f);
 #ifdef __ANDROID__
-    glClearColor(0.035f, 0.075f, 0.095f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    // Simple native GLES training yard. Game assets are not yet decoded from the PC installer.
-    const GLfloat floor[] = {-1,-1, 1,-1, 1,-0.10f, -1,-1, 1,-0.10f, -1,-0.10f};
-    drawGameTriangles(floor, 6, 0.12f, 0.28f, 0.19f);
-    // Horizon and a few native geometry markers give a stable camera reference.
-    const GLfloat horizon[] = {-1,-0.105f, 1,-0.105f, 1,-0.085f, -1,-0.105f, 1,-0.085f, -1,-0.085f};
-    drawGameTriangles(horizon, 6, 0.35f, 0.47f, 0.34f);
-    tmnt::game::Vec3 pos{};
-    bool attack = state.attack;
-    bool dodging = false;
-    bool specialActive = false;
-    if (g_loop) {
-        pos = g_loop->gameplay().playerPos();
-        dodging = g_loop->gameplay().dodging();
-        specialActive = g_loop->gameplay().specialActive();
+    glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (g_originalMeshLoaded && g_gameProgram && !g_originalMesh.vertices.empty()) {
+        const float centerX = (g_originalMesh.boundsMin[0] + g_originalMesh.boundsMax[0]) * 0.5f;
+        const float centerY = (g_originalMesh.boundsMin[1] + g_originalMesh.boundsMax[1]) * 0.5f;
+        const float rangeX = g_originalMesh.boundsMax[0] - g_originalMesh.boundsMin[0];
+        const float rangeY = g_originalMesh.boundsMax[1] - g_originalMesh.boundsMin[1];
+        const float rangeZ = g_originalMesh.boundsMax[2] - g_originalMesh.boundsMin[2];
+        const float modelScale = 1.8f / std::max({rangeX, rangeY, rangeZ, 0.001f});
+        float model[16] = {
+            modelScale,0,0,0, 0,0,-modelScale,0, 0,modelScale,0,0,
+            -centerX*modelScale, -g_originalMesh.boundsMin[2]*modelScale,
+            centerY*modelScale, 1
+        };
+        const float horizontalDistance = g_modelDistance * std::cos(g_modelPitch);
+        const float eye[3] = {std::sin(g_modelYaw)*horizontalDistance,
+                              0.85f + std::sin(g_modelPitch)*g_modelDistance,
+                              -std::cos(g_modelYaw)*horizontalDistance};
+        const float target[3] = {0.0f, 0.85f, 0.0f};
+        float view[16], projection[16], viewProjection[16], mvp[16];
+        lookAt4(eye, target, view);
+        perspective4(0.82f, static_cast<float>(g_gameWidth)/static_cast<float>(g_gameHeight), 0.05f, 100.0f, projection);
+        multiply4(projection, view, viewProjection);
+        multiply4(viewProjection, model, mvp);
+        glUseProgram(g_gameProgram);
+        glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
+        // Neutral lighting only: source material and texture decoding are not part of this mesh import.
+        glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
+        const GLsizei count = static_cast<GLsizei>(g_originalMesh.vertices.size() / 6);
+        const GLsizei stride = 6 * static_cast<GLsizei>(sizeof(float));
+        glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+        glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data());
+        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data() + 3);
+        glDrawArrays(GL_TRIANGLES, 0, count);
+        glDisableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+        glDisableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
     }
-    const float scale = std::min(1.0f, static_cast<float>(g_gameHeight) / static_cast<float>(g_gameWidth));
-    const float px = std::clamp(pos.x * 0.10f, -0.50f, 0.50f);
-    const float py = std::clamp(pos.z * 0.06f, -0.12f, 0.16f);
-    const float bodyY = -0.20f + py + std::clamp(pos.y * 0.025f, 0.0f, 0.12f);
-    drawDisk(px, bodyY - 0.15f, 0.19f * scale, 0.045f, 0.025f,0.04f,0.035f); // shadow
-    drawDisk(px, bodyY, 0.13f * scale, 0.19f * scale, 0.18f,0.48f,0.20f); // shell/body
-    drawDisk(px, bodyY + 0.18f * scale, 0.085f * scale, 0.085f * scale, 0.31f,0.68f,0.29f); // head
-    // Blue bandana and two legs; deliberately original placeholder geometry, not ripped game art.
-    const GLfloat bandana[] = {px-0.083f*scale,bodyY+0.185f*scale, px+0.083f*scale,bodyY+0.185f*scale, px+0.074f*scale,bodyY+0.225f*scale,
-                               px-0.083f*scale,bodyY+0.185f*scale, px+0.074f*scale,bodyY+0.225f*scale, px-0.074f*scale,bodyY+0.225f*scale};
-    drawGameTriangles(bandana, 6, 0.12f,0.42f,0.92f);
-    const GLfloat legs[] = {px-0.09f*scale,bodyY-0.10f*scale, px-0.02f*scale,bodyY-0.10f*scale, px-0.04f*scale,bodyY-0.21f*scale,
-                            px+0.02f*scale,bodyY-0.10f*scale, px+0.09f*scale,bodyY-0.10f*scale, px+0.04f*scale,bodyY-0.21f*scale};
-    drawGameTriangles(legs, 6, 0.22f,0.56f,0.22f);
-    if (attack) drawDisk(px + 0.22f * scale, bodyY + 0.02f, 0.10f * scale, 0.10f * scale, 0.95f,0.78f,0.18f);
-    if (dodging) drawDisk(px - 0.18f * scale, bodyY, 0.11f * scale, 0.17f * scale, 0.26f,0.63f,0.72f);
-    if (specialActive) drawDisk(px, bodyY + 0.04f, 0.18f * scale, 0.24f * scale, 0.46f,0.88f,0.92f);
 #endif
 }
 
@@ -197,7 +316,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGetVersion(JNIEnv* env, jobject /*thiz
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInit(JNIEnv* /*env*/, jobject /*thiz*/) {
-    LOGI("nativeInit: native asset tools and prototype engine loaded");
+    LOGI("nativeInit: native asset inspection tools and original-OBJ runtime loader ready");
     if (!g_renderer) {
         tmnt::renderer::Config cfg{};
         cfg.backend = tmnt::renderer::Backend::Stub;
@@ -209,7 +328,7 @@ Java_com_tmnt2007_port_MainActivity_nativeInit(JNIEnv* /*env*/, jobject /*thiz*/
     } else {
         LOGI("Renderer already init: %s", g_renderer->name());
     }
-    LOGI("Next: BF header inspector -> renderer bring-up. See docs/RESEARCH_FINDINGS.md");
+    LOGI("Static original GEO mesh rendering is available via user-supplied OBJ; animation/runtime decoding remains future work");
 }
 
 JNIEXPORT void JNICALL

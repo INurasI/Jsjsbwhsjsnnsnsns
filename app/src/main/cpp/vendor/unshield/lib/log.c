@@ -27,9 +27,9 @@ static void unshield_default_log_handler(void* userdata, int level, const char* 
 		return;
 
 	fprintf(stderr, "[%s:%i] ", file, line);
-	
+
 	vfprintf(stderr, format, ap);
-	
+
 	fprintf(stderr, "\n");
 }
 
