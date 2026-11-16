@@ -2,7 +2,7 @@
 
 **Status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
-Latest APK: [TMNT Android debug preview 124](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43816213503).
+Latest APK: [TMNT Android debug preview 127](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43818591962).
 
 ## Stages (from task §10)
 
@@ -92,6 +92,10 @@ The user reported that the preview loaded the original PS2 GEO directly from ISO
 ## User confirmation of latest ISO animation-catalog preview (2026-11-16)
 
 On prerelease [android-preview-43816213503](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43816213503), the user confirmed direct rendering of the original ISO resource 13 model (1,669 vertices, 1,181 strip triangles) and reported 33 skeleton bones plus 33 candidate clips, 31 unique EVE lists, 1,207 tracks, and 11,455 keys parsed from that ISO. The supplied screenshots show two orbit viewpoints. This establishes the static model path and on-device resource parsing/reporting on the user's phone; animation playback remains disconnected, so the clip counts are not evidence of animated motion or a playable game.
+
+## Experimental candidate-pose evaluation (2026-11-16)
+
+`Ps2AnimationPoseEvaluator` samples the candidate 0x4010 quaternion and 0x0001 float3 tracks into local matrices with explicit assumptions: gizmo-to-bone mapping, local component overrides, key timing, linear translation interpolation and quaternion slerp. Synthetic interpolation/error-bound tests pass. An optional ASan/UBSan host sweep over the original local Black Gator GEO/GAO/resource sample evaluated 33 clips at start/mid/end and successfully ran the CPU skinning kernel; the largest sampled single-axis vertex delta was 8.07 source units for action key `0x4600e0fc` at frame 10. That large movement may be meaningful root motion or a semantic/mapping error; it is not validation. The evaluator is not invoked by the Android renderer. APK [android-preview-43818591962](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43818591962) includes the compiled module but remains a static viewer. CI run [43818591962](https://github.com/INurasI/TMNT-2007-Android-port/actions/runs/43818591962) passed both the ARM64 APK build and host validation.
 
 ## Host parser sanitizer checkpoint (2026-11-16)
 
