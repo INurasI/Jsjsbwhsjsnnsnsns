@@ -147,6 +147,11 @@ int main(int argc,char** argv) {
     }
     if (mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.vertices.size()!=36 ||
         mesh.boundsMax[0]!=1.0f || mesh.boundsMax[2]!=1.0f) return 2;
+    if (std::fabs(mesh.vertices[5]-1.0f)>1e-6f ||
+        std::fabs(mesh.vertices[23]+1.0f)>1e-6f) {
+        std::cerr << "GEO unpacked vertex normals were not preserved on both faces\n";
+        return 27;
+    }
     const auto maskedFixture=makeSyntheticGeo(true,false,1,1,true);
     if (!reader.decode(maskedFixture.data(),maskedFixture.size(),mesh,error) ||
         mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.boundsMax[2]!=1.0f) {

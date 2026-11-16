@@ -87,6 +87,7 @@ void appendVertexSkin(const VertexSkin& skin, ObjMesh& out) {
 bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
                   const std::array<float, 3>& c, const VertexSkin& skinA,
                   const VertexSkin& skinB, const VertexSkin& skinC,
+                  const std::array<float, 3>* sourceNormals,
                   ObjMesh& out, std::string& error) {
     const float ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
     const float vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
@@ -99,18 +100,26 @@ bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
     nx/=magnitude; ny/=magnitude; nz/=magnitude;
     const std::array<float, 3> points[3] = {a,b,c};
     const VertexSkin skins[3] = {skinA,skinB,skinC};
-    for (size_t i = 0; i < 3; ++i) {
-        const auto& p = points[i];
-        out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],nx,ny,nz});
-        appendVertexSkin(skins[i], out);
-    }
-    // The source GEO is two-sided in the exporter; submit reversed faces too,
-    // with their own normals so GLES works without back-face culling.
-    const size_t reversedOrder[3] = {0,2,1};
-    for (size_t index : reversedOrder) {
-        const auto& p = points[index];
-        out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],-nx,-ny,-nz});
-        appendVertexSkin(skins[index], out);
+    const float faceNormal[3] = {nx, ny, nz};
+    const size_t faceOrder[2][3] = {{0,1,2},{0,2,1}};
+    for (size_t face = 0; face < 2; ++face) {
+        for (size_t corner = 0; corner < 3; ++corner) {
+            const size_t index = faceOrder[face][corner];
+            const auto& p = points[index];
+            std::array<float, 3> normal = {faceNormal[0], faceNormal[1], faceNormal[2]};
+            if (sourceNormals != nullptr) {
+                const auto& supplied = sourceNormals[index];
+                const float length = std::sqrt(supplied[0]*supplied[0] + supplied[1]*supplied[1] + supplied[2]*supplied[2]);
+                if (std::isfinite(length) && length > 1e-6f) {
+                    normal = {supplied[0]/length, supplied[1]/length, supplied[2]/length};
+                    if (face == 1) for (float& component : normal) component = -component;
+                }
+            } else if (face == 1) {
+                for (float& component : normal) component = -component;
+            }
+            out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],normal[0],normal[1],normal[2]});
+            appendVertexSkin(skins[index], out);
+        }
     }
     out.triangleCount += 2;
     return true;
@@ -127,7 +136,14 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
     const size_t positionOffset = (skinnedLayout ? 0x53u : 0x03u) * 16;
     const size_t uvOffset = (skinnedLayout ? 0x7bu : 0x43u) * 16;
+    const size_t normalOffset = (skinnedLayout ? 0xa3u : 0x83u) * 16;
     std::array<std::array<float, 3>, 64> positions{};
+    std::array<std::array<float, 3>, 64> normals{};
+    for (size_t i = 0; i < nloop; ++i) {
+        for (size_t axis = 0; axis < 3; ++axis) {
+            normals[i][axis] = static_cast<float>(i32At(memory, normalOffset + i * 16 + axis * 4));
+        }
+    }
     for (size_t i = 0; i < nloop; ++i) {
         for (size_t axis = 0; axis < 3; ++axis) {
             positions[i][axis] = f32At(memory, positionOffset + i * 16 + axis * 4);
@@ -184,8 +200,12 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         if (out.triangleCount + 2 > kMaxOutputTriangles) {
             error = "GEO mesh exceeds output triangle safety limit"; return false;
         }
+        const std::array<float, 3> triangleNormals[3] = {
+            normals[i - 2], normals[i - 1], normals[i]
+        };
         if (!emitTriangle(positions[i - 2], positions[i - 1], positions[i],
-                          vertexSkins[i - 2], vertexSkins[i - 1], vertexSkins[i], out, error)) return false;
+                          vertexSkins[i - 2], vertexSkins[i - 1], vertexSkins[i],
+                          triangleNormals, out, error)) return false;
         ++sourceTriangles;
     }
 
