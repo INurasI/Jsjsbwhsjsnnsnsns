@@ -1,6 +1,6 @@
 # TMNT (2007) — Native Android Port
 
-Research and development toward a native ARM64 Android port of TMNT (2007), with the **PS2 version as the current target**. The app does not use a PS2 emulator; it now decodes one verified original GEO mesh from a user-selected ISO, but the original game is not yet playable.
+Research and development toward a native ARM64 Android port of TMNT (2007). **Active scope is PS2 only**; PC-version work is deferred. The app does not use a PS2 emulator; it can decode and render a verified original GEO mesh from a user-selected ISO, but the original game is not yet playable.
 
 ## Project constraints
 
@@ -21,34 +21,29 @@ Research and development toward a native ARM64 Android port of TMNT (2007), with
 | Black Gator skeleton extraction | Known ISO/GEO key path reconstructs 33 GAO parent links/local binds and validates against GEO inverse binds; runtime animation still absent |
 | Animation research/runtime data path | Native selected-ISO loader parses candidate Black Gator ACT/EVE data into 33 in-memory clips (31 unique lists, 1,207 tracks, 11,455 keys); user confirmed parsing/report counts on device. Experimental local-pose evaluator passes host sweeps, but uses unverified TRS/gizmo assumptions and is not called by the Android renderer |
 | Native GLES mesh viewer | User confirmed original GEO rendered from ISO on an Android phone (1,669 vertices / 1,181 strip triangles) and showed two orbit views; static geometry only, device model/GPU not recorded |
-| PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
+| PS2 ISO/resource inspection | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports `SOUNDPS2.FAT` and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
 | Original game content | User has a full local PS2 ISO with `TURTLES.BF`, `SOUNDPS2.BIG/.FAT`, `MODULES`, and `VIDEO`; assets are not uploaded to this repository |
-| PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
-| Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
+| PC-version work | Deferred by current scope; retain existing PC inventory research, but do not make PC assets or formats a dependency for PS2 milestones |
+| PS2 sound/video | `SOUNDPS2.BIG/.FAT` are identified by metadata; decoding/playback is not integrated |
 | Testing | ARM64 preview APK built by GitHub Actions and verified for direct-ISO GEO rendering plus ACT/EVE catalog parsing on the user's phone; broader device testing and animation playback remain pending |
 
-The scan report's `CrackFIX/TMNTGame.exe` is a 32-bit Windows PE executable. Its presence does not make the game native or reveal the CAB payloads: the scan only recorded names and sizes. The user's installation also contains `data1.cab` and `data2.cab`; their contents have not yet been read. A true game port still needs the game data to be extracted/decoded and the Jade-specific assets, scenes, animation and gameplay to be implemented or reverse-engineered.
+## Active PS2 milestones
 
-The Windows PC release uses Ubisoft's Jade engine, Direct3D 9.0c, a 32-bit x86 executable, DirectSound3D, and Bink video. Existing BF and sound readers are format-specific tools, not proof that those formats are the game's actual runtime resource layout. See [research findings](docs/RESEARCH_FINDINGS.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
+1. Resolve animation track/gizmo mapping and transform composition against a PS2 reference; keep experimental pose evaluation disconnected until validated.
+2. Expand the tested PS2 resource set beyond the current GEO sample, documenting each format and confidence level.
+3. Add textures/materials and scene-level loading to the Android viewer only after their PS2 data paths are validated.
+4. Implement PS2 character, camera, collision, and level behavior in native Android code against observed game behavior.
+5. Integrate PS2 audio/video and user controls, then test the assembled game loop on-device.
 
-OpenJade is not a ready-made TMNT port: its documented target is the Prince of Persia trilogy (with Android `openjade-arm64.apk` now validated on Adreno + Mali), and its PoP scope does not imply TMNT compatibility. See [POP Android reference](docs/POP_ANDROID_REFERENCE.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
-
-## First milestones
-
-1. Inventory the user's local PC game installation without uploading copyrighted game data.
-2. Identify the exact executable build, PE architecture/imports, archive headers, and resource types.
-3. Validate extraction and decoding of a small set of representative resources.
-4. Choose the engine strategy based on evidence: adapt a reusable Jade implementation, build replacement subsystems, or investigate static recompilation.
-5. Create the Android NDK/CMake runtime only after the engine and platform dependencies are understood.
-6. Add rendering, audio, input/touch controls, save handling, and performance profiling incrementally.
+PC-specific EXE/CAB/Direct3D research in the linked PC documents is **historical and deferred**. Do not treat its inventory or format assumptions as prerequisites for the PS2 port. The Jade-engine research remains useful as general context, but PS2 formats and behavior must be validated independently. See [PS2 research](docs/PS2_RESEARCH.md); deferred PC notes are kept in [research findings](docs/RESEARCH_FINDINGS.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
 
 ## Documentation
 
-- [Technical baseline and evidence](docs/TECHNICAL_BASELINE.md)
-- [Research findings](docs/RESEARCH_FINDINGS.md)
-- [Initial PS2 file analysis](docs/PS2_RESEARCH.md)
-- [Architecture decision (A/B/C)](docs/ARCHITECTURE.md)
+- [PS2 ISO/asset/animation research](docs/PS2_RESEARCH.md)
+- [Deferred PC technical baseline](docs/TECHNICAL_BASELINE.md)
+- [Deferred PC research findings](docs/RESEARCH_FINDINGS.md)
+- [Deferred PC architecture analysis](docs/ARCHITECTURE.md)
 - [PoP Android reference](docs/POP_ANDROID_REFERENCE.md)
 - [Build guide — foundation APK](docs/BUILD_GUIDE.md)
 - [Testing](docs/TESTING.md)

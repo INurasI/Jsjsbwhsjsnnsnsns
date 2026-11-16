@@ -1,4 +1,6 @@
-# Research findings — TMNT (2007) Windows PC
+# Research findings — TMNT (2007) Windows PC (deferred)
+
+> **Scope notice (2026-11-16):** Active work is PS2-only. Keep these PC-specific findings as historical research; do not use them to gate or redirect the PS2 port.
 
 **Date:** 2026-11-14  
 **Scope:** Stage 1 investigation from the native Android port task — identify the exact Windows PC build structure from public evidence and define what still needs local file inspection.  
