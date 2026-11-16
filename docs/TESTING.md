@@ -1,8 +1,8 @@
 # Testing
 
-**Status (2026-11-15):** An ARM64 debug APK was built successfully by GitHub Actions and published as a private prerelease for device testing. The Android APK and Kotlin scanner tests passed; physical-device installation and GEO rendering remain unverified. The original TMNT game itself is not yet playable.
+**Status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
-APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43806238464).
+Latest APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43806238464).
 
 ## Stages (from task §10)
 
@@ -31,7 +31,7 @@ APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-p
 ## Current state
 
 * `tools/tmnt_inventory.py` was self-tested on a dummy folder (`/tmp/tmnt_test`): 2 files found, PE correctly flagged as `Missing DOS MZ header` for a 0-byte fake EXE. Real EXE test is pending a local TMNT install.
-* Android ARM64 debug builds have succeeded in GitHub Actions. Physical-device installation, touch feel, and gamepad behavior are still unverified; the user has only a phone, so the downloadable APK is the device-test path.
+* Android ARM64 debug builds have succeeded in GitHub Actions. User-provided screenshot confirms a PS2 GEO loaded directly from the ISO and rendered on a phone (1,669 vertices / 1,181 strip triangles); device model/GPU, touch feel, and gamepad behavior remain unverified.
 
 ## Stage 13 — host smoke tests (implemented)
 
@@ -84,3 +84,7 @@ Native controls now include aspect-correct left/right touch sticks, five separat
 - Real TMNT PC turtles.bf validation: **pending**; synthetic fixtures do not confirm
   the actual game archive format.
 - The full game is not playable yet. Native code parses a bounded, observed PS2 GEO DMA/VIF/VU staging subset and submits its static mesh to GLES; the app's selected-ISO path reads one TURTLES.BF entry, LZO-decodes it, selects a FileEntry key, and hands the GEO payload to that parser. Host parser tests pass on synthetic data and locally on six original samples: Black Gator plus five unskinned sibling meshes. The OBJ route remains available. No PS2 VU instruction execution, skinning, texture/material decoding, original animation playback, levels, collision or campaign gameplay is implemented. Android build and device verification are pending.
+
+## User device confirmation: direct ISO → GEO rendering
+
+The user reported that the latest preview loaded the original PS2 GEO directly from ISO resource 13 and rendered the model on their Android phone. The supplied screenshot shows the static mesh viewer. Reported decode counts: 1,669 vertices and 1,181 source strip triangles. The ISO stayed at its original location; it was not copied into app storage. This verifies the narrow asset-loading/render path on one unspecified phone, not game animation or gameplay.
