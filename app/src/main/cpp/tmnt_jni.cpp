@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <string>
@@ -29,6 +30,7 @@
 #include "resources/ps2_geo_mesh_reader.h"
 #include "resources/ps2_iso_geo_loader.h"
 #include "resources/ps2_skeleton_reader.h"
+#include "resources/ps2_skeleton_debug.h"
 #include "resources/ps2_animation_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
@@ -57,6 +59,8 @@ static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
+static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
+static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
 static float g_modelYaw = 0.0f, g_modelPitch = 0.12f, g_modelDistance = 3.8f;
@@ -233,8 +237,17 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
                          tmnt::resources::Ps2SkeletonReader::kBlackGatorBoneReferencesOffset,
                          modelKey == 0 ? 0 : tmnt::resources::Ps2AnimationReader::kBlackGatorActionKitKey))
             return env->NewStringUTF(("GEO import failed: " + error).c_str());
+        std::vector<std::array<float, 6>> skeletonSegments;
+        std::string skeletonDebugError;
+        if (!candidate.skeleton.empty() &&
+            !tmnt::resources::buildBindSkeletonSegments(candidate.skeleton, skeletonSegments,
+                                                        skeletonDebugError)) {
+            LOGW("Bind skeleton overlay unavailable: %s", skeletonDebugError.c_str());
+        }
         std::lock_guard<std::mutex> lock(g_gameMutex);
         g_originalMesh = std::move(candidate);
+        g_bindSkeletonSegments = std::move(skeletonSegments);
+        g_showSkeletonOverlay = false;
         g_originalMeshLoaded = true;
         std::ostringstream message;
         message << "Loaded original PS2 GEO directly from ISO resource " << report.resourceIndex << ": "
@@ -265,6 +278,12 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
     } catch (...) {
         return env->NewStringUTF("GEO import failed safely: unknown error.");
     }
+}
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSetSkeletonOverlay(JNIEnv*, jobject, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_showSkeletonOverlay = enabled == JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL
@@ -320,6 +339,26 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data());
         glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data() + 3);
         glDrawArrays(GL_TRIANGLES, 0, count);
+        if (g_showSkeletonOverlay && !g_bindSkeletonSegments.empty()) {
+            std::vector<float> lineVertices;
+            lineVertices.reserve(g_bindSkeletonSegments.size() * 12);
+            for (const auto& segment : g_bindSkeletonSegments) {
+                for (size_t endpoint = 0; endpoint < 2; ++endpoint) {
+                    const size_t offset = endpoint * 3;
+                    lineVertices.insert(lineVertices.end(), segment.begin() + offset,
+                                        segment.begin() + offset + 3);
+                    lineVertices.insert(lineVertices.end(), {0.0f, 0.0f, 1.0f});
+                }
+            }
+            glUniform4f(g_gameColor, 0.12f, 0.92f, 1.0f, 1.0f);
+            glDisable(GL_DEPTH_TEST);
+            glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
+                                  stride, lineVertices.data());
+            glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE,
+                                  stride, lineVertices.data() + 3);
+            glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(lineVertices.size() / 6));
+            glEnable(GL_DEPTH_TEST);
+        }
         glDisableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
         glDisableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
     }

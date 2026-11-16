@@ -180,6 +180,10 @@ jobs:
             app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_skeleton_reader.cpp \
             -o /tmp/test_ps2_skeleton_reader
           /tmp/test_ps2_skeleton_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_skeleton_debug.cpp tests/test_ps2_skeleton_debug.cpp \
+            -o /tmp/test_ps2_skeleton_debug
+          /tmp/test_ps2_skeleton_debug
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
             app/src/main/cpp/resources/ps2_animation_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
             app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_animation_reader.cpp \

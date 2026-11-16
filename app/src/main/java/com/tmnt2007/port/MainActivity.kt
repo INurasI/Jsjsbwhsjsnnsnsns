@@ -666,6 +666,16 @@ class MainActivity : ComponentActivity() {
             text = "← Меню"
             setOnClickListener { leaveNativePrototype(surface) }
         }
+        var skeletonVisible = false
+        val skeletonToggle = Button(this).apply {
+            text = "Скелет (bind): выкл."
+            setOnClickListener {
+                skeletonVisible = !skeletonVisible
+                text = if (skeletonVisible) "Скелет (bind): вкл." else "Скелет (bind): выкл."
+                nativeGameSetSkeletonOverlay(skeletonVisible)
+            }
+        }
+        nativeGameSetSkeletonOverlay(false)
         val screen = FrameLayout(this).apply {
             addView(surface, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -680,12 +690,18 @@ class MainActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.TOP or android.view.Gravity.START
             ))
+            addView(skeletonToggle, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ))
         }
         setContentView(screen)
         surface.onResume()
     }
 
     private fun leaveNativePrototype(surface: NativeGameSurface) {
+        nativeGameSetSkeletonOverlay(false)
         nativeInputReset()
         heldMoveKeys.clear()
         surface.onPause()
@@ -1348,6 +1364,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeRender()
     external fun nativeRendererInfo(): String
     external fun nativeGameSurfaceCreated()
+    external fun nativeGameSetSkeletonOverlay(enabled: Boolean)
     external fun nativeLoadOriginalObjFd(fd: Int, size: Long): String
     external fun nativeLoadOriginalGeoFd(fd: Int, size: Long): String
     external fun nativeLoadPs2GeoFd(fd: Int, imageBytes: Long, resourceIndex: Int, geoKey: Long): String

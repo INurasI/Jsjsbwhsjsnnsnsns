@@ -106,3 +106,7 @@ On prerelease [android-preview-43816213503](https://github.com/INurasI/TMNT-2007
 ## PS2 candidate-channel profile preview — user-verified
 
 On preview [android-preview-43827090113](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43827090113), the user imported resource `13` / key `0x8100020f` from their ISO. The displayed counts matched the local sample: gizmo 0 `T=33/389 Q=33/404 near-I=0/404`, gizmo 33 `T=33/74 Q=33/113 near-I=68/113`, gizmo `0xffff` `T=33/175 Q=33/66 near-I=66/66`; plus 1,669 vertices, 1,181 strip triangles, 33 bones, 33 clips, 31 unique lists, 1,207 tracks and 11,455 keys. This verifies on-device parsing/profile reporting for the sample, not the semantic mapping of animation channels. The model remained static and no candidate pose was applied.
+
+## Static bind-skeleton overlay — next preview
+
+After importing the same PS2 GEO, tap **Скелет (bind): вкл.** in the top-right corner to show cyan line segments between the recovered bind-pose bone origins; tap again to hide them. This uses the GAO hierarchy already checked against GEO inverse-bind matrices and does not evaluate animation. Please send a screenshot with the overlay on, and note whether every line stays attached to the model while orbiting/zooming. The GEO should remain in static bind pose.

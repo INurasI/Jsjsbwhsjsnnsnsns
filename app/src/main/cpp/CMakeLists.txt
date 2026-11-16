@@ -26,6 +26,7 @@ add_library(tmnt2007 SHARED
     resources/ps2_geo_mesh_reader.cpp
     resources/ps2_skinning.cpp
     resources/ps2_skeleton_reader.cpp
+    resources/ps2_skeleton_debug.cpp
     resources/ps2_animation_reader.cpp
     resources/ps2_animation_pose.cpp
     resources/ps2_iso_geo_loader.cpp
