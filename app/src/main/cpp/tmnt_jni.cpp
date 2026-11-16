@@ -29,6 +29,8 @@
 #include "resources/wavefront_obj_reader.h"
 #include "resources/ps2_geo_mesh_reader.h"
 #include "resources/ps2_iso_geo_loader.h"
+#include "resources/ps2_iso_scene_loader.h"
+#include "resources/ps2_jade_scene_reader.h"
 #include "resources/ps2_iso_bulk_scanner.h"
 #include "resources/ps2_skeleton_reader.h"
 #include "resources/ps2_skeleton_debug.h"
@@ -61,6 +63,8 @@ static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
+static tmnt::resources::Ps2JadeScene g_levelScene;
+static bool g_levelSceneLoaded = false;
 static tmnt::resources::ObjMesh g_bindSkinnedMesh;
 static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
 static bool g_bindSkinningReady = false;
@@ -70,6 +74,10 @@ static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
 static float g_modelYaw = 0.0f, g_modelPitch = 0.12f, g_modelDistance = 3.8f;
+// The imported GEO is the player avatar in this playable movement slice. The
+// character remains in the verified bind pose; animation/materials are not inferred.
+static tmnt::game::Gameplay g_nativeGameplay(tmnt::input::InputConfig{},
+    tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
 static bool g_audioInit = false;
 
 // Clear rig-dependent diagnostics whenever a non-rigged asset replaces the ISO GEO.
@@ -197,6 +205,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalObjFd(JNIEnv* env, jobject
         clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
         std::ostringstream message;
         message << "Loaded original mesh: " << g_originalMesh.sourceVertexCount << " source vertices, "
                 << g_originalMesh.triangleCount << " triangles. No animation/materials loaded.";
@@ -225,6 +235,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject
         clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
         std::ostringstream message;
         message << "Loaded original PS2 GEO: " << g_originalMesh.sourceVertexCount << " vertices, "
                 << g_originalMesh.triangleCount / 2 << " strip triangles. GEO skin influences decoded; static bind pose, no animation/materials.";
@@ -297,6 +309,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
         g_bindSkeletonSegments = std::move(skeletonSegments);
         g_showSkeletonOverlay = false;
         g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
         std::ostringstream message;
         message << "Loaded original PS2 GEO directly from ISO resource " << report.resourceIndex << ": "
                 << g_originalMesh.sourceVertexCount << " vertices, " << g_originalMesh.triangleCount / 2
@@ -334,6 +348,59 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
     }
 }
 
+// Loads one selected original scene-resource candidate plus the Turtle GEO
+// directly from the user-selected ISO fd. No staged ISO copy is created.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, jint fd,
+                                                          jlong imageBytes, jint levelResource,
+                                                          jint turtleResource, jlong turtleGeoKey) {
+    if (imageBytes <= 0 || levelResource < 0 || turtleResource < 0 || turtleGeoKey < 0 ||
+        uint64_t(turtleGeoKey) > 0xffffffffull)
+        return env->NewStringUTF("Level import failed: invalid ISO size, resource index, or Turtle GEO key.");
+    try {
+        tmnt::resources::Ps2JadeScene loadedScene;
+        tmnt::resources::Ps2IsoSceneLoadReport sceneReport;
+        tmnt::resources::Ps2IsoSceneLoader sceneLoader;
+        std::string error;
+        if (!sceneLoader.load(static_cast<int>(fd), static_cast<uint64_t>(imageBytes),
+                              static_cast<uint32_t>(levelResource), loadedScene, sceneReport, error))
+            return env->NewStringUTF(("Level import failed: " + error).c_str());
+
+        tmnt::resources::ObjMesh turtle;
+        tmnt::resources::Ps2IsoGeoLoadReport turtleReport;
+        tmnt::resources::Ps2IsoGeoLoader geoLoader;
+        if (!geoLoader.load(static_cast<int>(fd), static_cast<uint64_t>(imageBytes),
+                            static_cast<uint32_t>(turtleResource), static_cast<uint32_t>(turtleGeoKey),
+                            turtle, turtleReport, error))
+            return env->NewStringUTF(("Scene candidate decoded, but Turtle model import failed: " + error).c_str());
+
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_levelScene = std::move(loadedScene);
+        g_levelSceneLoaded = true;
+        g_originalMesh = std::move(turtle);
+        g_originalMeshLoaded = true;
+        clearBindDiagnostics();
+        const auto start = g_levelScene.hasStartPoint ? g_levelScene.startPoint : std::array<float, 3>{0,0,0};
+        // Original PS2 assets are Z-up; the native gameplay world is Y-up.
+        g_nativeGameplay.playerState().pos = {start[0], start[2], -start[1]};
+        g_nativeGameplay.playerState().vel = {0,0,0};
+        g_nativeGameplay.playerState().onGround = true;
+        std::ostringstream message;
+        message << "Loaded original PS2 scene candidate resource " << sceneReport.resourceIndex
+                << ": " << sceneReport.sceneInstances << " candidate GAO/GEO placements, "
+                << sceneReport.geoDecoded << "/" << sceneReport.geoCandidates << " GEO meshes decoded; "
+                << "Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices. ";
+        if (sceneReport.hasStartPoint) message << "Spawned at the level STARTPOINT. ";
+        else message << "No STARTPOINT transform was decoded; spawn is at origin. ";
+        message << "Materials/textures and scripted collision/AI are not loaded yet.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("Level import failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("Level import failed safely: unknown error.");
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSetSkeletonOverlay(JNIEnv*, jobject, jboolean enabled) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
@@ -367,50 +434,91 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     const tmnt::input::InputState state = g_input.tick();
     constexpr float frameDt = 1.0f / 60.0f;
-    g_modelYaw = std::remainder(g_modelYaw + state.camera.x * 1.8f * frameDt, 6.28318530718f);
+    g_nativeGameplay.tick(frameDt, state);
+    const tmnt::game::Vec3 player = g_nativeGameplay.playerPos();
+    g_modelYaw = g_nativeGameplay.cameraYaw();
     g_modelPitch = std::clamp(g_modelPitch - state.camera.y * 1.5f * frameDt, -0.75f, 0.85f);
-    g_modelDistance = std::clamp(g_modelDistance - state.move.y * 2.5f * frameDt, 1.8f, 8.0f);
+    // Third-person follow camera; left-stick is movement, not viewer zoom.
+    g_modelDistance = 4.2f;
 #ifdef __ANDROID__
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    const tmnt::resources::ObjMesh& renderMesh = g_showBindSkinning && g_bindSkinningReady
-        ? g_bindSkinnedMesh : g_originalMesh;
-    if (g_originalMeshLoaded && g_gameProgram && !renderMesh.vertices.empty()) {
-        // Keep the camera/model transform anchored to the source GEO so toggling
-        // the CPU-skinned candidate cannot hide or exaggerate a positional delta.
-        const float centerX = (g_originalMesh.boundsMin[0] + g_originalMesh.boundsMax[0]) * 0.5f;
-        const float centerY = (g_originalMesh.boundsMin[1] + g_originalMesh.boundsMax[1]) * 0.5f;
-        const float rangeX = g_originalMesh.boundsMax[0] - g_originalMesh.boundsMin[0];
-        const float rangeY = g_originalMesh.boundsMax[1] - g_originalMesh.boundsMin[1];
-        const float rangeZ = g_originalMesh.boundsMax[2] - g_originalMesh.boundsMin[2];
-        const float modelScale = 1.8f / std::max({rangeX, rangeY, rangeZ, 0.001f});
-        float model[16] = {
-            modelScale,0,0,0, 0,0,-modelScale,0, 0,modelScale,0,0,
-            -centerX*modelScale, -g_originalMesh.boundsMin[2]*modelScale,
-            centerY*modelScale, 1
-        };
+    if (g_originalMeshLoaded && g_gameProgram && !g_originalMesh.vertices.empty()) {
         const float horizontalDistance = g_modelDistance * std::cos(g_modelPitch);
-        const float eye[3] = {std::sin(g_modelYaw)*horizontalDistance,
-                              0.85f + std::sin(g_modelPitch)*g_modelDistance,
-                              -std::cos(g_modelYaw)*horizontalDistance};
-        const float target[3] = {0.0f, 0.85f, 0.0f};
+        const float target[3] = {player.x, player.y + 0.85f, player.z};
+        const float eye[3] = {target[0] + std::sin(g_modelYaw)*horizontalDistance,
+                              target[1] + std::sin(g_modelPitch)*g_modelDistance,
+                              target[2] - std::cos(g_modelYaw)*horizontalDistance};
         float view[16], projection[16], viewProjection[16], mvp[16];
         lookAt4(eye, target, view);
-        perspective4(0.82f, static_cast<float>(g_gameWidth)/static_cast<float>(g_gameHeight), 0.05f, 100.0f, projection);
+        perspective4(0.82f, static_cast<float>(g_gameWidth)/static_cast<float>(g_gameHeight), 0.05f, 1000.0f, projection);
         multiply4(projection, view, viewProjection);
-        multiply4(viewProjection, model, mvp);
         glUseProgram(g_gameProgram);
-        glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
-        // Neutral lighting only: source material and texture decoding are not part of this mesh import.
-        glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
-        const GLsizei count = static_cast<GLsizei>(renderMesh.vertices.size() / 6);
         const GLsizei stride = 6 * static_cast<GLsizei>(sizeof(float));
-        glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
-        glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
-        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data());
-        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
-        glDrawArrays(GL_TRIANGLES, 0, count);
-        if (g_showSkeletonOverlay && !g_bindSkeletonSegments.empty()) {
+        const float ps2ToNative[16] = {
+            1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1
+        };
+        if (g_levelSceneLoaded) {
+            // Render original level GEO instances using each version-13 GAO transform.
+            for (const auto& instance : g_levelScene.instances) {
+                if (instance.meshIndex >= g_levelScene.meshes.size()) continue;
+                const auto& mesh = g_levelScene.meshes[instance.meshIndex];
+                if (mesh.mesh.vertices.empty()) continue;
+                float model[16], objectMvp[16];
+                multiply4(ps2ToNative, instance.transform.data(), model);
+                multiply4(viewProjection, model, objectMvp);
+                glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
+                // The source material system is not decoded yet; show original
+                // geometry neutrally rather than invent per-object materials.
+                glUniform4f(g_gameColor, 0.46f, 0.49f, 0.46f, 1.0f);
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+                glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                      mesh.mesh.vertices.data());
+                glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                      mesh.mesh.vertices.data() + 3);
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
+            }
+            // Original Turtle GEO, in source units, follows the native player state.
+            const float bottom = g_originalMesh.boundsMin[2];
+            float playerModel[16] = {
+                1,0,0,0, 0,0,-1,0, 0,1,0,0,
+                player.x, player.y - bottom, player.z, 1
+            };
+            multiply4(viewProjection, playerModel, mvp);
+            glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
+            glUniform4f(g_gameColor, 0.26f, 0.55f, 0.34f, 1.0f);
+            glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+            glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+            glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                  g_originalMesh.vertices.data());
+            glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                  g_originalMesh.vertices.data() + 3);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(g_originalMesh.vertices.size() / 6));
+        } else {
+            const tmnt::resources::ObjMesh& renderMesh = g_showBindSkinning && g_bindSkinningReady
+                ? g_bindSkinnedMesh : g_originalMesh;
+            const float centerX = (g_originalMesh.boundsMin[0] + g_originalMesh.boundsMax[0]) * 0.5f;
+            const float centerY = (g_originalMesh.boundsMin[1] + g_originalMesh.boundsMax[1]) * 0.5f;
+            const float rangeX = g_originalMesh.boundsMax[0] - g_originalMesh.boundsMin[0];
+            const float rangeY = g_originalMesh.boundsMax[1] - g_originalMesh.boundsMin[1];
+            const float rangeZ = g_originalMesh.boundsMax[2] - g_originalMesh.boundsMin[2];
+            const float modelScale = 1.8f / std::max({rangeX, rangeY, rangeZ, 0.001f});
+            float model[16] = {
+                modelScale,0,0,0, 0,0,-modelScale,0, 0,modelScale,0,0,
+                -centerX*modelScale, -g_originalMesh.boundsMin[2]*modelScale,
+                centerY*modelScale, 1
+            };
+            multiply4(viewProjection, model, mvp);
+            glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
+            glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
+            glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+            glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+            glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data());
+            glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(renderMesh.vertices.size() / 6));
+        }
+        if (!g_levelSceneLoaded && g_showSkeletonOverlay && !g_bindSkeletonSegments.empty()) {
             std::vector<float> lineVertices;
             lineVertices.reserve(g_bindSkeletonSegments.size() * 12);
             for (const auto& segment : g_bindSkeletonSegments) {

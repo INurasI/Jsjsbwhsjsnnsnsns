@@ -31,7 +31,8 @@ void command(std::vector<uint8_t>& out, uint8_t code, uint8_t count, uint16_t im
     putU32(out,(uint32_t(code)<<24)|(uint32_t(count)<<16)|immediate);
 }
 
-std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
+std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
+                                      uint32_t dmaPrograms=1, uint32_t dmaId=1) {
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -49,7 +50,7 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
     putU32(geo,1); // one mesh element
     const float bounds[8]={0,0,0,1,1,1,1,1};
     for (float v:bounds) putF32(geo,v);
-    putU32(geo,1); // one source strip triangle
+    putU32(geo,dmaPrograms); // source strip triangles produced by the DMA chains below
     putU32(geo,skinned?2:0);
     if (skinned) { geo.push_back(1); geo.push_back(2); }
 
@@ -85,12 +86,14 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
     putU32(geo,1);
     putI32(geo,17); putU32(geo,static_cast<uint32_t>(vifStream.size()));
     geo.insert(geo.end(),vifStream.begin(),vifStream.end());
-    putU32(geo,1);
-    putI32(geo,1); putU32(geo,16);
-    const uint64_t tag=uint64_t((vifStream.size()/16)&0xffffu) |
-                       (uint64_t(3)<<28) | (uint64_t(17u<<24)<<32);
-    for (unsigned i=0;i<8;++i) geo.push_back(static_cast<uint8_t>(tag>>(8*i)));
-    geo.insert(geo.end(),vif.begin(),vif.begin()+8);
+    putU32(geo,dmaPrograms);
+    for (uint32_t dma=0;dma<dmaPrograms;++dma) {
+        putI32(geo,static_cast<int32_t>(dmaId)); putU32(geo,16);
+        const uint64_t tag=uint64_t((vifStream.size()/16)&0xffffu) |
+                           (uint64_t(3)<<28) | (uint64_t(17u<<24)<<32);
+        for (unsigned i=0;i<8;++i) geo.push_back(static_cast<uint8_t>(tag>>(8*i)));
+        geo.insert(geo.end(),vif.begin(),vif.begin()+8);
+    }
     putU32(geo,0xDEADBEEFu);
     if (alternate) { putU32(geo,0xF0CEFACEu); putU32(geo,0x12345678u); }
     const uint32_t bufferSize=static_cast<uint32_t>(geo.size()-bufferStart);
@@ -149,6 +152,15 @@ int main(int argc,char** argv) {
     if (!reader.decode(unskinned.data(),unskinned.size(),mesh,error) || mesh.sourceVertexCount!=3) return 6;
     const auto alternate=makeSyntheticGeo(false,true);
     if (!reader.decode(alternate.data(),alternate.size(),mesh,error) || mesh.sourceVertexCount!=3) return 7;
+    const auto multipleDma=makeSyntheticGeo(true,false,2);
+    if (!reader.decode(multipleDma.data(),multipleDma.size(),mesh,error) ||
+        mesh.sourceVertexCount!=6 || mesh.triangleCount!=4) {
+        std::cerr << "multiple GEO DMA chains failed: " << error << '\n'; return 18;
+    }
+    const auto labeledDma=makeSyntheticGeo(false,false,1,7);
+    if (!reader.decode(labeledDma.data(),labeledDma.size(),mesh,error) || mesh.sourceVertexCount!=3) {
+        std::cerr << "non-default DMA label failed: " << error << '\n'; return 19;
+    }
 
     std::vector<uint8_t> wrapped;
     putU32(wrapped,static_cast<uint32_t>(fixture.size())); putU32(wrapped,0xEEFFC099u); putU32(wrapped,0x12345678u);

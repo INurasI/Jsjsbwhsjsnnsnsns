@@ -67,6 +67,14 @@ synthetic-scene only and are NOT device claims. Real on-device FPS comes from
 `adb shell dumpsys gfxinfo` + in-engine counter once a real scene renders.
 
 
+## Original-asset port work (2026-11-15)
+
+The user explicitly rejected a clone. The direct-ISO path defaults to the inventory-confirmed Turtle GEO candidate (resource 35, key `0x890008d1`) and reads the source image through its SAF fd. The previous generated training floor has been removed; it was not an original game asset. The current renderer can show the imported Turtle geometry in bind pose and the native movement controls are still prototype-level, not a port of the PS2 game's level or combat behavior.
+
+The GEO parser now accepts a bounded sequence of DMA programs within one element and treats the DMA ID as a label rather than rejecting non-1 values outright. Every chain must still pass the existing bounds-checked DMA/VIF subset, produce snapshots, and match the element's stored strip-triangle count. This is aimed at actual level geometry; the earlier failures have not yet been rescanned against the updated parser, and unknown VIF opcodes remain rejected.
+
+Checks: `tests/test_ps2_geo_mesh_reader.cpp` passes, including a two-chain synthetic fixture; the native input/gameplay host regression and all 46 Python tests also pass. Android APK/device validation is still pending. This does not yet constitute a real playable TMNT level.
+
 ## Latest controls / ISO report checkpoint (2026-11-15)
 
 The latest user report confirms 1,847 of 1,847 BF block prefixes satisfy `littleEndian32(prefix) + 4 == indexedBlockSize`; this is an observed length field, not a decoded asset format. The report's paths are mostly unavailable/implausible, and the actual PS2 models/scenes remain undecoded.

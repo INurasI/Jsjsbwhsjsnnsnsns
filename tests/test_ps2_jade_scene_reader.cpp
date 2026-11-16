@@ -1,0 +1,67 @@
+#include "resources/ps2_jade_scene_reader.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+void putU32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) bytes[offset + i] = static_cast<uint8_t>(value >> (i * 8));
+}
+void putF32(std::vector<uint8_t>& bytes, size_t offset, float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    putU32(bytes, offset, bits);
+}
+std::vector<uint8_t> makeGao() {
+    std::vector<uint8_t> payload(0x100, 0);
+    std::memcpy(payload.data(), ".gao", 4);
+    putU32(payload, 4, 13);
+    // Binary Montreal v13 header includes length-prefixed object name, packed
+    // status/visibility/design bytes, then Jade_Matrix at 30 + name length.
+    putU32(payload, 16, 4);
+    std::memcpy(payload.data() + 20, "Unit", 4);
+    const size_t matrixAt = 34;
+    const float identity[16] = {
+        1,0,0,1, 0,1,0,1, 0,0,1,1, 4.5f,-2.0f,7.25f,1
+    };
+    for (size_t i = 0; i < 16; ++i) putF32(payload, matrixAt + i * 4, identity[i]);
+    putU32(payload, matrixAt + 64, 0x0e); // Translation | Rotation | Scale
+    return payload;
+}
+}
+
+int main() {
+    tmnt::resources::Ps2JadeSceneReader reader;
+    std::string error;
+    std::array<float, 16> matrix{};
+    auto payload = makeGao();
+    if (!reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) {
+        std::cerr << "version-13 GAO transform failed: " << error << '\n'; return 1;
+    }
+    if (std::fabs(matrix[0] - 1.0f) > 1e-6f || std::fabs(matrix[5] - 1.0f) > 1e-6f ||
+        std::fabs(matrix[10] - 1.0f) > 1e-6f || std::fabs(matrix[12] - 4.5f) > 1e-6f ||
+        std::fabs(matrix[13] + 2.0f) > 1e-6f || std::fabs(matrix[14] - 7.25f) > 1e-6f ||
+        std::fabs(matrix[15] - 1.0f) > 1e-6f) return 2;
+
+    payload[4] = 12;
+    if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 3;
+    payload = makeGao();
+    putF32(payload, 34, std::numeric_limits<float>::infinity());
+    if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 4;
+    payload = makeGao();
+    putU32(payload, 34 + 64, 0xffffffffu);
+    if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 5;
+    payload = makeGao();
+    putU32(payload, 16, 0xffffffffu);
+    if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 6;
+    payload.resize(40);
+    if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 7;
+
+    std::cout << "PS2 Jade scene reader tests passed: v13 dynamic header, transforms and bounds\n";
+    return 0;
+}

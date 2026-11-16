@@ -45,8 +45,11 @@ class MainActivity : ComponentActivity() {
     private var pendingJadeResourceIndex = -1
     private var pendingJadeGameObjectIndex = -1
     private var pendingJadeIso: Uri? = null
-    private var pendingGeoResourceIndex = 13
-    private var pendingGeoFileEntryKey = 0x8100020fL
+    // Inventory-confirmed Turtle GEO candidate (resource 35); parser support is
+    // still verified per ISO at import time, so keep the values editable.
+    private var pendingGeoResourceIndex = 35
+    private var pendingGeoFileEntryKey = 0x890008d1L
+    private var pendingLevelResourceIndex = 1245
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val heldMoveKeys = HashSet<Int>()
 
@@ -220,6 +223,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickOriginalPs2Level = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) appendReport("Запуск оригинального уровня отменён.") else {
+            reportView.text = "Читаю выбранный оригинальный ресурс сцены и модель Turtle из PS2 ISO через SAF fd; образ не копируется…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeLoadPs2LevelFd(pfd.fd, pfd.statSize, pendingLevelResourceIndex,
+                            pendingGeoResourceIndex, pendingGeoFileEntryKey)
+                    } ?: "Level import failed: ISO не открылся."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PS2 level load failed", e)
+                    "Level import failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        reportView.text = result
+                        if (result.startsWith("Loaded original PS2 scene candidate")) showOriginalMeshViewer()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestOriginalPs2Level() {
+        val resourceField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(pendingLevelResourceIndex.toString())
+            hint = "Индекс ресурса уровня"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Загрузить исходную сцену PS2")
+            .setMessage("По имеющимся данным ресурс 1245 содержит GAO 0104_Ascension_TEC_PORTAL_TrainingGrounds; это кандидат сцены, не подтверждённый полный уровень. Дополнительно загружается исходная Turtle GEO из ресурса 35. ISO читается через SAF-дескриптор без полной копии.")
+            .setView(resourceField)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Выбрать PS2 ISO") { _, _ ->
+                val index = resourceField.text.toString().trim().toIntOrNull()
+                if (index == null || index !in 0..99_999) {
+                    appendReport("Неверный индекс ресурса уровня.")
+                } else {
+                    pendingLevelResourceIndex = index
+                    pickOriginalPs2Level.launch(arrayOf("*/*"))
+                }
+            }
+            .show()
+    }
+
     private fun requestOriginalPs2GeoImport() {
         val resourceField = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -239,7 +290,7 @@ class MainActivity : ComponentActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Импортировать GEO из собственной PS2 ISO")
-            .setMessage("ISO читается непосредственно через выбранный SAF-дескриптор: образ не копируется в files/ приложения. Укажите ресурс TURTLES.BF и ключ GEO FileEntry. Для исследованного Black Gator: ресурс 13, ключ 0x8100020f.")
+            .setMessage("ISO читается непосредственно через выбранный SAF-дескриптор: образ не копируется в files/ приложения. Укажите ресурс TURTLES.BF и ключ GEO FileEntry. По каталогу текущего ISO подставлен кандидат Turtle: ресурс 35, GEO key 0x890008d1; поддержка конкретного GEO парсером проверяется при загрузке.")
             .setView(fields)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Выбрать ISO") { _, _ ->
@@ -612,8 +663,13 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { requestPs2GameObjectExport() }
         }
 
+        val originalPs2LevelButton = Button(this).apply {
+            text = "Загрузить исходную сцену из PS2 ISO (проверка)"
+            setOnClickListener { requestOriginalPs2Level() }
+        }
+
         val originalPs2IsoGeoButton = Button(this).apply {
-            text = "Загрузить GEO напрямую из PS2 ISO"
+            text = "Просмотр одной GEO-модели из PS2 ISO"
             setOnClickListener { requestOriginalPs2GeoImport() }
         }
 
@@ -684,6 +740,7 @@ class MainActivity : ComponentActivity() {
             addView(extractResourceButton)
             addView(analyzeResourceButton)
             addView(extractGameObjectButton)
+            addView(originalPs2LevelButton)
             addView(originalPs2IsoGeoButton)
             addView(originalGeoButton)
             addView(originalMeshButton)
@@ -858,8 +915,20 @@ class MainActivity : ComponentActivity() {
             val short = minOf(w, h)
             val leftR = short * 0.15f
             val rightR = short * 0.12f
-            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "ZOOM")
-            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "ORBIT")
+            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "MOVE")
+            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "LOOK")
+            drawAction(canvas, w * 0.87f, h * 0.78f, short * 0.095f, "ATK")
+            drawAction(canvas, w * 0.66f, h * 0.78f, short * 0.095f, "JUMP")
+            drawAction(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "DODGE")
+            drawAction(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "SPECIAL")
+            drawAction(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "PAUSE")
+        }
+
+        private fun drawAction(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
+            canvas.drawCircle(cx, cy, radius, fill)
+            canvas.drawCircle(cx, cy, radius, rim)
+            label.textSize = resources.displayMetrics.scaledDensity * 9f
+            canvas.drawText(text, cx, cy + label.textSize * 0.35f, label)
         }
 
         private fun drawStick(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
@@ -1444,6 +1513,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoadOriginalObjFd(fd: Int, size: Long): String
     external fun nativeLoadOriginalGeoFd(fd: Int, size: Long): String
     external fun nativeLoadPs2GeoFd(fd: Int, imageBytes: Long, resourceIndex: Int, geoKey: Long): String
+    external fun nativeLoadPs2LevelFd(fd: Int, imageBytes: Long, levelResource: Int, turtleResource: Int, turtleGeoKey: Long): String
     external fun nativeGameSurfaceChanged(width: Int, height: Int)
     external fun nativeGameFrame()
     external fun nativeGameSurfaceDestroyed()

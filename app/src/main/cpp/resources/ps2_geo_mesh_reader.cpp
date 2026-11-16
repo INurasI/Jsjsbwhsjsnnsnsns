@@ -351,22 +351,31 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
         cursor+=streamSize;
     }
     uint32_t dmaCount;
-    if (!readU32(data,length,cursor,dmaCount) || dmaCount != 1) {
-        error="only one observed DMA program per GEO element is currently supported"; return false;
+    if (!readU32(data,length,cursor,dmaCount) || dmaCount == 0 || dmaCount > 64) {
+        error="GEO DMA program count is zero or exceeds the bounded limit"; return false;
     }
     cursor+=4;
-    int32_t dmaId; uint32_t programSize;
-    if (!readI32(data,length,cursor,dmaId) || !readU32(data,length,cursor+4,programSize) || programSize > kMaxStreamBytes || programSize%16) {
-        error="invalid GEO DMA program header"; return false;
-    }
-    cursor+=8;
-    if (!rangeOk(length,cursor,programSize)) { error="truncated GEO DMA program"; return false; }
-    const size_t programEnd=cursor+programSize;
-    std::vector<uint8_t> vifProgram;
-    if (!assembleDma(data,length,cursor,programEnd,element,vifProgram,error)) return false;
-    if (dmaId != 1 || vifProgram.empty()) { error="unsupported GEO DMA ID or empty VIF program"; return false; }
     const uint64_t trianglesBefore = sourceTriangles;
-    if (!executeVif(vifProgram,element,out,sourceVertices,sourceTriangles,error)) return false;
+    for (uint32_t dma = 0; dma < dmaCount; ++dma) {
+        int32_t dmaId; uint32_t programSize;
+        if (!readI32(data,length,cursor,dmaId) || !readU32(data,length,cursor+4,programSize) ||
+            programSize > kMaxStreamBytes || programSize%16) {
+            error="invalid GEO DMA program header"; return false;
+        }
+        cursor+=8;
+        if (!rangeOk(length,cursor,programSize)) { error="truncated GEO DMA program"; return false; }
+        const size_t programEnd=cursor+programSize;
+        std::vector<uint8_t> vifProgram;
+        if (!assembleDma(data,length,cursor,programEnd,element,vifProgram,error)) return false;
+        // DMA ID is a stream label, not an instruction-set selector. Accept any
+        // label only when the chain itself passes the bounded DMA/VIF decoder.
+        (void)dmaId;
+        if (vifProgram.empty()) { error="empty GEO VIF program"; return false; }
+        // Each observed DMA chain is an independent VIF upload/batch. The
+        // bounded VU staging subset is restarted per chain; only chains that produce
+        // valid bounded snapshots and match the stored total triangle count pass.
+        if (!executeVif(vifProgram,element,out,sourceVertices,sourceTriangles,error)) return false;
+    }
     const uint64_t elementTriangles = sourceTriangles - trianglesBefore;
     if (element.triangleCount != elementTriangles) {
         error = "GEO stored triangle count does not match decoded strip restarts";

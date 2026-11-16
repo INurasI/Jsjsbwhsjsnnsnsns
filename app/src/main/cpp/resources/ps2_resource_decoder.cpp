@@ -150,8 +150,15 @@ bool Ps2ResourceDecoder::inspectFileEntries(const uint8_t* data, size_t dataByte
                     if (!value.empty()) {
                         uint32_t referenceA = 0, referenceB = 0;
                         bool hasReferencePair = false;
-                        if (payloadBytes >= 20 && (le32(data + payloadOffset + 12) & 0x4000U) != 0) {
-                            const size_t linkOffset = size_t(nameBytes) + 122;
+                        if (payloadBytes >= 20 && le32(data + payloadOffset + 4) == 13 &&
+                            (le32(data + payloadOffset + 12) & 0x5000U) == 0x5000U) {
+                            // For the observed binary v13 layout, the visual's
+                            // first two Jade references follow the 68-byte matrix
+                            // and one 24-byte AABB: geometry then material. An
+                            // optional OBBox contributes another 24-byte box.
+                            const uint32_t identity = le32(data + payloadOffset + 12);
+                            const size_t linkOffset = size_t(nameBytes) + 122 +
+                                ((identity & 0x00080000U) != 0 ? 24U : 0U);
                             if (linkOffset <= payloadBytes && payloadBytes - linkOffset >= 8) {
                                 referenceA = le32(data + payloadOffset + linkOffset);
                                 referenceB = le32(data + payloadOffset + linkOffset + 4);

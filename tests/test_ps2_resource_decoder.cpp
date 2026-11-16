@@ -25,8 +25,8 @@ std::vector<uint8_t> makeEntry(uint32_t type, const std::string& name,
     append32(payload, identity);
     append32(payload, static_cast<uint32_t>(name.size()));
     payload.insert(payload.end(), name.begin(), name.end());
-    if ((identity & 0x4000U) != 0) {
-        const size_t linksOffset = name.size() + 122;
+    if ((identity & 0x5000U) == 0x5000U) {
+        const size_t linksOffset = name.size() + 122 + ((identity & 0x00080000U) ? 24 : 0);
         while (payload.size() < linksOffset) payload.push_back(0);
         append32(payload, referenceA);
         append32(payload, referenceB);
@@ -96,7 +96,7 @@ int main() {
     assert(!decoder.extractGameObjectRecord(decoded.data(), decoded.size(), 1, extracted, error));
     assert(extracted.empty());
 
-    std::vector<uint8_t> linked = makeEntry(0x6f61672e, "M_Test.gao", 0x4000, 0x99,
+    std::vector<uint8_t> linked = makeEntry(0x6f61672e, "M_Test.gao", 0x5000, 0x99,
                                              0x8100020f, 0x81000210);
     const auto linkedMesh = makeEntry(1, "", 0, 0x8100020f);
     const auto linkedMaterial = makeEntry(5, "", 0, 0x81000210);
@@ -108,6 +108,13 @@ int main() {
     assert(linkedReport.gameObjects[0].hasReferencePair);
     assert(linkedReport.gameObjects[0].referenceA == 0x8100020f);
     assert(linkedReport.gameObjects[0].referenceB == 0x81000210);
+    auto linkedWithObb = makeEntry(0x6f61672e, "M_Box.gao", 0x85000, 0x98,
+                                   0x8100020f, 0x81000210);
+    tmnt::resources::JadeFileEntryReport obbReport;
+    assert(decoder.inspectFileEntries(linkedWithObb.data(), linkedWithObb.size(), obbReport, error));
+    assert(obbReport.gameObjects.size() == 1 && obbReport.gameObjects[0].hasReferencePair);
+    assert(obbReport.gameObjects[0].referenceA == 0x8100020f);
+    assert(obbReport.gameObjects[0].referenceB == 0x81000210);
     std::vector<uint8_t> keyedPayload;
     assert(decoder.extractFileEntryPayloadByKey(linked.data(), linked.size(), 0x8100020f, keyedPayload, error));
     assert(keyedPayload.size() == linkedMesh.size() - 12 && keyedPayload[0] == 1);
