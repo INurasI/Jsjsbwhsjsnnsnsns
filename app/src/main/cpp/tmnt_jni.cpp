@@ -210,6 +210,12 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     g_gameNormalMatrix = glGetUniformLocation(program, "uNormalMatrix");
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
+    // GEO triangles are submitted twice with opposite winding and opposite
+    // normals so back-facing surfaces remain visible; culling selects the
+    // correctly oriented copy instead of letting the later duplicate overwrite it.
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
     LOGI("Original-mesh GLES renderer ready");
 #endif
 }
@@ -571,6 +577,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 multiply4(viewProjection, model, objectMvp);
                 glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
                 uploadNormalMatrix(model);
+                glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
                 // The source material system is not decoded yet; show original
                 // geometry neutrally rather than invent per-object materials.
                 glUniform4f(g_gameColor, 0.46f, 0.49f, 0.46f, 1.0f);
@@ -594,6 +601,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             multiply4(viewProjection, playerModel, mvp);
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
             uploadNormalMatrix(playerModel);
+            glFrontFace(tmnt::renderer::reversesWinding(playerModel) ? GL_CW : GL_CCW);
             glUniform4f(g_gameColor, 0.26f, 0.55f, 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
@@ -620,6 +628,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             multiply4(viewProjection, model, mvp);
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
             uploadNormalMatrix(model);
+            glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
             glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));

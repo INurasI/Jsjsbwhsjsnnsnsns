@@ -25,6 +25,18 @@ int main() {
         }
     }
 
+    if (tmnt::renderer::reversesWinding(model)) {
+        std::cerr << "positive-determinant model incorrectly reverses front-face winding\n";
+        return 2;
+    }
+    const float reflected[16] = {
+        -1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+    };
+    if (!tmnt::renderer::reversesWinding(reflected)) {
+        std::cerr << "negative-determinant model did not reverse front-face winding\n";
+        return 3;
+    }
+
     const float singular[16] = {
         1,0,0,0, 2,0,0,0, 0,0,1,0, 0,0,0,1
     };
@@ -35,5 +47,5 @@ int main() {
         std::cerr << "singular model did not safely fall back to identity normal basis\n";
         return 2;
     }
-    std::cout << "Normal-matrix tests passed: rotation, nonuniform scale, singular fallback\n";
+    std::cout << "Renderer matrix tests passed: inverse-transpose, mirrored winding, singular fallback\n";
 }
