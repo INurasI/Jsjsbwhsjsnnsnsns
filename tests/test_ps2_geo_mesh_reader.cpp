@@ -33,7 +33,11 @@ void command(std::vector<uint8_t>& out, uint8_t code, uint8_t count, uint16_t im
 
 std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
                                       uint32_t dmaPrograms=1, uint32_t dmaId=1,
-                                      bool maskedPosition=false) {
+                                      bool maskedPosition=false,
+                                      bool emptySecondElement=false,
+                                      bool topRelativePosition=false,
+                                      bool v45Upload=false,
+                                      bool maskedV45=false) {
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -48,27 +52,38 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     const size_t bufferStart=geo.size();
     putU32(geo,0); // exact element-data buffer size, patched below
     putU32(geo,0xF0CEFACEu);
-    putU32(geo,1); // one mesh element
+    putU32(geo,emptySecondElement?2u:1u); // mesh element count
     const float bounds[8]={0,0,0,1,1,1,1,1};
     for (float v:bounds) putF32(geo,v);
-    putU32(geo,dmaPrograms); // source strip triangles produced by the DMA chains below
+    putU32(geo,dmaPrograms); // legacy triangle-count field (not enforced by the Jade serializer)
     putU32(geo,skinned?2:0);
     if (skinned) { geo.push_back(1); geo.push_back(2); }
 
     std::vector<uint8_t> vif;
     putU32(vif,0); putU32(vif,0); // inline NOPs in the DMA REF tag
-    command(vif,0x6c,3,0x8000); // three-qword GIF header at VU 0; NLOOP lives at byte 32
+    if (topRelativePosition) {
+        command(vif,0x03,0,0x0010); // BASE=0x10
+        command(vif,0x02,0,0x0030); // OFFSET=0x30
+        command(vif,0x17,0,0);      // TOPS becomes BASE+OFFSET before any VU data upload
+    }
+    command(vif,0x6c,3,topRelativePosition?0x0000:0x8000); // GIF header at VU 0
     for (int i=0;i<12;++i) putF32(vif,0);
-    vif[8+4+32]=3;
+    vif[8+(topRelativePosition?12:0)+4+32]=3;
     if (skinned) {
-        command(vif,0x6c,3,0x8003); // 3 V4_32 index rows at VU address 0x03
+        command(vif,0x6c,3,topRelativePosition?0x0003:0x8003); // 3 V4_32 index rows at VU address 0x03
         for (int i=0;i<3;++i) { putI32(vif,4); putI32(vif,8); putI32(vif,0); putI32(vif,0); }
-        command(vif,0x6c,3,0x802b); // 3 V4_32 weight rows at VU address 0x2b
+        command(vif,0x6c,3,topRelativePosition?0x002b:0x802b); // 3 V4_32 weight rows at VU address 0x2b
         for (int i=0;i<3;++i) { putF32(vif,0.75f); putF32(vif,0.25f); putF32(vif,0); putF32(vif,0); }
     }
-    const uint16_t positionAddress=static_cast<uint16_t>(skinned?0x8053:0x8003);
-    const uint16_t uvAddress=static_cast<uint16_t>(skinned?0x807b:0x8043);
-    const uint16_t normalAddress=static_cast<uint16_t>(skinned?0x80a3:0x8083);
+    if (v45Upload) {
+        if (maskedV45) { command(vif,0x20,0,0); putU32(vif,0x04); } // lanes X/Z/W use packed source; Y uses ROW
+        command(vif,maskedV45?0x7f:0x6f,3,0x80f0); // 3 V4_5 vectors in a scratch VU region
+        putU16(vif,0x7fff); putU16(vif,0x03e0); putU16(vif,0x801f);
+        while (vif.size()%4) vif.push_back(0); // VIF source data aligns to four bytes
+    }
+    const uint16_t positionAddress=static_cast<uint16_t>(topRelativePosition ? 0x8013 : (skinned?0x8053:0x8003));
+    const uint16_t uvAddress=static_cast<uint16_t>(topRelativePosition ? (skinned?0x007b:0x0043) : (skinned?0x807b:0x8043));
+    const uint16_t normalAddress=static_cast<uint16_t>(topRelativePosition ? (skinned?0x00a3:0x0083) : (skinned?0x80a3:0x8083));
     if (maskedPosition) {
         command(vif,0x20,0,0); putU32(vif,0xc0); // preserve the masked W lane
         command(vif,0x7c,3,positionAddress);
@@ -102,6 +117,14 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
         for (unsigned i=0;i<8;++i) geo.push_back(static_cast<uint8_t>(tag>>(8*i)));
         geo.insert(geo.end(),vif.begin(),vif.begin()+8);
     }
+    if (emptySecondElement) {
+        const float emptyBounds[8]={0,0,0,1,1,1,1,1};
+        for (float v:emptyBounds) putF32(geo,v);
+        putU32(geo,777); // serializer marks this legacy triangle count as unused
+        putU32(geo,0);   // no local bone palette
+        putU32(geo,0);   // no VIF streams
+        putU32(geo,0);   // zero DMA programs is legal for an empty element
+    }
     putU32(geo,0xDEADBEEFu);
     if (alternate) { putU32(geo,0xF0CEFACEu); putU32(geo,0x12345678u); }
     const uint32_t bufferSize=static_cast<uint32_t>(geo.size()-bufferStart);
@@ -124,6 +147,29 @@ int main(int argc,char** argv) {
     if (!reader.decode(maskedFixture.data(),maskedFixture.size(),mesh,error) ||
         mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.boundsMax[2]!=1.0f) {
         std::cerr << "masked VIF UNPACK fixture failed: " << error << '\n'; return 20;
+    }
+    const auto emptyElementFixture=makeSyntheticGeo(true,false,1,1,false,true);
+    if (!reader.decode(emptyElementFixture.data(),emptyElementFixture.size(),mesh,error) ||
+        mesh.sourceVertexCount!=3 || mesh.triangleCount!=2) {
+        std::cerr << "zero-DMA empty GEO element fixture failed: " << error << '\n'; return 22;
+    }
+    const auto noMeshFixture=makeSyntheticGeo(true,false,0);
+    if (reader.decode(noMeshFixture.data(),noMeshFixture.size(),mesh,error) ||
+        error.find("no renderable VIF/DMA mesh batches")==std::string::npos) {
+        std::cerr << "all-empty GEO should fail with an explicit no-mesh diagnostic: " << error << '\n'; return 24;
+    }
+    const auto topRelativeFixture=makeSyntheticGeo(true,false,1,1,false,false,true);
+    if (!reader.decode(topRelativeFixture.data(),topRelativeFixture.size(),mesh,error) ||
+        mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.boundsMax[2]!=1.0f) {
+        std::cerr << "TOPS-relative VIF UNPACK fixture failed: " << error << '\n'; return 23;
+    }
+    for (bool maskedV45 : {false,true}) {
+        const auto v45Fixture=makeSyntheticGeo(true,false,1,1,false,false,false,true,maskedV45);
+        if (!reader.decode(v45Fixture.data(),v45Fixture.size(),mesh,error) ||
+            mesh.sourceVertexCount!=3 || mesh.triangleCount!=2) {
+            std::cerr << "V4_5 " << (maskedV45?"masked":"unmasked")
+                      << " UNPACK fixture failed: " << error << '\n'; return 26;
+        }
     }
     if (mesh.boneIndices.size()!=6 || mesh.boneWeights.size()!=6 ||
         mesh.boneIndices[0][0]!=1 || mesh.boneIndices[0][1]!=2 ||
@@ -174,6 +220,11 @@ int main(int argc,char** argv) {
     if (!reader.decode(manyDma.data(),manyDma.size(),mesh,error) ||
         mesh.sourceVertexCount!=195 || mesh.triangleCount!=130) {
         std::cerr << "GEO DMA chain regression above old 64-chain limit failed: " << error << '\n'; return 21;
+    }
+    const auto excessiveDma=makeSyntheticGeo(true,false,4097);
+    if (reader.decode(excessiveDma.data(),excessiveDma.size(),mesh,error) ||
+        error.find("exceeds the bounded 4096 limit")==std::string::npos) {
+        std::cerr << "GEO DMA chain safety cap failed: " << error << '\n'; return 25;
     }
     const auto labeledDma=makeSyntheticGeo(false,false,1,7);
     if (!reader.decode(labeledDma.data(),labeledDma.size(),mesh,error) || mesh.sourceVertexCount!=3) {

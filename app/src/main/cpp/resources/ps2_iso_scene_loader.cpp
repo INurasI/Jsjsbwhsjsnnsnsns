@@ -142,12 +142,22 @@ bool Ps2IsoSceneLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceInde
                     diagnostic << " 0x" << std::hex << typeCount.first << std::dec
                                << "=" << typeCount.second;
                 if (!geoParseFailures.empty()) {
-                    diagnostic << ". Common GEO parser rejection:";
-                    size_t shown = 0;
-                    for (const auto& failure : geoParseFailures) {
-                        if (shown++ == 3) break;
-                        diagnostic << " [" << failure.second << "x " << failure.first << "]";
-                    }
+                    std::vector<std::pair<std::string, size_t>> orderedFailures(
+                        geoParseFailures.begin(), geoParseFailures.end());
+                    std::sort(orderedFailures.begin(), orderedFailures.end(),
+                        [](const auto& left, const auto& right) {
+                            if (left.second != right.second) return left.second > right.second;
+                            return left.first < right.first;
+                        });
+                    const size_t showFailures = std::min<size_t>(8, orderedFailures.size());
+                    diagnostic << ". GEO parser rejections (top " << showFailures << "/"
+                               << orderedFailures.size() << " reasons):";
+                    for (size_t i = 0; i < showFailures; ++i)
+                        diagnostic << " [" << orderedFailures[i].second << "x "
+                                   << orderedFailures[i].first << "]";
+                    if (orderedFailures.size() > showFailures)
+                        diagnostic << " (plus " << orderedFailures.size() - showFailures
+                                   << " less-common reasons)";
                 }
                 std::vector<uint32_t> unresolved;
                 for (uint32_t key : wantedGeometryKeys)
