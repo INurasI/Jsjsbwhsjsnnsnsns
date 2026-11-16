@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -206,9 +207,21 @@ bool Ps2JadeSceneReader::decodeResource(const uint8_t* decodedEntries, size_t de
         }
     }
     scene.geoDecodedCount = scene.meshes.size();
+    size_t objectsWithGeometryReference = 0;
+    size_t referencedObjectsWithMesh = 0;
+    size_t malformedReferencedObjects = 0;
+    size_t rejectedObjectTransforms = 0;
+    std::map<std::string, size_t> transformFailureCounts;
 
     for (const JadeGameObjectEntry& object : entries.gameObjects) {
-        if (object.payloadOffset > decodedBytes || object.payloadBytes > decodedBytes - object.payloadOffset) continue;
+        const bool hasGeometryReference = object.hasReferencePair && object.referenceA != 0;
+        if (object.payloadOffset > decodedBytes || object.payloadBytes > decodedBytes - object.payloadOffset) {
+            if (hasGeometryReference) {
+                ++objectsWithGeometryReference;
+                ++malformedReferencedObjects;
+            }
+            continue;
+        }
         const uint8_t* payload = decodedEntries + object.payloadOffset;
         std::array<float, 16> transform{};
         std::string transformError;
@@ -217,13 +230,19 @@ bool Ps2JadeSceneReader::decodeResource(const uint8_t* decodedEntries, size_t de
             scene.hasStartPoint = true;
             scene.startPoint = {transform[12], transform[13], transform[14]};
         }
-        if (!object.hasReferencePair || object.referenceA == 0) continue;
+        if (!hasGeometryReference) continue;
+        ++objectsWithGeometryReference;
         const auto meshIt = meshByKey.find(object.referenceA);
         if (meshIt == meshByKey.end()) {
             ++scene.instancesWithoutMesh;
             continue;
         }
-        if (!readGameObjectTransform(payload, object.payloadBytes, transform, transformError)) continue;
+        ++referencedObjectsWithMesh;
+        if (!readGameObjectTransform(payload, object.payloadBytes, transform, transformError)) {
+            ++rejectedObjectTransforms;
+            ++transformFailureCounts[transformError];
+            continue;
+        }
         if (object.fileEntryIndex >= entries.records.size()) continue;
         if (scene.instances.size() >= kMaxSceneInstances) {
             error = "level resource exceeds the bounded GAO instance count";
@@ -236,7 +255,20 @@ bool Ps2JadeSceneReader::decodeResource(const uint8_t* decodedEntries, size_t de
     }
 
     if (scene.meshes.empty() || scene.instances.empty()) {
-        error = "level resource has no GEO mesh instances accepted by the bounded Jade/GEO readers";
+        error = "level resource has no GEO mesh instances (decoded GEO meshes=" +
+                std::to_string(scene.meshes.size()) + ", GAO geometry references=" +
+                std::to_string(objectsWithGeometryReference) + ", references with mesh=" +
+                std::to_string(referencedObjectsWithMesh) + ", references without mesh=" +
+                std::to_string(scene.instancesWithoutMesh) + ", malformed referenced GAOs=" +
+                std::to_string(malformedReferencedObjects) + ", rejected GAO transforms=" +
+                std::to_string(rejectedObjectTransforms);
+        if (!transformFailureCounts.empty()) {
+            const auto commonFailure = std::max_element(transformFailureCounts.begin(), transformFailureCounts.end(),
+                [](const auto& left, const auto& right) { return left.second < right.second; });
+            error += "; common transform error: " + commonFailure->first +
+                     " (" + std::to_string(commonFailure->second) + "x)";
+        }
+        error += ")";
         scene = {};
         return false;
     }

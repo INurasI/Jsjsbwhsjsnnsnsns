@@ -37,7 +37,8 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
                                       bool emptySecondElement=false,
                                       bool topRelativePosition=false,
                                       bool v45Upload=false,
-                                      bool maskedV45=false) {
+                                      bool maskedV45=false,
+                                      bool opaqueTrailing=false) {
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -127,6 +128,9 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     }
     putU32(geo,0xDEADBEEFu);
     if (alternate) { putU32(geo,0xF0CEFACEu); putU32(geo,0x12345678u); }
+    else if (opaqueTrailing) {
+        for (uint32_t i=0;i<45;++i) geo.push_back(static_cast<uint8_t>(i*37u+11u));
+    }
     const uint32_t bufferSize=static_cast<uint32_t>(geo.size()-bufferStart);
     for (unsigned i=0;i<4;++i) geo[bufferStart+i]=static_cast<uint8_t>(bufferSize>>(8*i));
     return geo;
@@ -209,6 +213,10 @@ int main(int argc,char** argv) {
     }
     const auto unskinned=makeSyntheticGeo(false,false);
     if (!reader.decode(unskinned.data(),unskinned.size(),mesh,error) || mesh.sourceVertexCount!=3) return 6;
+    const auto opaqueTail=makeSyntheticGeo(false,false,1,1,false,false,false,false,false,true);
+    if (!reader.decode(opaqueTail.data(),opaqueTail.size(),mesh,error) || mesh.sourceVertexCount!=3) {
+        std::cerr << "bounded 45-byte opaque GEO tail fixture failed: " << error << '\n'; return 27;
+    }
     const auto alternate=makeSyntheticGeo(false,true);
     if (!reader.decode(alternate.data(),alternate.size(),mesh,error) || mesh.sourceVertexCount!=3) return 7;
     const auto multipleDma=makeSyntheticGeo(true,false,2);

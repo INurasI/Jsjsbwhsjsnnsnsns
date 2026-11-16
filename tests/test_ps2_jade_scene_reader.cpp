@@ -94,6 +94,21 @@ int main() {
         return 9;
     }
 
+    auto invalidTransformPayload = makeGao();
+    putU32(invalidTransformPayload, 34 + 64, 0xffffffffu);
+    const auto invalidTransformEntry = makeFileEntry(invalidTransformPayload);
+    std::vector<tmnt::resources::Ps2JadeSceneMesh> invalidTransformMeshes(1);
+    invalidTransformMeshes[0].geometryKey = 0x12345678;
+    invalidTransformMeshes[0].mesh.vertices = {0,0,0, 0,0,1};
+    if (reader.decodeResource(invalidTransformEntry.data(), invalidTransformEntry.size(), scene, error,
+                              &invalidTransformMeshes) ||
+        error.find("references with mesh=1")==std::string::npos ||
+        error.find("rejected GAO transforms=1")==std::string::npos ||
+        error.find("unsupported TypeFlags")==std::string::npos) {
+        std::cerr << "invalid-transform scene diagnostic did not identify the blocker: " << error << '\n';
+        return 10;
+    }
+
     std::cout << "PS2 Jade scene reader tests passed: transforms and local/external GEO placement\n";
     return 0;
 }

@@ -514,7 +514,6 @@ bool Ps2GeoMeshReader::decode(const uint8_t* input, size_t inputSize, ObjMesh& o
     uint32_t prefixCount=0, bufferSize=0, marker=0;
     size_t boneTableEnd=0;
     bool countedBoneTable=false;
-    bool alternateFraming=false;
     if (readU32(data,length,kBoneCountOffset,prefixCount) && prefixCount<=kMaxBones) {
         const size_t candidateEnd=0x1c+static_cast<size_t>(prefixCount)*kBoneRecordBytes;
         if (rangeOk(length,candidateEnd,8) && readU32(data,length,candidateEnd,bufferSize) &&
@@ -540,7 +539,6 @@ bool Ps2GeoMeshReader::decode(const uint8_t* input, size_t inputSize, ObjMesh& o
             error="no unique exact-size GEO element-buffer framing matched"; return false;
         }
         boneTableEnd=matchedOffset;
-        alternateFraming=true;
     }
     if (countedBoneTable && prefixCount > 0) {
         out.skeleton.resize(prefixCount);
@@ -582,14 +580,11 @@ bool Ps2GeoMeshReader::decode(const uint8_t* input, size_t inputSize, ObjMesh& o
         return false;
     }
     cursor+=4;
-    if (cursor != length) {
-        uint32_t trailingMarker=0;
-        const size_t trailingBytes=length-cursor;
-        if (!alternateFraming || trailingBytes>1024 ||
-            !readU32(data,length,cursor,trailingMarker) || trailingMarker!=kElementMarker) {
-            out={}; error="unexpected trailing bytes after GEO end marker"; return false;
-        }
-    }
+    // The Jade serializer bounds ElementDataBuffer by its declared size and
+    // explicitly seeks to that boundary if fields remain after DEADBEEF. Keep
+    // those bytes opaque; they may belong to a platform/version extension.
+    // The complete input is already capped by kMaxPayloadBytes and no tail
+    // allocation or interpretation is performed here.
     out.sourceVertexCount=sourceVertices;
     if (sourceTriangles == 0) {
         out = {};
