@@ -278,6 +278,9 @@ bool Ps2AnimationReader::decodeActionKit(const uint8_t* decodedEntries, size_t d
                                         uint32_t actionKitKey, ObjMesh& mesh,
                                         Ps2AnimationLoadReport& report, std::string& error) const {
     report = {};
+    report.candidateGizmoProfiles[0].gizmo = 0;
+    report.candidateGizmoProfiles[1].gizmo = 33;
+    report.candidateGizmoProfiles[2].gizmo = 0xffff;
     if (!decodedEntries || decodedBytes == 0 || decodedBytes > Ps2ResourceDecoder::kMaxDecodedBytes) {
         error = "decoded FileEntry stream is empty or exceeds the safe resource limit";
         return false;
@@ -373,7 +376,38 @@ bool Ps2AnimationReader::decodeActionKit(const uint8_t* decodedEntries, size_t d
     for (const auto& clip : clips) {
         ++report.clips;
         report.tracks += clip.tracks.size();
-        for (const auto& track : clip.tracks) report.keys += track.keys.size();
+        std::array<bool, 3> hasTranslation{};
+        std::array<bool, 3> hasRotation{};
+        for (const auto& track : clip.tracks) {
+            report.keys += track.keys.size();
+            size_t profileIndex = 3;
+            if (track.gizmo == 0) profileIndex = 0;
+            else if (track.gizmo == 33) profileIndex = 1;
+            else if (track.gizmo == 0xffff) profileIndex = 2;
+            if (profileIndex >= report.candidateGizmoProfiles.size() || track.keys.empty()) continue;
+            auto& profile = report.candidateGizmoProfiles[profileIndex];
+            if (track.interpolationType == 0x0001u) {
+                ++profile.translationTracks;
+                profile.translationKeys += track.keys.size();
+                hasTranslation[profileIndex] = true;
+            } else if (track.interpolationType == 0x4010u) {
+                ++profile.rotationTracks;
+                profile.rotationKeys += track.keys.size();
+                hasRotation[profileIndex] = true;
+                for (const auto& key : track.keys) {
+                    const float identityAngle = 2.0f * std::acos(
+                        std::clamp(std::fabs(key.value[3]), 0.0f, 1.0f)) *
+                        (180.0f / 3.14159265358979323846f);
+                    profile.maxRotationFromIdentityDegrees = std::max(
+                        profile.maxRotationFromIdentityDegrees, identityAngle);
+                    if (identityAngle < 1.0f) ++profile.nearIdentityRotationKeys;
+                }
+            }
+        }
+        for (size_t index = 0; index < report.candidateGizmoProfiles.size(); ++index) {
+            if (hasTranslation[index]) ++report.candidateGizmoProfiles[index].actionsWithTranslation;
+            if (hasRotation[index]) ++report.candidateGizmoProfiles[index].actionsWithRotation;
+        }
     }
     mesh.animations = std::move(clips);
     error.clear();

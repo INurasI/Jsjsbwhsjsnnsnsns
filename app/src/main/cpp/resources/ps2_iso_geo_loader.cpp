@@ -74,6 +74,7 @@ bool Ps2IsoGeoLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceIndex,
     report.uniqueAnimationListCount = animationReport.uniqueTrackLists;
     report.uniqueAnimationTrackCount = animationReport.uniqueTracks;
     report.uniqueAnimationKeyCount = animationReport.uniqueKeys;
+    report.candidateGizmoProfiles = animationReport.candidateGizmoProfiles;
     mesh = std::move(candidate);
     error.clear();
     return true;

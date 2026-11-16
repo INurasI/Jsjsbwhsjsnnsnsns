@@ -69,6 +69,17 @@ bool runOriginalSample(const char* path){
     }
     if(report.clips!=33 || mesh.animations.size()!=33 || report.uniqueTrackLists!=31 ||
        report.uniqueTracks!=1207 || report.uniqueKeys!=11455 || report.unresolvedActions!=0) return false;
+    const auto& gizmoZero = report.candidateGizmoProfiles[0];
+    const auto& gizmoSkeletonRoot = report.candidateGizmoProfiles[1];
+    const auto& gizmoActor = report.candidateGizmoProfiles[2];
+    if(gizmoZero.gizmo!=0 || gizmoZero.translationTracks!=33 || gizmoZero.translationKeys!=389 ||
+       gizmoZero.rotationTracks!=33 || gizmoZero.rotationKeys!=404 ||
+       gizmoSkeletonRoot.gizmo!=33 || gizmoSkeletonRoot.translationTracks!=33 ||
+       gizmoSkeletonRoot.translationKeys!=74 || gizmoSkeletonRoot.rotationTracks!=33 ||
+       gizmoSkeletonRoot.rotationKeys!=113 || gizmoSkeletonRoot.nearIdentityRotationKeys!=68 ||
+       gizmoActor.gizmo!=0xffff || gizmoActor.translationTracks!=33 ||
+       gizmoActor.translationKeys!=175 || gizmoActor.rotationTracks!=33 ||
+       gizmoActor.rotationKeys!=66 || gizmoActor.nearIdentityRotationKeys!=66) return false;
     for(const auto& clip:mesh.animations){
         if(clip.tracks.empty() || clip.durationFrames==0)return false;
         for(const auto& track:clip.tracks){
@@ -101,6 +112,12 @@ int main(int argc,char** argv){
     }
     if(report.clips!=1 || report.tracks!=2 || report.keys!=2 || mesh.animations.size()!=1 ||
        mesh.animations[0].durationFrames!=1)return 2;
+    const auto& gizmoZeroProfile = report.candidateGizmoProfiles[0];
+    if(gizmoZeroProfile.gizmo!=0 || gizmoZeroProfile.actionsWithRotation!=1 ||
+       gizmoZeroProfile.rotationTracks!=1 || gizmoZeroProfile.rotationKeys!=1 ||
+       gizmoZeroProfile.nearIdentityRotationKeys!=1 || gizmoZeroProfile.actionsWithTranslation!=1 ||
+       gizmoZeroProfile.translationTracks!=1 || gizmoZeroProfile.translationKeys!=1)return 11;
+    if(report.candidateGizmoProfiles[1].gizmo!=33 || report.candidateGizmoProfiles[2].gizmo!=0xffff)return 12;
     bool foundRotation=false,foundTranslation=false;
     for(const auto& track:mesh.animations[0].tracks){
         if(track.interpolationType==0x4010){

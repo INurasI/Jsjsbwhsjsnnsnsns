@@ -2,6 +2,7 @@
 
 #include "resources/wavefront_obj_reader.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -9,7 +10,20 @@
 
 namespace tmnt::resources {
 
+struct Ps2AnimationGizmoProfile {
+    uint16_t gizmo = 0xffff;
+    size_t actionsWithTranslation = 0;
+    size_t translationTracks = 0;
+    size_t translationKeys = 0;
+    size_t actionsWithRotation = 0;
+    size_t rotationTracks = 0;
+    size_t rotationKeys = 0;
+    size_t nearIdentityRotationKeys = 0;
+    float maxRotationFromIdentityDegrees = 0.0f;
+};
+
 struct Ps2AnimationLoadReport {
+    std::array<Ps2AnimationGizmoProfile, 3> candidateGizmoProfiles{};
     size_t clips = 0;
     size_t tracks = 0;
     size_t keys = 0;

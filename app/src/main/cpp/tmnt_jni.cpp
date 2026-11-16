@@ -242,7 +242,23 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
                 << " strip triangles; " << report.skeletonBoneCount << " skeleton bones, "
                 << report.animationClipCount << " candidate clips, " << report.uniqueAnimationListCount
                 << " unique EVE lists (" << report.uniqueAnimationTrackCount << " tracks, "
-                << report.uniqueAnimationKeyCount << " keys) parsed directly from ISO. Playback is not connected yet.";
+                << report.uniqueAnimationKeyCount << " keys). ";
+        if (report.animationClipCount > 0) {
+            message << "Candidate raw-gizmo channel profile "
+                    << "(translation tracks/keys; rotation tracks/keys; rotation keys <1 degree from identity): ";
+            for (size_t index = 0; index < report.candidateGizmoProfiles.size(); ++index) {
+                const auto& profile = report.candidateGizmoProfiles[index];
+                if (index) message << "; ";
+                if (profile.gizmo == 0xffff) message << "gizmo 0xffff";
+                else message << "gizmo " << profile.gizmo;
+                message << " T=" << profile.translationTracks << "/" << profile.translationKeys
+                        << " Q=" << profile.rotationTracks << "/" << profile.rotationKeys
+                        << " near-I=" << profile.nearIdentityRotationKeys << "/" << profile.rotationKeys;
+            }
+        } else {
+            message << "No candidate ACT/EVE profile was requested for this GEO key. ";
+        }
+        message << "Playback is not connected; no candidate pose is applied.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("GEO import failed safely: " + std::string(exc.what())).c_str());

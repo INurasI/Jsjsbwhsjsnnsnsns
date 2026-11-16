@@ -1,7 +1,9 @@
 #pragma once
 
+#include "resources/ps2_animation_reader.h"
 #include "resources/ps2_geo_mesh_reader.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -21,6 +23,7 @@ struct Ps2IsoGeoLoadReport {
     size_t uniqueAnimationListCount = 0;
     size_t uniqueAnimationTrackCount = 0;
     size_t uniqueAnimationKeyCount = 0;
+    std::array<Ps2AnimationGizmoProfile, 3> candidateGizmoProfiles{};
 };
 
 // Loads one selected GEO payload from a user-provided, seekable PS2 ISO fd.
