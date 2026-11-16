@@ -86,7 +86,7 @@ jobs:
             "$APK" /tmp/tmnt2007-debug-arm64.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --draft \
+            --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
             --notes "Temporary ARM64 debug APK for device testing. Static PS2 GEO viewer only; not a playable game port."
 
