@@ -1,5 +1,6 @@
 #include "resources/ps2_resource_decoder.h"
 #include "lzokay.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -72,6 +73,12 @@ int main() {
     assert(decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error));
     assert(decoded == expected);
     assert(stats.chunkCount == 1 && stats.decodedBytes == expected.size());
+    // POP-LZO blocks can begin at arbitrary ISO offsets; the decoder must not
+    // assume 16-bit alignment when reading compressed words.
+    std::vector<uint8_t> unaligned(packed.size() + 1, 0xa5);
+    std::copy(packed.begin(), packed.end(), unaligned.begin() + 1);
+    assert(decoder.decodePopLzo(unaligned.data() + 1, packed.size(), decoded, stats, error));
+    assert(decoded == expected);
     assert(!decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error, expected.size() - 1));
     assert(decoder.decodePopLzo(packed.data(), packed.size(), decoded, stats, error));
     assert(decoder.inspectFileEntries(decoded.data(), decoded.size(), entries, error));

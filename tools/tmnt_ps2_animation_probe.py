@@ -156,28 +156,36 @@ def parse_list(data, pos=0, depth=0):
                  "tracks": tracks, "offset": begin, "end": pos, "nested": depth}
 
 
-def try_smallest_three_word(word):
-    """Unvalidated diagnostic only: low 2-bit selector, then three signed 10-bit fields."""
-    omitted = word & 0x3
-    components = []
-    for index in range(3):
-        value = (word >> (2 + 10 * index)) & 0x3FF
-        if value & 0x200:
-            value -= 0x400
-        components.append(value / (511 * math.sqrt(2)))
-    squared = sum(value * value for value in components)
-    if squared > 1:
-        return None, squared
+def decode_compressed_quaternion10(word):
+    """Decode the observed 10:10:10:2 smallest-three quaternion candidate.
+
+    The upper two bits select the largest-magnitude component. The remaining
+    three components are unsigned 10-bit values mapped to [-1/sqrt(2), +1/sqrt(2)];
+    the selected component is reconstructed as positive sqrt(1 - sum(q*q)).
+    The layout has strong sample-level identity and continuity checks, but still
+    needs native playback validation before it can be considered game-compatible.
+    """
+    if not isinstance(word, int) or word < 0 or word > 0xFFFFFFFF:
+        raise ValueError("compressed quaternion word must be an unsigned 32-bit integer")
+    omitted = (word >> 30) & 0x3
+    scale = 1.0 / math.sqrt(2.0)
+    encoded = ((word >> 20) & 0x3FF, (word >> 10) & 0x3FF, word & 0x3FF)
+    values = [value * (2.0 * scale / 1023.0) - scale for value in encoded]
+    squared = sum(value * value for value in values)
+    if squared > 1.0 + 1e-6:
+        raise ValueError("compressed quaternion components exceed unit length")
     quat = []
-    component_index = 0
+    component = 0
     for index in range(4):
         if index == omitted:
-            quat.append(math.sqrt(max(0.0, 1 - squared)))
+            quat.append(math.sqrt(max(0.0, 1.0 - squared)))
         else:
-            quat.append(components[component_index])
-            component_index += 1
+            quat.append(values[component])
+            component += 1
     length = math.sqrt(sum(value * value for value in quat))
-    return tuple(value / length for value in quat), squared
+    if not math.isfinite(length) or length < 1e-12:
+        raise ValueError("compressed quaternion has invalid length")
+    return tuple(value / length for value in quat)
 
 
 def build_report(records):
@@ -189,7 +197,8 @@ def build_report(records):
             "The observed action payload starts with a one-byte item count; all linked items examined here have count 1.",
             "The 50-byte item stride corresponds to the Montreal serializer's eight track-list keys plus trailing fields; this remains a schema comparison, not proof of the exact game build.",
             "The parser checks each referenced record is consumed exactly under these candidate field-size rules, including nested TRS serialization; exact-end agreement is internal consistency, not an independent engine validation.",
-            "It records raw event/interpolation types and does not semantically decode/play animation values; serializer branches or interpolation encodings specific to this PS2 build may differ.",
+            "Type 0x4010 now has a candidate 10:10:10:2 smallest-three quaternion decode supported by the identity sentinel and key continuity; channel mapping, handedness, timebase, interpolation, and runtime playback remain unverified.",
+            "Type 0x0001 values are still reported as candidate float3 translations; no animation is evaluated or played by this inspection tool.",
             "Gizmo values are preserved as raw u16s; their overlap with the separate 33-node skeleton index range is not proof of a joint/channel mapping.",
             "ActionItem transition arrays are checked against their nonzero TransitionPointer and the binary count/key/value layout; exact resource-record consumption supports the 50-byte item stride for this sample.",
             "No AI-function events were found in the 57 currently linked lists; the event parser retains an unvalidated eight-byte AI_Node skip branch for other candidates only.",
@@ -265,8 +274,8 @@ def build_report(records):
         gizmo_sequences = collections.Counter()
         type1_vectors = collections.defaultdict(list)
         type4010_words = []
-        type4010_low_bits = collections.Counter()
-        type4010_bad_norm = 0
+        type4010_selectors = collections.Counter()
+        type4010_decode_errors = 0
         type4010_angles = []
         unique_refs = sorted(set(refs))
         for key in unique_refs:
@@ -285,7 +294,7 @@ def build_report(records):
             frames = []
             for track in parsed["tracks"]:
                 total_tracks += 1
-                trial_quats = []
+                decoded_quats = []
                 for event in track["events"]:
                     per_events[event["event_type"]] += 1
                     if event["interpolation_type"] is not None:
@@ -299,13 +308,14 @@ def build_report(records):
                             and event["value_size"] == 4):
                         word = u32(payload, event["value_offset"])
                         type4010_words.append(word)
-                        type4010_low_bits[word & 0x3] += 1
-                        trial_quat, _ = try_smallest_three_word(word)
-                        if trial_quat is None:
-                            type4010_bad_norm += 1
-                        trial_quats.append(trial_quat)
+                        type4010_selectors[(word >> 30) & 0x3] += 1
+                        try:
+                            decoded_quats.append(decode_compressed_quaternion10(word))
+                        except ValueError:
+                            type4010_decode_errors += 1
+                            decoded_quats.append(None)
                     frames.append(event["frames_word"] & 0x7FFF)
-                for q0, q1 in zip(trial_quats, trial_quats[1:]):
+                for q0, q1 in zip(decoded_quats, decoded_quats[1:]):
                     if q0 is not None and q1 is not None:
                         dot = abs(sum(a * b for a, b in zip(q0, q1)))
                         type4010_angles.append(2 * math.degrees(math.acos(min(1.0, dot))))
@@ -338,25 +348,26 @@ def build_report(records):
                 for gizmo, vectors in sorted(type1_vectors.items())
             }
         }
-        sorted_trial_angles = sorted(type4010_angles)
-        angle_count = len(sorted_trial_angles)
+        sorted_angles = sorted(type4010_angles)
+        angle_count = len(sorted_angles)
         if angle_count:
             midpoint = (angle_count - 1) / 2
-            median_trial_angle = (sorted_trial_angles[int(midpoint)] + sorted_trial_angles[math.ceil(midpoint)]) / 2
-            p90_trial_angle = sorted_trial_angles[int(0.9 * (angle_count - 1))]
+            median_angle = (sorted_angles[int(midpoint)] + sorted_angles[math.ceil(midpoint)]) / 2
+            p90_angle = sorted_angles[int(0.9 * (angle_count - 1))]
         else:
-            median_trial_angle = p90_trial_angle = None
-        trial_4010_summary = {
-            "status": "rejected as an unvalidated decode; retained only as a bit-pattern diagnostic",
-            "assumption": "low 2-bit omitted-component selector; three signed 10-bit fields in bits 2..31 scaled by 1/(511*sqrt(2)); omitted component reconstructed positive",
+            median_angle = p90_angle = None
+        quaternion10_summary = {
+            "status": "candidate decode; structurally parsed sample values all decode and adjacent keys are mostly continuous, but runtime playback is not yet verified",
+            "layout": "top 2 bits select omitted largest-magnitude component; remaining 10-bit fields are ordered x/y/z and map linearly to [-1/sqrt(2), +1/sqrt(2)]",
             "word_count": len(type4010_words), "unique_words": len(set(type4010_words)),
-            "low_2_bit_counts": {str(k): v for k, v in sorted(type4010_low_bits.items())},
-            "words_with_candidate_component_norm_at_most_one": len(type4010_words) - type4010_bad_norm,
-            "words_with_candidate_component_norm_over_one": type4010_bad_norm,
+            "largest_component_selector_counts": {str(k): v for k, v in sorted(type4010_selectors.items())},
+            "decode_errors": type4010_decode_errors,
             "adjacent_valid_key_pairs": angle_count,
-            "adjacent_trial_rotation_angle_degrees_median": median_trial_angle,
-            "adjacent_trial_rotation_angle_degrees_p90": p90_trial_angle,
-            "caveat": "Norm fit is not proof of quaternion encoding; large adjacent angles and unvalidated field layout make this decode unsuitable for animation output."
+            "adjacent_rotation_degrees_median": median_angle,
+            "adjacent_rotation_degrees_p90": p90_angle,
+            "known_identity_word": "0xe0080200",
+            "known_identity_decodes_approximately": [0.0007, 0.0007, 0.0007, 1.0],
+            "caveat": "Strong encoding evidence is not proof of the game runtime's channel semantics, handedness, timebase, or blend rules."
         }
         output["root_action_kits"].append({
             "actor": actor_name, "root_label": label, "action_kit_key": f"0x{kit_key:08x}",
@@ -377,7 +388,7 @@ def build_report(records):
             "aggregate_event_type_counts": {str(k): v for k, v in sorted(event_types.items())},
             "aggregate_interpolation_type_counts": {f"0x{k:04x}": v for k, v in sorted(interpolation_types.items())},
             "type_0x0001_float3_candidate_summary": type1_vector_summary,
-            "trial_0x4010_smallest_three_hypothesis": trial_4010_summary,
+            "type_0x4010_quaternion10_candidate": quaternion10_summary,
             "frame_min": min(all_frames) if all_frames else None,
             "frame_max": max(all_frames) if all_frames else None,
             "actions": actions, "track_lists": lists

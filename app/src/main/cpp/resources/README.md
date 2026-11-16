@@ -50,4 +50,8 @@ Lists name + size + kind only — never copies or embeds game files.
 
 `nativeOnGameFolderPicked` (scanner report), `nativeOpenBfFromFolder` (scan → find .bf → parse), `nativeOpenSoundPair` (scan → find .big/.fat → parse).
 
-See `docs/DARKARSHYN_STUDY.md` and `docs/RESEARCH_FINDINGS.md`.
+## PS2 ISO / character resource path
+
+The Android loader reads the user-selected ISO via its SAF file descriptor without copying it, then follows `TURTLES.BF` → LZO → FileEntry → GEO. For the known Black Gator keys it also resolves the model GAO's 33 bone references, reconstructs local bind transforms/parent links, validates them against the GEO inverse-bind matrices, and parses candidate ACT/EVE clips into memory. Per-expanded-vertex GEO bone IDs/weights are retained, and `Ps2CpuSkinner` can apply supplied skin matrices on CPU. This is still a narrow sample-specific parser: the GLES draw path does not yet apply any animation pose, original textures/materials or VU code.
+
+See `docs/DARKARSHYN_STUDY.md`, `docs/RESEARCH_FINDINGS.md` and `docs/PS2_RESEARCH.md`.

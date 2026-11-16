@@ -154,7 +154,8 @@ jobs:
             app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_iso_reader.cpp \
             -o /tmp/test_ps2_iso_reader
           /tmp/test_ps2_iso_reader
-          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -fsanitize=undefined -fno-sanitize-recover=all \
+            -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
             app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             tests/test_ps2_resource_decoder.cpp -o /tmp/test_ps2_resource_decoder
           /tmp/test_ps2_resource_decoder
@@ -170,13 +171,25 @@ jobs:
             -o /tmp/test_wavefront_obj_reader
           /tmp/test_wavefront_obj_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
-            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp tests/test_ps2_geo_mesh_reader.cpp \
-            -o /tmp/test_ps2_geo_mesh_reader
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp app/src/main/cpp/resources/ps2_skinning.cpp \
+            tests/test_ps2_geo_mesh_reader.cpp -o /tmp/test_ps2_geo_mesh_reader
           /tmp/test_ps2_geo_mesh_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp app/src/main/cpp/resources/ps2_skinning.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_skeleton_reader.cpp \
+            -o /tmp/test_ps2_skeleton_reader
+          /tmp/test_ps2_skeleton_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_animation_reader.cpp \
+            -o /tmp/test_ps2_animation_reader
+          /tmp/test_ps2_animation_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
             app/src/main/cpp/resources/ps2_iso_geo_loader.cpp app/src/main/cpp/resources/ps2_iso_reader.cpp \
             app/src/main/cpp/resources/ps2_big_reader.cpp app/src/main/cpp/resources/ps2_fat_reader.cpp \
             app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_animation_reader.cpp \
             app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_iso_geo_loader.cpp \
             -o /tmp/test_ps2_iso_geo_loader
           /tmp/test_ps2_iso_geo_loader

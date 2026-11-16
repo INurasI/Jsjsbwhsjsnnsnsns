@@ -12,12 +12,14 @@ Research and development toward a native ARM64 Android port of TMNT (2007), with
 
 ## Current status
 
-**Current status: first original-asset rendering milestone, not a complete game port.** The native GLES view can decode the observed PS2 GEO DMA/VIF/VU staging subset directly—including the skinned Black Gator and five tested unskinned sibling meshes—or import a user-supplied OBJ, then render recovered triangles with orbit/zoom controls; game-derived files are not bundled. This is static bind-pose geometry with generated normals and a neutral material—not VU execution or skinning. Original textures, animation playback, levels, combat and campaign logic are not yet implemented. There is no synthetic turtle/arena presented as game content.
+**Current status: original-asset rendering milestone, not a complete game port.** The native GLES view can decode the observed PS2 GEO DMA/VIF/VU staging subset directly—including the skinned Black Gator and five tested unskinned sibling meshes—or import a user-supplied OBJ, then render recovered triangles with orbit/zoom controls; game-derived files are not bundled. For the known Black Gator GEO key, the ISO loader now also reconstructs the matching 33-bone GAO parent hierarchy and local bind matrices from the same decoded resource, cross-checking their composition against GEO inverse-bind matrices. GEO bone influences are retained in the native mesh stream, and a separate CPU linear-blend skinning kernel passes host tests; the Android renderer still displays static bind-pose geometry with generated normals and a neutral material. This does not execute PS2 VU code or yet play the recovered animation tracks. Original textures, animation playback, levels, combat and campaign logic are not yet implemented. There is no synthetic turtle/arena presented as game content.
 
 | Area | Status |
 |---|---|
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
-| Original mesh rendering | Bounded native PS2 GEO subset + OBJ import and GLES2 render path; static geometry only |
+| Original mesh rendering | Bounded native PS2 GEO subset + OBJ import and GLES2 render path; GEO bone influences preserved, separate CPU skinning kernel host-tested, Android pose remains static |
+| Black Gator skeleton extraction | Known ISO/GEO key path reconstructs 33 GAO parent links/local binds and validates against GEO inverse binds; runtime animation still absent |
+| Animation research/runtime data path | Native selected-ISO loader is wired to parse candidate Black Gator ACT/EVE data into 33 in-memory clips (31 unique lists, 11,455 unique keys); host-tested, not yet device-tested or played |
 | Native GLES mesh viewer | User confirmed original GEO rendered on an Android phone; static geometry only, device model/GPU not recorded |
 | PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |

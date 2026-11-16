@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from tmnt_ps2_animation_probe import MAGIC, build_report, parse_list, read_records  # noqa: E402
+from tmnt_ps2_animation_probe import (MAGIC, build_report, decode_compressed_quaternion10,
+                                     parse_list, read_records)  # noqa: E402
 
 
 class TmntPs2AnimationProbeTests(unittest.TestCase):
@@ -61,6 +62,32 @@ class TmntPs2AnimationProbeTests(unittest.TestCase):
         self.assertEqual(roots[1]["action_payload_size_counts"], {"68": 1})
         self.assertEqual(roots[1]["transition_array_count_counts"], {"1": 1})
         self.assertEqual(roots[1]["actions"][0]["transition_counts"], [1])
+
+    def test_decodes_known_identity_quaternion_word(self) -> None:
+        quaternion = decode_compressed_quaternion10(0xE0080200)
+        self.assertAlmostEqual(quaternion[0], 0.0, delta=0.002)
+        self.assertAlmostEqual(quaternion[1], 0.0, delta=0.002)
+        self.assertAlmostEqual(quaternion[2], 0.0, delta=0.002)
+        self.assertAlmostEqual(quaternion[3], 1.0, delta=0.002)
+
+    def test_decodes_smallest_three_quaternion_round_trip(self) -> None:
+        import math
+        source = [0.23, -0.34, 0.46, 0.79]
+        length = math.sqrt(sum(value * value for value in source))
+        source = [value / length for value in source]
+        omitted = max(range(4), key=lambda index: abs(source[index]))
+        if source[omitted] < 0:
+            source = [-value for value in source]
+        remaining = [source[index] for index in range(4) if index != omitted]
+        scale = 1.0 / math.sqrt(2.0)
+        encoded = [round((value + scale) * 1023 / (2 * scale)) for value in remaining]
+        word = (omitted << 30) | (encoded[0] << 20) | (encoded[1] << 10) | encoded[2]
+        decoded = decode_compressed_quaternion10(word)
+        self.assertGreater(abs(sum(a * b for a, b in zip(source, decoded))), 0.99999)
+
+    def test_rejects_non_u32_quaternion_input(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unsigned 32-bit"):
+            decode_compressed_quaternion10(-1)
 
     def test_rejects_bad_fileentry_magic(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

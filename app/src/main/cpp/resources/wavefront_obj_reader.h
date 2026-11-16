@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -9,7 +10,37 @@ namespace tmnt::resources {
 // Triangle-expanded vertices in source coordinates. Each vertex is position XYZ
 // followed by a generated flat normal XYZ; material/texture data is not inferred.
 struct ObjMesh {
+    struct Bone {
+        uint32_t fileEntryKey = 0;
+        int16_t parentIndex = -1;
+        std::array<float, 16> localBindMatrix{};
+        std::array<float, 16> inverseGlobalBindMatrix{};
+    };
+    struct AnimationKey {
+        uint32_t frame = 0;
+        uint32_t rawQuaternionWord = 0;
+        uint8_t componentCount = 0;
+        std::array<float, 4> value{};
+    };
+    struct AnimationTrack {
+        uint16_t gizmo = 0xffff;
+        uint16_t interpolationType = 0;
+        std::vector<AnimationKey> keys;
+    };
+    struct AnimationClip {
+        uint32_t actionKey = 0;
+        uint32_t durationFrames = 0;
+        std::vector<uint32_t> sourceTrackListKeys;
+        std::vector<AnimationTrack> tracks;
+    };
+
     std::vector<float> vertices;
+    // Four global GEO bone IDs and weights for each expanded vertex. Static/OBJ
+    // imports may leave these arrays empty; PS2 GEO fills them for all vertices.
+    std::vector<std::array<uint16_t, 4>> boneIndices;
+    std::vector<std::array<float, 4>> boneWeights;
+    std::vector<Bone> skeleton;
+    std::vector<AnimationClip> animations;
     uint64_t sourceVertexCount = 0;
     uint64_t triangleCount = 0;
     float boundsMin[3]{};

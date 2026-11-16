@@ -73,8 +73,20 @@ struct ElementInfo {
     std::unordered_map<int32_t, std::vector<uint8_t>> vifStreams;
 };
 
+struct VertexSkin {
+    std::array<uint16_t, 4> joints{};
+    std::array<float, 4> weights{};
+};
+
+void appendVertexSkin(const VertexSkin& skin, ObjMesh& out) {
+    out.boneIndices.push_back(skin.joints);
+    out.boneWeights.push_back(skin.weights);
+}
+
 bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
-                  const std::array<float, 3>& c, ObjMesh& out, std::string& error) {
+                  const std::array<float, 3>& c, const VertexSkin& skinA,
+                  const VertexSkin& skinB, const VertexSkin& skinC,
+                  ObjMesh& out, std::string& error) {
     const float ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
     const float vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
     float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
@@ -85,11 +97,20 @@ bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
     }
     nx/=magnitude; ny/=magnitude; nz/=magnitude;
     const std::array<float, 3> points[3] = {a,b,c};
-    for (const auto& p : points) out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],nx,ny,nz});
+    const VertexSkin skins[3] = {skinA,skinB,skinC};
+    for (size_t i = 0; i < 3; ++i) {
+        const auto& p = points[i];
+        out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],nx,ny,nz});
+        appendVertexSkin(skins[i], out);
+    }
     // The source GEO is two-sided in the exporter; submit reversed faces too,
     // with their own normals so GLES works without back-face culling.
-    const std::array<float, 3> reversed[3] = {a,c,b};
-    for (const auto& p : reversed) out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],-nx,-ny,-nz});
+    const size_t reversedOrder[3] = {0,2,1};
+    for (size_t index : reversedOrder) {
+        const auto& p = points[index];
+        out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],-nx,-ny,-nz});
+        appendVertexSkin(skins[index], out);
+    }
     out.triangleCount += 2;
     return true;
 }
@@ -120,6 +141,41 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         if (!std::isfinite(w)) { error = "decoded GEO vertex has a non-finite fourth component"; return false; }
     }
 
+    std::array<VertexSkin, 64> vertexSkins{};
+    if (skinnedLayout) {
+        const size_t indexOffset = 48;
+        const size_t weightOffset = indexOffset + slots * 16;
+        for (size_t vertex = 0; vertex < nloop; ++vertex) {
+            float sum = 0.0f;
+            for (size_t influence = 0; influence < 3; ++influence) {
+                const int32_t encodedIndex = i32At(memory, indexOffset + vertex * 16 + influence * 4);
+                const float weight = f32At(memory, weightOffset + vertex * 16 + influence * 4);
+                if (!std::isfinite(weight) || weight < -1e-6f) {
+                    error = "GEO vertex has a negative or non-finite bone weight"; return false;
+                }
+                if (weight <= 1e-7f) continue;
+                if (encodedIndex <= 0 || encodedIndex % 4 != 0) {
+                    error = "GEO vertex has an invalid encoded bone-palette offset"; return false;
+                }
+                const size_t paletteSlot = static_cast<size_t>(encodedIndex / 4 - 1);
+                if (paletteSlot >= element.palette.size()) {
+                    error = "GEO vertex bone-palette slot exceeds the element palette"; return false;
+                }
+                vertexSkins[vertex].joints[influence] = element.palette[paletteSlot];
+                vertexSkins[vertex].weights[influence] = weight;
+                sum += weight;
+            }
+            if (std::fabs(sum - 1.0f) > 0.01f) {
+                error = "GEO vertex bone weights do not sum to one"; return false;
+            }
+        }
+    } else {
+        for (size_t vertex = 0; vertex < nloop; ++vertex) {
+            vertexSkins[vertex].joints[0] = 0;
+            vertexSkins[vertex].weights[0] = 1.0f;
+        }
+    }
+
     sourceVertices += nloop;
     for (size_t i = 2; i < nloop; ++i) {
         const int32_t stripFlag = i32At(memory, uvOffset + i * 16 + 8);
@@ -127,7 +183,8 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         if (out.triangleCount + 2 > kMaxOutputTriangles) {
             error = "GEO mesh exceeds output triangle safety limit"; return false;
         }
-        if (!emitTriangle(positions[i - 2], positions[i - 1], positions[i], out, error)) return false;
+        if (!emitTriangle(positions[i - 2], positions[i - 1], positions[i],
+                          vertexSkins[i - 2], vertexSkins[i - 1], vertexSkins[i], out, error)) return false;
         ++sourceTriangles;
     }
 
@@ -271,6 +328,14 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
     cursor += 8;
     if (!rangeOk(length,cursor,localBoneCount)) { error = "truncated GEO local-bone palette"; return false; }
     element.palette.assign(data+cursor,data+cursor+localBoneCount);
+    if (!out.skeleton.empty()) {
+        for (uint8_t boneId : element.palette) {
+            if (boneId >= out.skeleton.size()) {
+                error = "GEO local palette references a bone outside the decoded GEO bone table";
+                return false;
+            }
+        }
+    }
     cursor += localBoneCount;
     uint32_t vifCount;
     if (!readU32(data,length,cursor,vifCount) || vifCount > kMaxStreams) { error="invalid GEO VIF stream count"; return false; }
@@ -359,6 +424,28 @@ bool Ps2GeoMeshReader::decode(const uint8_t* input, size_t inputSize, ObjMesh& o
         boneTableEnd=matchedOffset;
         alternateFraming=true;
     }
+    if (countedBoneTable && prefixCount > 0) {
+        out.skeleton.resize(prefixCount);
+        std::vector<bool> seen(prefixCount, false);
+        for (uint32_t record = 0; record < prefixCount; ++record) {
+            const size_t offset = 0x1c + static_cast<size_t>(record) * kBoneRecordBytes;
+            uint32_t boneIndex = 0;
+            if (!readU32(data, length, offset, boneIndex) || boneIndex >= prefixCount || seen[boneIndex]) {
+                error = "GEO bone table has an invalid or duplicate stored bone index";
+                out = {}; return false;
+            }
+            seen[boneIndex] = true;
+            auto& bone = out.skeleton[boneIndex];
+            for (size_t value = 0; value < 16; ++value) {
+                if (!readF32(data, length, offset + 4 + value * 4,
+                             bone.inverseGlobalBindMatrix[value])) {
+                    error = "GEO inverse-bind matrix contains a non-finite value";
+                    out = {}; return false;
+                }
+            }
+        }
+    }
+
     size_t cursor=boneTableEnd+8;
     uint32_t elementCount;
     if (!readU32(data,length,cursor,elementCount) || elementCount==0 || elementCount>kMaxElements) {

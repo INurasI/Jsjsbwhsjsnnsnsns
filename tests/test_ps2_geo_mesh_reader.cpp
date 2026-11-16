@@ -1,5 +1,7 @@
 #include "resources/ps2_geo_mesh_reader.h"
+#include "resources/ps2_skinning.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -19,15 +21,28 @@ void putI32(std::vector<uint8_t>& out, int32_t value) { putU32(out, static_cast<
 void putF32(std::vector<uint8_t>& out, float value) {
     uint32_t bits; std::memcpy(&bits,&value,sizeof(bits)); putU32(out,bits);
 }
+void patchU32(std::vector<uint8_t>& out, size_t offset, uint32_t value) {
+    for (unsigned i=0;i<4;++i) out[offset+i]=static_cast<uint8_t>(value>>(8*i));
+}
+void patchF32(std::vector<uint8_t>& out, size_t offset, float value) {
+    uint32_t bits; std::memcpy(&bits,&value,sizeof(bits)); patchU32(out,offset,bits);
+}
 void command(std::vector<uint8_t>& out, uint8_t code, uint8_t count, uint16_t immediate) {
     putU32(out,(uint32_t(code)<<24)|(uint32_t(count)<<16)|immediate);
 }
 
 std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
     std::vector<uint8_t> geo(0x1c,0);
-    geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 33 : 0));
-    if (skinned && !alternate) geo.resize(0x1c+33*72,0);
-    else if (alternate) geo.resize(0x20,0);
+    geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
+    if (skinned && !alternate) {
+        geo.resize(0x1c+3*72,0);
+        for (uint32_t bone=0;bone<3;++bone) {
+            const size_t offset=0x1c+bone*72;
+            patchU32(geo,offset,bone);
+            patchF32(geo,offset+4,1.0f); patchF32(geo,offset+4+5*4,1.0f);
+            patchF32(geo,offset+4+10*4,1.0f); patchF32(geo,offset+4+15*4,1.0f);
+        }
+    } else if (alternate) geo.resize(0x20,0);
     const size_t bufferStart=geo.size();
     putU32(geo,0); // exact element-data buffer size, patched below
     putU32(geo,0xF0CEFACEu);
@@ -43,6 +58,12 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
     command(vif,0x6c,3,0x8000); // three-qword GIF header at VU 0; NLOOP lives at byte 32
     for (int i=0;i<12;++i) putF32(vif,0);
     vif[8+4+32]=3;
+    if (skinned) {
+        command(vif,0x6c,3,0x8003); // 3 V4_32 index rows at VU address 0x03
+        for (int i=0;i<3;++i) { putI32(vif,4); putI32(vif,8); putI32(vif,0); putI32(vif,0); }
+        command(vif,0x6c,3,0x802b); // 3 V4_32 weight rows at VU address 0x2b
+        for (int i=0;i<3;++i) { putF32(vif,0.75f); putF32(vif,0.25f); putF32(vif,0); putF32(vif,0); }
+    }
     const uint16_t positionAddress=static_cast<uint16_t>(skinned?0x8053:0x8003);
     const uint16_t uvAddress=static_cast<uint16_t>(skinned?0x807b:0x8043);
     const uint16_t normalAddress=static_cast<uint16_t>(skinned?0x80a3:0x8083);
@@ -58,6 +79,7 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false) {
     for (int8_t v:normals) vif.push_back(static_cast<uint8_t>(v));
     command(vif,0x17,0,0);
     putU32(vif,0); putU32(vif,0); putU32(vif,0); // three legal NOPs for REF alignment
+    while (vif.size() >= 8 && (vif.size()-8)%16) putU32(vif,0); // align REF QWC
     if (vif.size()<8 || (vif.size()-8)%16) return {};
     const std::vector<uint8_t> vifStream(vif.begin()+8,vif.end());
     putU32(geo,1);
@@ -87,6 +109,42 @@ int main(int argc,char** argv) {
     }
     if (mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.vertices.size()!=36 ||
         mesh.boundsMax[0]!=1.0f || mesh.boundsMax[2]!=1.0f) return 2;
+    if (mesh.boneIndices.size()!=6 || mesh.boneWeights.size()!=6 ||
+        mesh.boneIndices[0][0]!=1 || mesh.boneIndices[0][1]!=2 ||
+        std::fabs(mesh.boneWeights[0][0]-0.75f)>1e-6f ||
+        std::fabs(mesh.boneWeights[0][1]-0.25f)>1e-6f) return 8;
+    tmnt::resources::Ps2CpuSkinner skinner;
+    // Verify hierarchical global-pose composition and inverse-bind cancellation
+    // independently of the sample rig: bind child is at x=1, posed root moves +2.
+    std::vector<tmnt::resources::ObjMesh::Bone> testRig(2);
+    std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> localBind(2), localPose(2), skinMatrices;
+    for (auto& matrix:localBind) { matrix.fill(0.0f); matrix[0]=matrix[5]=matrix[10]=matrix[15]=1.0f; }
+    for (auto& matrix:localPose) { matrix.fill(0.0f); matrix[0]=matrix[5]=matrix[10]=matrix[15]=1.0f; }
+    testRig[0].parentIndex=-1;
+    testRig[0].inverseGlobalBindMatrix=localBind[0];
+    testRig[1].parentIndex=0;
+    localBind[1][12]=1.0f;
+    testRig[1].inverseGlobalBindMatrix[0]=testRig[1].inverseGlobalBindMatrix[5]=
+        testRig[1].inverseGlobalBindMatrix[10]=testRig[1].inverseGlobalBindMatrix[15]=1.0f;
+    testRig[1].inverseGlobalBindMatrix[12]=-1.0f;
+    localPose[0][12]=2.0f;
+    localPose[1][12]=1.0f;
+    if (!skinner.buildSkinMatrices(testRig,localBind,skinMatrices,error) ||
+        std::fabs(skinMatrices[1][12])>1e-6f) return 15;
+    if (!skinner.buildSkinMatrices(testRig,localPose,skinMatrices,error) ||
+        std::fabs(skinMatrices[1][12]-2.0f)>1e-6f) return 16;
+    testRig[1].parentIndex=1;
+    if (skinner.buildSkinMatrices(testRig,localPose,skinMatrices,error) || !skinMatrices.empty()) return 17;
+    std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> pose(3);
+    for (auto& matrix:pose) { matrix.fill(0.0f); matrix[0]=matrix[5]=matrix[10]=matrix[15]=1.0f; }
+    pose[1][12]=1.0f; pose[2][13]=2.0f;
+    tmnt::resources::ObjMesh posed;
+    if (!skinner.apply(mesh,pose,posed,error) ||
+        std::fabs(posed.vertices[0]-0.75f)>1e-6f ||
+        std::fabs(posed.vertices[1]-0.5f)>1e-6f ||
+        std::fabs(posed.vertices[2])>1e-6f) {
+        std::cerr << "CPU skinning fixture failed: " << error << '\n'; return 9;
+    }
     const auto unskinned=makeSyntheticGeo(false,false);
     if (!reader.decode(unskinned.data(),unskinned.size(),mesh,error) || mesh.sourceVertexCount!=3) return 6;
     const auto alternate=makeSyntheticGeo(false,true);
@@ -113,6 +171,25 @@ int main(int argc,char** argv) {
             if (mesh.sourceVertexCount!=item.vertices || mesh.triangleCount/2!=item.stripTriangles) {
                 std::cerr << "unexpected GEO counts for " << argv[arg] << ": vertices=" << mesh.sourceVertexCount
                           << " triangles=" << mesh.triangleCount/2 << '\n'; return 5;
+            }
+            if (std::string(item.suffix)=="BlackGator.geo") {
+                if (mesh.boneIndices.size()!=mesh.vertices.size()/6 ||
+                    mesh.boneWeights.size()!=mesh.vertices.size()/6) return 10;
+                for (size_t vertex=0;vertex<mesh.boneWeights.size();++vertex) {
+                    float sum=0.0f;
+                    for (size_t influence=0;influence<4;++influence) {
+                        const float weight=mesh.boneWeights[vertex][influence];
+                        sum+=weight;
+                        if (weight>1e-7f && mesh.boneIndices[vertex][influence]>=33) return 11;
+                    }
+                    if (std::fabs(sum-1.0f)>0.01f) return 12;
+                }
+                std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> bindPose(33);
+                for (auto& matrix:bindPose) { matrix.fill(0.0f); matrix[0]=matrix[5]=matrix[10]=matrix[15]=1.0f; }
+                tmnt::resources::ObjMesh rebound;
+                if (!skinner.apply(mesh,bindPose,rebound,error) || rebound.vertices.size()!=mesh.vertices.size()) return 13;
+                for (size_t i=0;i<mesh.vertices.size();++i)
+                    if (std::fabs(rebound.vertices[i]-mesh.vertices[i])>1e-5f) return 14;
             }
         }
     }

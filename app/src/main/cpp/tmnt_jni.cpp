@@ -28,6 +28,8 @@
 #include "resources/wavefront_obj_reader.h"
 #include "resources/ps2_geo_mesh_reader.h"
 #include "resources/ps2_iso_geo_loader.h"
+#include "resources/ps2_skeleton_reader.h"
+#include "resources/ps2_animation_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -203,7 +205,7 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject
         g_originalMeshLoaded = true;
         std::ostringstream message;
         message << "Loaded original PS2 GEO: " << g_originalMesh.sourceVertexCount << " vertices, "
-                << g_originalMesh.triangleCount / 2 << " strip triangles. Bind-pose mesh only; no animation/materials.";
+                << g_originalMesh.triangleCount / 2 << " strip triangles. GEO skin influences decoded; static bind pose, no animation/materials.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("GEO import failed safely: " + std::string(exc.what())).c_str());
@@ -223,9 +225,13 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
         tmnt::resources::Ps2IsoGeoLoadReport report;
         std::string error;
         tmnt::resources::Ps2IsoGeoLoader loader;
+        const uint32_t modelKey = static_cast<uint32_t>(geoKey) == tmnt::resources::Ps2SkeletonReader::kBlackGatorGeoKey
+            ? tmnt::resources::Ps2SkeletonReader::kBlackGatorModelKey : 0;
         if (!loader.load(static_cast<int>(fd), static_cast<uint64_t>(imageBytes),
                          static_cast<uint32_t>(resourceIndex), static_cast<uint32_t>(geoKey),
-                         candidate, report, error))
+                         candidate, report, error, modelKey,
+                         tmnt::resources::Ps2SkeletonReader::kBlackGatorBoneReferencesOffset,
+                         modelKey == 0 ? 0 : tmnt::resources::Ps2AnimationReader::kBlackGatorActionKitKey))
             return env->NewStringUTF(("GEO import failed: " + error).c_str());
         std::lock_guard<std::mutex> lock(g_gameMutex);
         g_originalMesh = std::move(candidate);
@@ -233,7 +239,10 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
         std::ostringstream message;
         message << "Loaded original PS2 GEO directly from ISO resource " << report.resourceIndex << ": "
                 << g_originalMesh.sourceVertexCount << " vertices, " << g_originalMesh.triangleCount / 2
-                << " strip triangles; ISO was not copied to app storage. Static bind-pose geometry only.";
+                << " strip triangles; " << report.skeletonBoneCount << " skeleton bones, "
+                << report.animationClipCount << " candidate clips, " << report.uniqueAnimationListCount
+                << " unique EVE lists (" << report.uniqueAnimationTrackCount << " tracks, "
+                << report.uniqueAnimationKeyCount << " keys) parsed directly from ISO. Playback is not connected yet.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("GEO import failed safely: " + std::string(exc.what())).c_str());
