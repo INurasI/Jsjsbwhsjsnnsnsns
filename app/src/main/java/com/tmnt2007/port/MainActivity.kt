@@ -1,6 +1,7 @@
 package com.tmnt2007.port
 
 import android.app.AlertDialog
+import android.app.ProgressDialog
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -227,7 +228,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) appendReport("Запуск оригинального уровня отменён.") else {
-            reportView.text = "Читаю выбранный оригинальный ресурс сцены и модель Turtle из PS2 ISO через SAF fd; образ не копируется…"
+            reportView.text = "Читаю сцену и модель из выбранного ISO. Образ не копируется; чтение может занять некоторое время…"
+            reportView.post { (reportView.parent as? ScrollView)?.fullScroll(View.FOCUS_UP) }
+            val loading = ProgressDialog.show(
+                this, "Загрузка сцены PS2",
+                "Читаю и декодирую выбранные ресурсы ISO…", true, false
+            )
             scanExecutor.execute {
                 val result = try {
                     contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -240,8 +246,20 @@ class MainActivity : ComponentActivity() {
                 }
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
+                        if (loading.isShowing) loading.dismiss()
                         reportView.text = result
-                        if (result.startsWith("Loaded original PS2 scene candidate")) showOriginalMeshViewer()
+                        reportView.post { (reportView.parent as? ScrollView)?.fullScroll(View.FOCUS_UP) }
+                        if (result.startsWith("Loaded original PS2 scene candidate")) {
+                            showOriginalMeshViewer()
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle("Сценаны жүктеу аяқталмады")
+                                .setMessage(result)
+                                .setPositiveButton("Жабу", null)
+                                .show()
+                        }
+                    } else if (loading.isShowing) {
+                        loading.dismiss()
                     }
                 }
             }
@@ -254,17 +272,41 @@ class MainActivity : ComponentActivity() {
             setText(pendingLevelResourceIndex.toString())
             hint = "Индекс ресурса уровня"
         }
+        val turtleResourceField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(pendingGeoResourceIndex.toString())
+            hint = "Ресурс TURTLES.BF с персонажем"
+        }
+        val turtleKeyField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText("0x${pendingGeoFileEntryKey.toString(16)}")
+            hint = "GEO FileEntry key"
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+            addView(resourceField)
+            addView(turtleResourceField)
+            addView(turtleKeyField)
+        }
         AlertDialog.Builder(this)
             .setTitle("Загрузить исходную сцену PS2")
-            .setMessage("По имеющимся данным ресурс 1245 содержит GAO 0104_Ascension_TEC_PORTAL_TrainingGrounds; это кандидат сцены, не подтверждённый полный уровень. Дополнительно загружается исходная Turtle GEO из ресурса 35. ISO читается через SAF-дескриптор без полной копии.")
-            .setView(resourceField)
+            .setMessage("Ресурс 1245 — кандидат Training Grounds, не подтверждённый полный уровень. Укажите также ресурс и GEO key персонажа. Для уже проверенного Black Gator используйте ресурс 13 и key 0x8100020f (33 candidate clips). ISO читается напрямую; загрузка покажет индикатор.")
+            .setView(fields)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Выбрать PS2 ISO") { _, _ ->
                 val index = resourceField.text.toString().trim().toIntOrNull()
-                if (index == null || index !in 0..99_999) {
-                    appendReport("Неверный индекс ресурса уровня.")
+                val turtleResource = turtleResourceField.text.toString().trim().toIntOrNull()
+                val rawKey = turtleKeyField.text.toString().trim().removePrefix("0x").removePrefix("0X")
+                val turtleKey = rawKey.toLongOrNull(16)
+                if (index == null || index !in 0..99_999 ||
+                    turtleResource == null || turtleResource !in 0..99_999 ||
+                    turtleKey == null || turtleKey !in 0..0xffffffffL) {
+                    appendReport("Неверный индекс уровня, ресурс персонажа или GEO key.")
                 } else {
                     pendingLevelResourceIndex = index
+                    pendingGeoResourceIndex = turtleResource
+                    pendingGeoFileEntryKey = turtleKey
                     pickOriginalPs2Level.launch(arrayOf("*/*"))
                 }
             }
