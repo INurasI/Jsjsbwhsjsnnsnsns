@@ -19,14 +19,14 @@ Research and development toward a native ARM64 Android port of TMNT (2007), with
 | Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
 | Original mesh rendering | Bounded native PS2 GEO subset + OBJ import and GLES2 render path; GEO bone influences preserved, separate CPU skinning kernel host-tested, Android pose remains static |
 | Black Gator skeleton extraction | Known ISO/GEO key path reconstructs 33 GAO parent links/local binds and validates against GEO inverse binds; runtime animation still absent |
-| Animation research/runtime data path | Native selected-ISO loader is wired to parse candidate Black Gator ACT/EVE data into 33 in-memory clips (31 unique lists, 11,455 unique keys); host-tested, not yet device-tested or played |
-| Native GLES mesh viewer | User confirmed original GEO rendered on an Android phone; static geometry only, device model/GPU not recorded |
+| Animation research/runtime data path | Native selected-ISO loader parses candidate Black Gator ACT/EVE data into 33 in-memory clips (31 unique lists, 1,207 tracks, 11,455 keys); user confirmed parsing/report counts on device, but pose evaluation/playback is not connected |
+| Native GLES mesh viewer | User confirmed original GEO rendered from ISO on an Android phone (1,669 vertices / 1,181 strip triangles) and showed two orbit views; static geometry only, device model/GPU not recorded |
 | PS2 input analysis | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports SOUNDPS2.FAT and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
 | Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
 | Original game content | User has a full local PS2 ISO with `TURTLES.BF`, `SOUNDPS2.BIG/.FAT`, `MODULES`, and `VIDEO`; assets are not uploaded to this repository |
 | PC assets | Header-prefix diagnostics are enabled; Unshield table parsing is paused during device crash investigation, and CAB payload extraction/Jade decoding remain |
 | Sound/video | `sound.big`/`.fat` are identified by metadata; decoding/playback is not integrated |
-| Testing | ARM64 debug APK built by GitHub Actions; user confirmed direct-ISO GEO rendering on an Android phone; broader device/input testing pending |
+| Testing | ARM64 preview APK built by GitHub Actions and verified for direct-ISO GEO rendering plus ACT/EVE catalog parsing on the user's phone; broader device testing and animation playback remain pending |
 
 The scan report's `CrackFIX/TMNTGame.exe` is a 32-bit Windows PE executable. Its presence does not make the game native or reveal the CAB payloads: the scan only recorded names and sizes. The user's installation also contains `data1.cab` and `data2.cab`; their contents have not yet been read. A true game port still needs the game data to be extracted/decoded and the Jade-specific assets, scenes, animation and gameplay to be implemented or reverse-engineered.
 
