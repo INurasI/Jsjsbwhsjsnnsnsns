@@ -182,7 +182,7 @@ bool testGameLoop(std::string& detail) {
     }
     for (int i = 0; i < 30; ++i) loop.input().onTouchDown(0, 0.33f, 0.78f);
     for (int i = 0; i < 30; ++i) loop.step();
-    if (loop.gameplay().playerPos().x <= 0.1f) { detail = "loop move failed"; return false; }
+    if (loop.gameplay().playerPos().x >= -0.1f) { detail = "screen-right loop movement failed"; return false; }
     loop.input().onTouchDown(1, 0.66f, 0.78f); loop.step(); loop.input().onTouchUp(1);
     int landed = -1;
     for (int i = 0; i < 200; ++i) { loop.step(); if (loop.gameplay().playerPos().y <= 0) { landed = i; break; } }

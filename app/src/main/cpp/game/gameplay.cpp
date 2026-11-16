@@ -33,12 +33,13 @@ void Gameplay::tick(float dt, const tmnt::input::InputState& input){
     specialWasDown_ = input.special;
     specialTimer_ = std::max(0.0f, specialTimer_ - safeDt);
 
-    // Third-person relative movement: stick forward follows the camera yaw.
-    const float localX = input.move.x;
+    // Movement is relative to the camera's screen axes. With this renderer's
+    // camera convention, screen-right points toward negative world X at yaw 0.
+    const float localRight = input.move.x;
     const float localForward = -input.move.y;
     const float c = std::cos(cameraYaw_), s = std::sin(cameraYaw_);
-    float worldX = localX * c + localForward * s;
-    float worldForward = -localX * s + localForward * c;
+    float worldX = -localRight * c - localForward * s;
+    float worldForward = -localRight * s + localForward * c;
     const float magnitude = std::sqrt(worldX*worldX + worldForward*worldForward);
     if (magnitude > 1.0f) { worldX /= magnitude; worldForward /= magnitude; }
     const float speed = dodgeTimer_ > 0.0f ? 9.0f : 4.0f;

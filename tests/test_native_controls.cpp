@@ -57,6 +57,18 @@ int main() {
     state = input.tick();
     if (state.attack || !near(state.move.x, 0)) return 10;
 
+    // A positive stick X is screen-right; the mirrored native camera basis maps
+    // this to negative world X when the camera is at yaw zero.
+    tmnt::game::Gameplay moveRight(InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
+    InputState lateral;
+    lateral.move = {1.0f, 0.0f};
+    moveRight.tick(1.0f / 60.0f, lateral);
+    if (moveRight.playerPos().x >= 0.0f) return 11;
+    tmnt::game::Gameplay moveLeft(InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
+    lateral.move.x = -1.0f;
+    moveLeft.tick(1.0f / 60.0f, lateral);
+    if (moveLeft.playerPos().x <= 0.0f) return 12;
+
     // Verify gameplay consumes camera-relative move and rising-edge dodge/special inputs.
     tmnt::game::Gameplay gameplay(InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
     InputState action;
@@ -64,11 +76,11 @@ int main() {
     action.camera = {1, 0};
     action.dodge = true;
     gameplay.tick(1.0f / 60.0f, action);
-    if (!gameplay.dodging() || gameplay.cameraYaw() <= 0 || gameplay.playerPos().z <= 0) return 11;
+    if (!gameplay.dodging() || gameplay.cameraYaw() <= 0 || gameplay.playerPos().z <= 0) return 13;
     action.dodge = false;
     action.special = true;
     gameplay.tick(1.0f / 60.0f, action);
-    if (!gameplay.specialActive()) return 12;
+    if (!gameplay.specialActive()) return 14;
 
     std::cout << "Native controls tests passed: aspect ratio, independent multitouch, actions, gamepad, dodge and camera-relative movement\n";
     return 0;

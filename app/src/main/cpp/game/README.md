@@ -28,4 +28,8 @@
 `nativeLoopInit`, `nativeLoopStep`, `nativeLoopPerfReport`,
 `nativeLoopSetSavePath`, `nativeLoopSetAudio`, `nativeLoopLoadSave`.
 
+## Native preview movement axes
+
+Left-stick horizontal movement follows screen directions, not raw world-axis signs: with camera yaw zero, pressing right moves along negative world X because the preview camera's visible right vector is `-X`; pressing left moves along positive world X. Forward movement is rotated with camera yaw. Regression coverage checks both lateral directions and camera-relative forward movement.
+
 See `docs/ARCHITECTURE.md` §4.1 and `docs/TESTING.md` for test coverage.
