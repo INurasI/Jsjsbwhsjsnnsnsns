@@ -383,9 +383,15 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
         tmnt::resources::ObjMesh turtle;
         tmnt::resources::Ps2IsoGeoLoadReport turtleReport;
         tmnt::resources::Ps2IsoGeoLoader geoLoader;
+        const uint32_t turtleKey = static_cast<uint32_t>(turtleGeoKey);
+        const uint32_t animationModelKey = turtleKey == tmnt::resources::Ps2SkeletonReader::kBlackGatorGeoKey
+            ? tmnt::resources::Ps2SkeletonReader::kBlackGatorModelKey : 0;
         if (!geoLoader.load(static_cast<int>(fd), static_cast<uint64_t>(imageBytes),
-                            static_cast<uint32_t>(turtleResource), static_cast<uint32_t>(turtleGeoKey),
-                            turtle, turtleReport, error))
+                            static_cast<uint32_t>(turtleResource), turtleKey,
+                            turtle, turtleReport, error, animationModelKey,
+                            tmnt::resources::Ps2SkeletonReader::kBlackGatorBoneReferencesOffset,
+                            animationModelKey == 0 ? 0 :
+                                tmnt::resources::Ps2AnimationReader::kBlackGatorActionKitKey))
             return env->NewStringUTF(("Scene candidate decoded, but Turtle model import failed: " + error).c_str());
 
         std::lock_guard<std::mutex> lock(g_gameMutex);
@@ -403,7 +409,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
         message << "Loaded original PS2 scene candidate resource " << sceneReport.resourceIndex
                 << ": " << sceneReport.sceneInstances << " candidate GAO/GEO placements, "
                 << sceneReport.geoDecoded << "/" << sceneReport.geoCandidates << " GEO meshes decoded; "
-                << "Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices. ";
+                << "Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices, "
+                << turtleReport.skeletonBoneCount << " bones and "
+                << turtleReport.animationClipCount << " candidate animation clips. ";
         if (sceneReport.hasStartPoint) message << "Spawned at the level STARTPOINT. ";
         else message << "No STARTPOINT transform was decoded; spawn is at origin. ";
         message << "Materials/textures and scripted collision/AI are not loaded yet.";
@@ -438,8 +446,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameGetCandidateAnimationClipCount(JNI
 JNIEXPORT jboolean JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSetCandidateAnimation(JNIEnv*, jobject, jboolean enabled) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
-    const bool available = !g_levelSceneLoaded && !g_originalMesh.skeleton.empty() &&
-                           !g_originalMesh.animations.empty();
+    const bool available = !g_originalMesh.skeleton.empty() && !g_originalMesh.animations.empty();
     g_showCandidateAnimation = enabled == JNI_TRUE && available;
     if (g_showCandidateAnimation) {
         g_showBindSkinning = false;
@@ -487,7 +494,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     g_modelPitch = std::clamp(g_modelPitch - state.camera.y * 1.5f * frameDt, -0.75f, 0.85f);
     // Third-person follow camera; left-stick is movement, not viewer zoom.
     g_modelDistance = 4.2f;
-    if (g_showCandidateAnimation && !g_levelSceneLoaded &&
+    if (g_showCandidateAnimation &&
         g_candidateAnimationClip < g_originalMesh.animations.size()) {
         const auto& clip = g_originalMesh.animations[g_candidateAnimationClip];
         g_candidateAnimationSeconds += frameDt;
@@ -562,6 +569,9 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
             }
             // Original Turtle GEO, in source units, follows the native player state.
+            const tmnt::resources::ObjMesh& playerMesh =
+                g_showCandidateAnimation && g_candidateAnimationReady
+                    ? g_candidateAnimatedMesh : g_originalMesh;
             const float bottom = g_originalMesh.boundsMin[2];
             float playerModel[16] = {
                 1,0,0,0, 0,0,-1,0, 0,1,0,0,
@@ -573,10 +583,10 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
             glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
-                                  g_originalMesh.vertices.data());
+                                  playerMesh.vertices.data());
             glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
-                                  g_originalMesh.vertices.data() + 3);
-            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(g_originalMesh.vertices.size() / 6));
+                                  playerMesh.vertices.data() + 3);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(playerMesh.vertices.size() / 6));
         } else {
             const tmnt::resources::ObjMesh& renderMesh =
                 g_showCandidateAnimation && g_candidateAnimationReady ? g_candidateAnimatedMesh :
@@ -604,7 +614,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         const auto& skeletonSegments = g_showCandidateAnimation && g_candidateAnimationReady &&
                                        !g_candidateSkeletonSegments.empty()
             ? g_candidateSkeletonSegments : g_bindSkeletonSegments;
-        if (!g_levelSceneLoaded && g_showSkeletonOverlay && !skeletonSegments.empty()) {
+        if (g_showSkeletonOverlay && !skeletonSegments.empty()) {
             std::vector<float> lineVertices;
             lineVertices.reserve(skeletonSegments.size() * 12);
             for (const auto& segment : skeletonSegments) {
