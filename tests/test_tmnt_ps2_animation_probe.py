@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from tmnt_ps2_animation_probe import (MAGIC, build_report, decode_compressed_quaternion10,
-                                     parse_list, read_records)  # noqa: E402
+from tmnt_ps2_animation_probe import (MAGIC, build_report, compare_candidate_vector_curves,
+                                     decode_compressed_quaternion10, parse_list,
+                                     read_records)  # noqa: E402
 
 
 class TmntPs2AnimationProbeTests(unittest.TestCase):
@@ -62,6 +63,17 @@ class TmntPs2AnimationProbeTests(unittest.TestCase):
         self.assertEqual(roots[1]["action_payload_size_counts"], {"68": 1})
         self.assertEqual(roots[1]["transition_array_count_counts"], {"1": 1})
         self.assertEqual(roots[1]["actions"][0]["transition_counts"], [1])
+        self.assertEqual(roots[0]["gizmo0_vs_actor_root_float3_curve_comparison"]["compared_action_count"], 0)
+
+    def test_compares_candidate_root_curves_with_linear_sampling(self) -> None:
+        gizmo_curve = [(0, (1.0, 2.0, 3.0)), (5, (1.0, 4.0, 3.0)), (10, (1.0, 6.0, 3.0))]
+        actor_curve = [(0, (1.0, 2.0, 2.5)), (10, (1.0, 6.0, 2.5))]
+        result = compare_candidate_vector_curves(gizmo_curve, actor_curve)
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result["sample_count"], 3)
+        self.assertAlmostEqual(result["residual_rms"], 0.0, delta=1e-9)
+        self.assertEqual(result["mean_offset"], [0.0, 0.0, 0.5])
 
     def test_decodes_known_identity_quaternion_word(self) -> None:
         quaternion = decode_compressed_quaternion10(0xE0080200)

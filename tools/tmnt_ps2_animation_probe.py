@@ -6,9 +6,11 @@ serialization follow the external Ray1Map Jade/TMNT serializer as a candidate
 schema and should not be generalized without validating the game build.
 """
 import argparse
+import bisect
 import collections
 import json
 import math
+import statistics
 import struct
 from pathlib import Path
 
@@ -186,6 +188,90 @@ def decode_compressed_quaternion10(word):
     if not math.isfinite(length) or length < 1e-12:
         raise ValueError("compressed quaternion has invalid length")
     return tuple(value / length for value in quat)
+
+
+def compare_candidate_vector_curves(gizmo_curve, actor_curve):
+    """Compare two candidate float3 curves using frame accumulation + linear sampling.
+
+    This reports numerical similarity only; the input curve labels do not assert
+    that either raw gizmo is actually a bone or actor transform.
+    """
+    if not gizmo_curve or not actor_curve:
+        return None
+    start = max(gizmo_curve[0][0], actor_curve[0][0])
+    end = min(gizmo_curve[-1][0], actor_curve[-1][0])
+    actor_frames = [point[0] for point in actor_curve]
+    samples = []
+    for frame, value in gizmo_curve:
+        if not start <= frame <= end:
+            continue
+        right = bisect.bisect_right(actor_frames, frame)
+        if right == 0:
+            sampled = actor_curve[0][1]
+        elif right >= len(actor_curve):
+            sampled = actor_curve[-1][1]
+        else:
+            f0, v0 = actor_curve[right - 1]
+            f1, v1 = actor_curve[right]
+            fraction = (frame - f0) / (f1 - f0) if f1 > f0 else 1.0
+            sampled = tuple(a + (b - a) * fraction for a, b in zip(v0, v1))
+        samples.append(tuple(a - b for a, b in zip(value, sampled)))
+    if not samples:
+        return None
+    offset = tuple(statistics.mean(row[axis] for row in samples) for axis in range(3))
+    residual_rms = math.sqrt(statistics.mean(
+        sum((row[axis] - offset[axis]) ** 2 for axis in range(3)) for row in samples
+    ))
+    return {"sample_count": len(samples), "mean_offset": list(offset), "residual_rms": residual_rms}
+
+
+def _candidate_root_translation_comparison(records, actions):
+    comparisons = []
+    ambiguous = 0
+    for action in actions:
+        by_gizmo = {0: [], 0xFFFF: []}
+        list_keys = list(dict.fromkeys(int(value, 16) for value in action["track_list_refs"]))
+        for list_key in list_keys:
+            payload = records.get(list_key)
+            if payload is None:
+                continue
+            _, parsed = parse_list(payload)
+            for track in parsed["tracks"]:
+                if track["gizmo"] not in by_gizmo:
+                    continue
+                elapsed = 0
+                points = []
+                for event in track["events"]:
+                    if (event["event_type"] == 2 and event["interpolation_type"] == 1
+                            and event["value_size"] == 12 and event["value_offset"] is not None):
+                        vector = struct.unpack_from("<3f", payload, event["value_offset"])
+                        if all(math.isfinite(value) for value in vector):
+                            points.append((elapsed, vector))
+                    elapsed += event["frames_word"] & 0x7FFF
+                if points:
+                    by_gizmo[track["gizmo"]].append(points)
+        if len(by_gizmo[0]) > 1 or len(by_gizmo[0xFFFF]) > 1:
+            ambiguous += 1
+            continue
+        if len(by_gizmo[0]) != 1 or len(by_gizmo[0xFFFF]) != 1:
+            continue
+        comparison = compare_candidate_vector_curves(by_gizmo[0][0], by_gizmo[0xFFFF][0])
+        if comparison is not None:
+            comparisons.append({"action_key": action["action_key"], **comparison})
+
+    residuals = [item["residual_rms"] for item in comparisons]
+    offsets = [item["mean_offset"] for item in comparisons]
+    return {
+        "note": "Candidate numerical comparison only: gizmo 0 float3 keys are compared with a linearly sampled raw gizmo 0xffff curve after cumulative frame interpretation. Similarity does not establish either channel's semantic role or whether both should be applied.",
+        "compared_action_count": len(comparisons),
+        "ambiguous_action_count": ambiguous,
+        "median_residual_rms": statistics.median(residuals) if residuals else None,
+        "mean_residual_rms": statistics.mean(residuals) if residuals else None,
+        "residual_rms_below_0_2_count": sum(value < 0.2 for value in residuals),
+        "residual_rms_below_0_5_count": sum(value < 0.5 for value in residuals),
+        "median_mean_offset": [statistics.median(row[axis] for row in offsets) for axis in range(3)] if offsets else None,
+        "per_action": comparisons,
+    }
 
 
 def build_report(records):
@@ -388,6 +474,7 @@ def build_report(records):
             "aggregate_event_type_counts": {str(k): v for k, v in sorted(event_types.items())},
             "aggregate_interpolation_type_counts": {f"0x{k:04x}": v for k, v in sorted(interpolation_types.items())},
             "type_0x0001_float3_candidate_summary": type1_vector_summary,
+            "gizmo0_vs_actor_root_float3_curve_comparison": _candidate_root_translation_comparison(records, actions),
             "type_0x4010_quaternion10_candidate": quaternion10_summary,
             "frame_min": min(all_frames) if all_frames else None,
             "frame_max": max(all_frames) if all_frames else None,
