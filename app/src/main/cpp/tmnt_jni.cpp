@@ -73,6 +73,7 @@ static tmnt::resources::Ps2JadeScene g_levelScene;
 static bool g_levelSceneLoaded = false;
 static tmnt::resources::ObjMesh g_bindSkinnedMesh;
 static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
+static std::vector<std::array<float, 6>> g_candidateSkeletonSegments;
 static bool g_bindSkinningReady = false;
 static bool g_showBindSkinning = false;
 static float g_bindSkinningMaxPositionDelta = -1.0f;
@@ -95,6 +96,7 @@ static void clearBindDiagnostics() {
     g_candidateAnimationClip = 0;
     g_candidateAnimationSeconds = 0.0f;
     g_bindSkeletonSegments.clear();
+    g_candidateSkeletonSegments.clear();
     g_bindSkinningReady = false;
     g_showBindSkinning = false;
     g_bindSkinningMaxPositionDelta = -1.0f;
@@ -504,12 +506,20 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             skinner.buildSkinMatrices(g_originalMesh.skeleton, localPose, skinMatrices, animationError) &&
             skinner.apply(g_originalMesh, skinMatrices, g_candidateAnimatedMesh, animationError)) {
             g_candidateAnimationReady = true;
+            std::string skeletonError;
+            if (!tmnt::resources::buildPoseSkeletonSegments(g_originalMesh.skeleton, localPose,
+                                                             g_candidateSkeletonSegments,
+                                                             skeletonError)) {
+                g_candidateSkeletonSegments.clear();
+                LOGW("Animated skeleton overlay unavailable: %s", skeletonError.c_str());
+            }
         } else {
             LOGW("Candidate EVE playback stopped safely at frame %u: %s",
                  sampleFrame, animationError.c_str());
             g_candidateAnimationReady = false;
             g_showCandidateAnimation = false;
             g_candidateAnimatedMesh = {};
+            g_candidateSkeletonSegments.clear();
         }
     }
 #ifdef __ANDROID__
@@ -591,10 +601,13 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(renderMesh.vertices.size() / 6));
         }
-        if (!g_levelSceneLoaded && g_showSkeletonOverlay && !g_bindSkeletonSegments.empty()) {
+        const auto& skeletonSegments = g_showCandidateAnimation && g_candidateAnimationReady &&
+                                       !g_candidateSkeletonSegments.empty()
+            ? g_candidateSkeletonSegments : g_bindSkeletonSegments;
+        if (!g_levelSceneLoaded && g_showSkeletonOverlay && !skeletonSegments.empty()) {
             std::vector<float> lineVertices;
-            lineVertices.reserve(g_bindSkeletonSegments.size() * 12);
-            for (const auto& segment : g_bindSkeletonSegments) {
+            lineVertices.reserve(skeletonSegments.size() * 12);
+            for (const auto& segment : skeletonSegments) {
                 for (size_t endpoint = 0; endpoint < 2; ++endpoint) {
                     const size_t offset = endpoint * 3;
                     lineVertices.insert(lineVertices.end(), segment.begin() + offset,

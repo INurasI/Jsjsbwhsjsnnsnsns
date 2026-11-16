@@ -792,10 +792,10 @@ class MainActivity : ComponentActivity() {
         nativeGameSetBindSkinning(false)
         var skeletonVisible = false
         val skeletonToggle = Button(this).apply {
-            text = "Скелет (bind): выкл."
+            text = "Скелет: выкл."
             setOnClickListener {
                 skeletonVisible = !skeletonVisible
-                text = if (skeletonVisible) "Скелет (bind): вкл." else "Скелет (bind): выкл."
+                text = if (skeletonVisible) "Скелет: вкл." else "Скелет: выкл."
                 nativeGameSetSkeletonOverlay(skeletonVisible)
             }
         }

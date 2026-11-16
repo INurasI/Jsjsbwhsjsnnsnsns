@@ -21,23 +21,26 @@ Matrix4 multiply(const Matrix4& a, const Matrix4& b) {
 }
 }
 
-bool buildBindSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
+bool buildPoseSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
+                               const std::vector<Matrix4>& localPose,
                                std::vector<std::array<float, 6>>& segments,
                                std::string& error) {
     segments.clear();
-    if (skeleton.empty() || skeleton.size() > 128) {
-        error = "bind skeleton debug requires 1..128 bones";
+    if (skeleton.empty() || skeleton.size() > 128 || localPose.size() != skeleton.size()) {
+        error = "pose skeleton debug requires 1..128 bones and one local matrix per bone";
         return false;
     }
-    for (const auto& bone : skeleton) {
-        if (!std::all_of(bone.localBindMatrix.begin(), bone.localBindMatrix.end(),
+    for (size_t index = 0; index < skeleton.size(); ++index) {
+        const auto& matrix = localPose[index];
+        if (!std::all_of(matrix.begin(), matrix.end(),
                          [](float value) { return std::isfinite(value); })) {
-            error = "bind skeleton contains a non-finite local matrix";
+            error = "pose skeleton contains a non-finite local matrix";
             return false;
         }
-        if (bone.parentIndex < -1 ||
-            (bone.parentIndex >= 0 && static_cast<size_t>(bone.parentIndex) >= skeleton.size())) {
-            error = "bind skeleton contains an out-of-range parent index";
+        if (skeleton[index].parentIndex < -1 ||
+            (skeleton[index].parentIndex >= 0 &&
+             static_cast<size_t>(skeleton[index].parentIndex) >= skeleton.size())) {
+            error = "pose skeleton contains an out-of-range parent index";
             return false;
         }
     }
@@ -52,9 +55,9 @@ bool buildBindSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
         if (parent >= 0) {
             const size_t parentIndex = static_cast<size_t>(parent);
             if (!self(self, parentIndex)) return false;
-            global[index] = multiply(global[parentIndex], skeleton[index].localBindMatrix);
+            global[index] = multiply(global[parentIndex], localPose[index]);
         } else {
-            global[index] = skeleton[index].localBindMatrix;
+            global[index] = localPose[index];
         }
         state[index] = 2;
         return true;
@@ -62,7 +65,7 @@ bool buildBindSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
     for (size_t index = 0; index < skeleton.size(); ++index) {
         if (!buildGlobal(buildGlobal, index)) {
             segments.clear();
-            error = "bind skeleton hierarchy contains a cycle";
+            error = "pose skeleton hierarchy contains a cycle";
             return false;
         }
     }
@@ -81,11 +84,20 @@ bool buildBindSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
     }
     if (rootCount != 1) {
         segments.clear();
-        error = "bind skeleton debug requires exactly one hierarchy root";
+        error = "pose skeleton debug requires exactly one hierarchy root";
         return false;
     }
     error.clear();
     return true;
+}
+
+bool buildBindSkeletonSegments(const std::vector<ObjMesh::Bone>& skeleton,
+                               std::vector<std::array<float, 6>>& segments,
+                               std::string& error) {
+    std::vector<Matrix4> localPose;
+    localPose.reserve(skeleton.size());
+    for (const auto& bone : skeleton) localPose.push_back(bone.localBindMatrix);
+    return buildPoseSkeletonSegments(skeleton, localPose, segments, error);
 }
 
 } // namespace tmnt::resources

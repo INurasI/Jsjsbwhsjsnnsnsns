@@ -39,6 +39,24 @@ int main() {
         }
     }
 
+    std::vector<std::array<float, 16>> animatedPose;
+    for (const auto& bone : skeleton) animatedPose.push_back(bone.localBindMatrix);
+    animatedPose[0][12] += 5.0f;
+    if (!tmnt::resources::buildPoseSkeletonSegments(skeleton, animatedPose, segments, error) ||
+        segments.size() != 2) {
+        std::cerr << "valid animated pose hierarchy failed: " << error << '\n';
+        return 3;
+    }
+    const std::array<float, 6> expectedAnimatedFirst{6.0f,2.0f,3.0f, 6.5f,1.0f,5.0f};
+    const std::array<float, 6> expectedAnimatedSecond{6.5f,1.0f,5.0f, 4.5f,1.25f,6.0f};
+    for (size_t i = 0; i < 6; ++i) {
+        if (std::fabs(segments[0][i] - expectedAnimatedFirst[i]) > 1e-6f ||
+            std::fabs(segments[1][i] - expectedAnimatedSecond[i]) > 1e-6f) {
+            std::cerr << "animated skeleton segments do not follow posed parent transforms\n";
+            return 4;
+        }
+    }
+
     skeleton[0].parentIndex = 2;
     if (tmnt::resources::buildBindSkeletonSegments(skeleton, segments, error) || error.empty() || !segments.empty()) {
         std::cerr << "cyclic bind hierarchy was not rejected\n";
