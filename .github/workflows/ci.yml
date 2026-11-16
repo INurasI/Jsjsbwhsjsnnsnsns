@@ -21,6 +21,8 @@ jobs:
     # Expensive APK build is manual, or can be requested in a push commit message with [build-apk].
     if: (github.event_name == 'workflow_dispatch' && inputs.build_android_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-apk]'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -72,6 +74,21 @@ jobs:
 
       - name: Run Kotlin SAF scanner tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Publish draft APK for device testing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          sha256sum "$APK" > /tmp/tmnt2007-debug-arm64.sha256
+          gh release create "android-preview-${GITHUB_RUN_ID}" \
+            "$APK" /tmp/tmnt2007-debug-arm64.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --draft \
+            --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
+            --notes "Temporary ARM64 debug APK for device testing. Static PS2 GEO viewer only; not a playable game port."
 
       - name: Gzip build log
         if: always()
