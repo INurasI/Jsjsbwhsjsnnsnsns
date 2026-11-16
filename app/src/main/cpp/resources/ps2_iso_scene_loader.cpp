@@ -6,6 +6,10 @@
 #include "resources/ps2_geo_mesh_reader.h"
 
 #include <algorithm>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -72,6 +76,9 @@ bool Ps2IsoSceneLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceInde
 
     std::vector<Ps2JadeSceneMesh> externalMeshes;
     std::unordered_set<uint32_t> resolvedGeometryKeys;
+    std::unordered_set<uint32_t> foundGeometryKeys;
+    std::map<uint32_t, size_t> matchingEntryTypes;
+    std::map<std::string, size_t> geoParseFailures;
     size_t externalResourcesScanned = 0;
     if (wantedGeometryKeys.size() > Ps2JadeSceneReader::kMaxSceneMeshes) {
         error = "Scene resource references more GEO keys than the bounded 2048-mesh loader supports.";
@@ -103,9 +110,14 @@ bool Ps2IsoSceneLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceInde
                     resolvedGeometryKeys.find(record.key) != resolvedGeometryKeys.end() ||
                     record.payloadOffset > scanDecoded.size() ||
                     record.payloadBytes > scanDecoded.size() - record.payloadOffset) continue;
+                foundGeometryKeys.insert(record.key);
+                ++matchingEntryTypes[record.type];
                 ObjMesh candidate;
                 if (!geoReader.decode(scanDecoded.data() + record.payloadOffset,
-                                      record.payloadBytes, candidate, scanError)) continue;
+                                      record.payloadBytes, candidate, scanError)) {
+                    ++geoParseFailures[scanError];
+                    continue;
+                }
                 resolvedGeometryKeys.insert(record.key);
                 externalMeshes.push_back({record.key, std::move(candidate)});
             }
@@ -118,13 +130,38 @@ bool Ps2IsoSceneLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceInde
         if (!sceneReader.decodeResource(decoded.data(), decoded.size(), scene,
                                         localError, &externalMeshes)) {
             if (entriesParsed && !wantedGeometryKeys.empty()) {
-                error = "Scene resource " + std::to_string(resourceIndex) + " has " +
-                    std::to_string(levelEntries.gameObjects.size()) + " GAO records; resolved " +
-                    std::to_string(resolvedGeometryKeys.size()) + "/" +
-                    std::to_string(wantedGeometryKeys.size()) +
-                    " referenced external GEO keys across " +
-                    std::to_string(externalResourcesScanned) +
-                    " archive resources, but no renderable instances were accepted. Parser: " + localError;
+                std::ostringstream diagnostic;
+                diagnostic << "Scene resource " << resourceIndex << " has "
+                           << levelEntries.gameObjects.size() << " GAO records; archive FileEntry matches "
+                           << foundGeometryKeys.size() << "/" << wantedGeometryKeys.size()
+                           << " referenced GEO keys, but the GEO parser accepted only "
+                           << resolvedGeometryKeys.size() << ". Scanned "
+                           << externalResourcesScanned << " resources. Matched FileEntry types:";
+                if (matchingEntryTypes.empty()) diagnostic << " none";
+                for (const auto& typeCount : matchingEntryTypes)
+                    diagnostic << " 0x" << std::hex << typeCount.first << std::dec
+                               << "=" << typeCount.second;
+                if (!geoParseFailures.empty()) {
+                    diagnostic << ". Common GEO parser rejection:";
+                    size_t shown = 0;
+                    for (const auto& failure : geoParseFailures) {
+                        if (shown++ == 3) break;
+                        diagnostic << " [" << failure.second << "x " << failure.first << "]";
+                    }
+                }
+                std::vector<uint32_t> unresolved;
+                for (uint32_t key : wantedGeometryKeys)
+                    if (resolvedGeometryKeys.find(key) == resolvedGeometryKeys.end())
+                        unresolved.push_back(key);
+                std::sort(unresolved.begin(), unresolved.end());
+                diagnostic << ". Unresolved GEO keys:";
+                const size_t keyLimit = std::min<size_t>(unresolved.size(), 12);
+                for (size_t i = 0; i < keyLimit; ++i)
+                    diagnostic << " 0x" << std::hex << unresolved[i] << std::dec;
+                if (unresolved.size() > keyLimit)
+                    diagnostic << " (and " << unresolved.size() - keyLimit << " more)";
+                diagnostic << ". No renderable instances were accepted. Parser: " << localError;
+                error = diagnostic.str();
             } else {
                 error = localError;
             }
