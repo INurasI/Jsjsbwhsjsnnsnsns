@@ -2,7 +2,7 @@
 
 **Status (2026-11-15):** An ARM64 debug APK was built successfully by GitHub Actions and published as a private prerelease for device testing. The Android APK and Kotlin scanner tests passed; physical-device installation and GEO rendering remain unverified. The original TMNT game itself is not yet playable.
 
-APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43804056939).
+APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43806238464).
 
 ## Stages (from task §10)
 

@@ -75,7 +75,7 @@ jobs:
       - name: Run Kotlin SAF scanner tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Publish draft APK for device testing
+      - name: Publish prerelease APK for device testing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
