@@ -202,6 +202,7 @@ def compare_candidate_vector_curves(gizmo_curve, actor_curve):
     end = min(gizmo_curve[-1][0], actor_curve[-1][0])
     actor_frames = [point[0] for point in actor_curve]
     samples = []
+    sample_frames = []
     for frame, value in gizmo_curve:
         if not start <= frame <= end:
             continue
@@ -215,14 +216,22 @@ def compare_candidate_vector_curves(gizmo_curve, actor_curve):
             f1, v1 = actor_curve[right]
             fraction = (frame - f0) / (f1 - f0) if f1 > f0 else 1.0
             sampled = tuple(a + (b - a) * fraction for a, b in zip(v0, v1))
+        sample_frames.append(frame)
         samples.append(tuple(a - b for a, b in zip(value, sampled)))
     if not samples:
         return None
     offset = tuple(statistics.mean(row[axis] for row in samples) for axis in range(3))
-    residual_rms = math.sqrt(statistics.mean(
-        sum((row[axis] - offset[axis]) ** 2 for axis in range(3)) for row in samples
-    ))
-    return {"sample_count": len(samples), "mean_offset": list(offset), "residual_rms": residual_rms}
+    centered = [tuple(row[axis] - offset[axis] for axis in range(3)) for row in samples]
+    residual_rms = math.sqrt(statistics.mean(sum(value * value for value in row) for row in centered))
+    return {
+        "sample_count": len(samples),
+        "overlap_frame_range": [sample_frames[0], sample_frames[-1]],
+        "mean_offset": list(offset),
+        "first_offset": list(samples[0]),
+        "last_offset": list(samples[-1]),
+        "max_centered_axis_deviation": [max(abs(row[axis]) for row in centered) for axis in range(3)],
+        "residual_rms": residual_rms,
+    }
 
 
 def _candidate_root_translation_comparison(records, actions):

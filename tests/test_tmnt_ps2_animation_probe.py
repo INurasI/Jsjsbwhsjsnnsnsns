@@ -72,8 +72,12 @@ class TmntPs2AnimationProbeTests(unittest.TestCase):
         self.assertIsNotNone(result)
         assert result is not None
         self.assertEqual(result["sample_count"], 3)
+        self.assertEqual(result["overlap_frame_range"], [0, 10])
         self.assertAlmostEqual(result["residual_rms"], 0.0, delta=1e-9)
         self.assertEqual(result["mean_offset"], [0.0, 0.0, 0.5])
+        self.assertEqual(result["first_offset"], [0.0, 0.0, 0.5])
+        self.assertEqual(result["last_offset"], [0.0, 0.0, 0.5])
+        self.assertEqual(result["max_centered_axis_deviation"], [0.0, 0.0, 0.0])
 
     def test_decodes_known_identity_quaternion_word(self) -> None:
         quaternion = decode_compressed_quaternion10(0xE0080200)
