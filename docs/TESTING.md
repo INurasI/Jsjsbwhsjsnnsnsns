@@ -73,6 +73,10 @@ The PS2 GEO viewer and loaded scene now have an opt-in **EVE candidate** toggle 
 
 Automated checks cover the evaluator and skinner on synthetic clips/rigs. CI must additionally pass the ARM64 APK build and Kotlin SAF tests. An actual run against the supplied ISO/device is still required to judge the candidate motion before promoting it to normal gameplay.
 
+## Scene-resource diagnostic and GEO parser expansion (2026-11-15)
+
+The user's device report for scene resource 1245 found 248 GAOs, 76 distinct referenced geometry keys, 16 keys present in indexed FileEntries (262 type-1 occurrences), but only one mesh accepted. The prior diagnostic grouped 255 rejected payloads as a zero/over-limit DMA count and six as masked/V4_5 VIF commands. These are parser-coverage failures, not evidence of a bad ISO. The GEO decoder now accepts masked UNPACKs with STMASK/STCYCL/STMOD/STROW/STCOL semantics, and its per-element DMA chain cap is raised from 64 to 4,096 while retaining payload, tag, stream, mesh, and VU-memory bounds. V4_5 remains explicitly unsupported. Error reporting now distinguishes zero, truncated, and oversized DMA counts and includes the actual oversized count, helping target the remaining layout mismatch. This improves coverage but does not yet prove the 1245 scene will render; the ISO must be rescanned on-device.
+
 ## Cross-resource scene GEO resolution (2026-11-16)
 
 A GAO may reference a GEO FileEntry outside its own compressed TURTLES.BF resource. Scene loading now first resolves local meshes, then—only for unresolved geometry keys—streams the indexed archive resources one at a time, decodes bounded FileEntry streams, and tries the strict GEO reader only on referenced keys. Resolved external meshes are attached to matching GAO placements. Stored/decoded resource and total mesh/vertex caps remain enforced; invalid resources are skipped. The scene UI reports loader failure details rather than treating a named `.gao` or a synthetic test as proof that a real level is supported. Host tests cover attaching an external mesh to its GAO reference; the full resource walk still needs device verification on the user's ISO.

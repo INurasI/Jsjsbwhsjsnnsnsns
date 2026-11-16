@@ -18,6 +18,7 @@ constexpr size_t kBoneRecordBytes = 72;
 constexpr size_t kVuMemoryBytes = 0x4000;
 constexpr uint32_t kMaxBones = 4096;
 constexpr uint32_t kMaxElements = 128;
+constexpr uint32_t kMaxDmaProgramsPerElement = 4096;
 constexpr uint32_t kMaxStreams = 64;
 constexpr uint32_t kMaxStreamBytes = 64u * 1024u * 1024u;
 constexpr size_t kMaxOutputTriangles = 300000;
@@ -203,6 +204,8 @@ bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
     std::array<uint8_t, kVuMemoryBytes> memory{};
     size_t cursor = 0;
     bool pendingWrites = false;
+    uint32_t cycleLength = 1, writeLength = 1, mode = 0, mask = 0;
+    std::array<uint32_t, 4> row{}, col{};
     while (cursor < program.size()) {
         if (program.size() - cursor < 4) { error = "truncated GEO VIF command"; return false; }
         const uint32_t word = uint32_t(program[cursor]) | (uint32_t(program[cursor+1]) << 8) |
@@ -212,8 +215,37 @@ bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
         const uint32_t number = (word >> 16) & 0xffu;
         const uint32_t immediate = word & 0xffffu;
         if (command == 0x00) continue; // NOP
-        if (command == 0x17) { // MSCNT: observed batch boundary; no VU code is executed.
-            if (pendingWrites) {
+        if (command == 0x01) { // STCYCL
+            cycleLength = immediate & 0xffu;
+            writeLength = (immediate >> 8) & 0xffu;
+            if (cycleLength == 0) cycleLength = 256;
+            if (writeLength == 0) writeLength = 256;
+            continue;
+        }
+        if (command == 0x05) { mode = immediate & 3u; continue; } // STMOD
+        if (command == 0x20) { // STMASK
+            if (program.size() - cursor < 4) { error = "truncated GEO VIF STMASK payload"; return false; }
+            mask = uint32_t(program[cursor]) | (uint32_t(program[cursor+1]) << 8) |
+                   (uint32_t(program[cursor+2]) << 16) | (uint32_t(program[cursor+3]) << 24);
+            cursor += 4;
+            continue;
+        }
+        if (command == 0x30 || command == 0x31) { // STROW / STCOL
+            if (program.size() - cursor < 16) { error = "truncated GEO VIF STROW/STCOL payload"; return false; }
+            auto& values = command == 0x30 ? row : col;
+            for (size_t lane = 0; lane < 4; ++lane) {
+                const size_t at = cursor + lane * 4;
+                values[lane] = uint32_t(program[at]) | (uint32_t(program[at+1]) << 8) |
+                               (uint32_t(program[at+2]) << 16) | (uint32_t(program[at+3]) << 24);
+            }
+            cursor += 16;
+            continue;
+        }
+        if (command == 0x10 || command == 0x11 || command == 0x13 ||
+            command == 0x14 || command == 0x15 || command == 0x17) {
+            // Flush/MSCAL commands delimit CPU-visible batches. They do not
+            // execute the absent PS2 VU microprogram in this importer.
+            if ((command == 0x14 || command == 0x15 || command == 0x17) && pendingWrites) {
                 if (!decodeSnapshot(memory, element, out, sourceVertices, sourceTriangles, error)) return false;
                 pendingWrites = false;
             }
@@ -226,44 +258,82 @@ bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
         const bool masked = (command & 0x10u) != 0;
         const uint32_t components = ((command >> 2) & 3u) + 1u;
         const uint32_t format = command & 3u;
-        if (masked || format == 3u) { error = "masked and V4_5 GEO UNPACK formats are not supported by this importer"; return false; }
+        if (format == 3u) { error = "V4_5 GEO UNPACK format is not supported by this importer"; return false; }
         const uint32_t width = format == 0 ? 4u : format == 1 ? 2u : 1u;
         const uint32_t count = number ? number : 256u;
         if (count > 256u) { error = "GEO UNPACK count exceeds VIF limit"; return false; }
-        const uint32_t address = immediate & 0x3ffu;
-        // The observed GEO uploads target absolute VU addresses (Tops remains zero).
-        if (immediate & 0x8000u) { /* top-relative address with Tops=0 */ }
-        const size_t targetStart = static_cast<size_t>(address) * 16;
-        if (targetStart >= memory.size() || count > (memory.size() - targetStart) / 16) {
-            error = "GEO VIF UNPACK target exceeds VU data memory"; return false;
-        }
-        const size_t sourceBytes = static_cast<size_t>(count) * components * width;
-        const size_t alignedBytes = (sourceBytes + 3u) & ~size_t(3u);
-        if (!rangeOk(program.size(), cursor, alignedBytes)) { error = "GEO VIF UNPACK source data is truncated"; return false; }
+        size_t targetAddress = static_cast<size_t>(immediate & 0x3ffu) * 16;
+        // Current verified GEO fixtures use absolute addresses; TOPS-relative
+        // addressing remains zero until an OFFSET/BASE upload is recognized.
+        if (immediate & 0x8000u) { /* TOPS=0 for the supported stream subset */ }
+        const bool unsignedData = (immediate & 0x4000u) != 0;
+        const bool fillCycle = cycleLength < writeLength;
+        size_t sourceOffset = 0;
+        uint32_t cycleCursor = 0;
         for (uint32_t vector = 0; vector < count; ++vector) {
-            const size_t dst = targetStart + static_cast<size_t>(vector) * 16;
-            const size_t src = cursor + static_cast<size_t>(vector) * components * width;
+            const uint32_t maskRow = std::min(cycleCursor, 3u);
+            std::array<bool, 4> sourceLanes{};
             for (uint32_t lane = 0; lane < 4; ++lane) {
+                const uint32_t maskMode = masked ? ((mask >> (maskRow * 8 + lane * 2)) & 3u) : 0u;
                 const uint32_t sourceComponent = lane % components;
-                const size_t source = src + sourceComponent * width;
                 uint32_t value = 0;
-                if (width == 4) {
-                    value = uint32_t(program[source]) | (uint32_t(program[source+1]) << 8) |
-                            (uint32_t(program[source+2]) << 16) | (uint32_t(program[source+3]) << 24);
-                } else if (width == 2) {
-                    const uint16_t raw = uint16_t(program[source]) | (uint16_t(program[source+1]) << 8);
-                    const int16_t signedValue = static_cast<int16_t>(raw);
-                    value = static_cast<uint32_t>(static_cast<int32_t>(signedValue));
-                } else {
-                    const int8_t signedValue = static_cast<int8_t>(program[source]);
-                    value = static_cast<uint32_t>(static_cast<int32_t>(signedValue));
+                if (maskMode == 0) {
+                    const size_t source = cursor + sourceOffset + sourceComponent * width;
+                    if (!rangeOk(program.size(), source, width)) {
+                        error = "GEO VIF UNPACK source data is truncated"; return false;
+                    }
+                    if (width == 4) {
+                        value = uint32_t(program[source]) | (uint32_t(program[source+1]) << 8) |
+                                (uint32_t(program[source+2]) << 16) | (uint32_t(program[source+3]) << 24);
+                    } else if (width == 2) {
+                        const uint16_t raw = uint16_t(program[source]) | (uint16_t(program[source+1]) << 8);
+                        value = unsignedData ? raw : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(raw)));
+                    } else {
+                        const uint8_t raw = program[source];
+                        value = unsignedData ? raw : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(raw)));
+                    }
+                    if (mode == 1 || mode == 2) value += row[lane];
+                    if (mode == 2) row[lane] = value;
+                    if (mode == 3) row[lane] = value;
+                    if (components == 1) sourceLanes[0] = true;
+                    else if (components == 2) sourceLanes[lane % 2] = true;
+                    else if (components == 3) { if (lane < 3) sourceLanes[lane] = true; }
+                    else sourceLanes[lane] = true;
+                } else if (maskMode == 1) {
+                    value = row[lane];
+                } else if (maskMode == 2) {
+                    value = col[maskRow];
+                } // mode 3 preserves the prior VU word
+
+                const size_t destination = targetAddress + lane * 4;
+                if (maskMode != 3) {
+                    if (!rangeOk(memory.size(), destination, 4)) {
+                        error = "GEO VIF UNPACK target exceeds VU data memory"; return false;
+                    }
+                    memory[destination] = static_cast<uint8_t>(value);
+                    memory[destination+1] = static_cast<uint8_t>(value >> 8);
+                    memory[destination+2] = static_cast<uint8_t>(value >> 16);
+                    memory[destination+3] = static_cast<uint8_t>(value >> 24);
                 }
-                const size_t dest = dst + lane * 4;
-                memory[dest] = static_cast<uint8_t>(value);
-                memory[dest+1] = static_cast<uint8_t>(value >> 8);
-                memory[dest+2] = static_cast<uint8_t>(value >> 16);
-                memory[dest+3] = static_cast<uint8_t>(value >> 24);
             }
+            size_t sourceBytes = 0;
+            for (bool used : sourceLanes) if (used) sourceBytes += width;
+            targetAddress += 16;
+            ++cycleCursor;
+            if (fillCycle) {
+                if (cycleCursor <= cycleLength) sourceOffset += sourceBytes;
+                else if (cycleCursor == writeLength) cycleCursor = 0;
+            } else {
+                sourceOffset += sourceBytes;
+                if (cycleCursor >= writeLength) {
+                    targetAddress += static_cast<size_t>(cycleLength - writeLength) * 16;
+                    cycleCursor = 0;
+                }
+            }
+        }
+        const size_t alignedBytes = (sourceOffset + 3u) & ~size_t(3u);
+        if (!rangeOk(program.size(), cursor, alignedBytes)) {
+            error = "GEO VIF UNPACK source data is truncated"; return false;
         }
         cursor += alignedBytes;
         pendingWrites = true;
@@ -351,8 +421,17 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
         cursor+=streamSize;
     }
     uint32_t dmaCount;
-    if (!readU32(data,length,cursor,dmaCount) || dmaCount == 0 || dmaCount > 64) {
-        error="GEO DMA program count is zero or exceeds the bounded limit"; return false;
+    const size_t dmaCountOffset = cursor;
+    if (!readU32(data,length,cursor,dmaCount)) {
+        error="truncated GEO DMA program count"; return false;
+    }
+    if (dmaCount == 0) {
+        error="GEO DMA program count is zero at byte offset " + std::to_string(dmaCountOffset);
+        return false;
+    }
+    if (dmaCount > kMaxDmaProgramsPerElement) {
+        error="GEO DMA program count " + std::to_string(dmaCount) + " exceeds the bounded 4096 limit";
+        return false;
     }
     cursor+=4;
     const uint64_t trianglesBefore = sourceTriangles;

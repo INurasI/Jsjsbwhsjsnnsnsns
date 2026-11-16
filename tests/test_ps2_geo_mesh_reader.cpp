@@ -32,7 +32,8 @@ void command(std::vector<uint8_t>& out, uint8_t code, uint8_t count, uint16_t im
 }
 
 std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
-                                      uint32_t dmaPrograms=1, uint32_t dmaId=1) {
+                                      uint32_t dmaPrograms=1, uint32_t dmaId=1,
+                                      bool maskedPosition=false) {
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -68,9 +69,16 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     const uint16_t positionAddress=static_cast<uint16_t>(skinned?0x8053:0x8003);
     const uint16_t uvAddress=static_cast<uint16_t>(skinned?0x807b:0x8043);
     const uint16_t normalAddress=static_cast<uint16_t>(skinned?0x80a3:0x8083);
-    command(vif,0x6c,3,positionAddress);
-    const float positions[12]={0,0,0,1, 1,0,0,1, 0,0,1,1};
-    for (float v:positions) putF32(vif,v);
+    if (maskedPosition) {
+        command(vif,0x20,0,0); putU32(vif,0xc0); // preserve the masked W lane
+        command(vif,0x7c,3,positionAddress);
+        const float positions[9]={0,0,0, 1,0,0, 0,0,1};
+        for (float v:positions) putF32(vif,v);
+    } else {
+        command(vif,0x6c,3,positionAddress);
+        const float positions[12]={0,0,0,1, 1,0,0,1, 0,0,1,1};
+        for (float v:positions) putF32(vif,v);
+    }
     command(vif,0x69,3,uvAddress);
     const int16_t uv[9]={0,0,1, 512,0,1, 0,512,0};
     for (int16_t v:uv) putU16(vif,static_cast<uint16_t>(v));
@@ -112,6 +120,11 @@ int main(int argc,char** argv) {
     }
     if (mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.vertices.size()!=36 ||
         mesh.boundsMax[0]!=1.0f || mesh.boundsMax[2]!=1.0f) return 2;
+    const auto maskedFixture=makeSyntheticGeo(true,false,1,1,true);
+    if (!reader.decode(maskedFixture.data(),maskedFixture.size(),mesh,error) ||
+        mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.boundsMax[2]!=1.0f) {
+        std::cerr << "masked VIF UNPACK fixture failed: " << error << '\n'; return 20;
+    }
     if (mesh.boneIndices.size()!=6 || mesh.boneWeights.size()!=6 ||
         mesh.boneIndices[0][0]!=1 || mesh.boneIndices[0][1]!=2 ||
         std::fabs(mesh.boneWeights[0][0]-0.75f)>1e-6f ||
@@ -156,6 +169,11 @@ int main(int argc,char** argv) {
     if (!reader.decode(multipleDma.data(),multipleDma.size(),mesh,error) ||
         mesh.sourceVertexCount!=6 || mesh.triangleCount!=4) {
         std::cerr << "multiple GEO DMA chains failed: " << error << '\n'; return 18;
+    }
+    const auto manyDma=makeSyntheticGeo(true,false,65);
+    if (!reader.decode(manyDma.data(),manyDma.size(),mesh,error) ||
+        mesh.sourceVertexCount!=195 || mesh.triangleCount!=130) {
+        std::cerr << "GEO DMA chain regression above old 64-chain limit failed: " << error << '\n'; return 21;
     }
     const auto labeledDma=makeSyntheticGeo(false,false,1,7);
     if (!reader.decode(labeledDma.data(),labeledDma.size(),mesh,error) || mesh.sourceVertexCount!=3) {
