@@ -36,6 +36,7 @@
 #include "resources/ps2_skeleton_debug.h"
 #include "resources/ps2_skinning.h"
 #include "resources/ps2_animation_reader.h"
+#include "resources/ps2_animation_pose.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
 #include "audio/audio_engine.h"
@@ -63,6 +64,11 @@ static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
+static tmnt::resources::ObjMesh g_candidateAnimatedMesh;
+static bool g_candidateAnimationReady = false;
+static bool g_showCandidateAnimation = false;
+static size_t g_candidateAnimationClip = 0;
+static float g_candidateAnimationSeconds = 0.0f;
 static tmnt::resources::Ps2JadeScene g_levelScene;
 static bool g_levelSceneLoaded = false;
 static tmnt::resources::ObjMesh g_bindSkinnedMesh;
@@ -83,6 +89,11 @@ static bool g_audioInit = false;
 // Clear rig-dependent diagnostics whenever a non-rigged asset replaces the ISO GEO.
 static void clearBindDiagnostics() {
     g_bindSkinnedMesh = {};
+    g_candidateAnimatedMesh = {};
+    g_candidateAnimationReady = false;
+    g_showCandidateAnimation = false;
+    g_candidateAnimationClip = 0;
+    g_candidateAnimationSeconds = 0.0f;
     g_bindSkeletonSegments.clear();
     g_bindSkinningReady = false;
     g_showBindSkinning = false;
@@ -301,6 +312,7 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
             }
         }
         std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_bindSkinnedMesh = std::move(bindSkinnedCandidate);
         g_bindSkinningReady = bindSkinningReady;
@@ -411,7 +423,40 @@ JNIEXPORT jboolean JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSetBindSkinning(JNIEnv*, jobject, jboolean enabled) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     g_showBindSkinning = enabled == JNI_TRUE && g_bindSkinningReady;
+    if (g_showBindSkinning) g_showCandidateAnimation = false;
     return g_showBindSkinning ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameGetCandidateAnimationClipCount(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    return static_cast<jint>(std::min<size_t>(g_originalMesh.animations.size(), 512));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSetCandidateAnimation(JNIEnv*, jobject, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    const bool available = !g_levelSceneLoaded && !g_originalMesh.skeleton.empty() &&
+                           !g_originalMesh.animations.empty();
+    g_showCandidateAnimation = enabled == JNI_TRUE && available;
+    if (g_showCandidateAnimation) {
+        g_showBindSkinning = false;
+        g_candidateAnimationClip = std::min(g_candidateAnimationClip,
+                                            g_originalMesh.animations.size() - 1);
+        g_candidateAnimationSeconds = 0.0f;
+    }
+    return g_showCandidateAnimation ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameCycleCandidateAnimationClip(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    if (g_originalMesh.animations.empty()) return -1;
+    g_candidateAnimationClip = (g_candidateAnimationClip + 1) % g_originalMesh.animations.size();
+    g_candidateAnimationSeconds = 0.0f;
+    g_candidateAnimationReady = false;
+    if (g_showCandidateAnimation) g_candidateAnimatedMesh = {};
+    return static_cast<jint>(g_candidateAnimationClip);
 }
 
 JNIEXPORT jfloat JNICALL
@@ -440,6 +485,33 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     g_modelPitch = std::clamp(g_modelPitch - state.camera.y * 1.5f * frameDt, -0.75f, 0.85f);
     // Third-person follow camera; left-stick is movement, not viewer zoom.
     g_modelDistance = 4.2f;
+    if (g_showCandidateAnimation && !g_levelSceneLoaded &&
+        g_candidateAnimationClip < g_originalMesh.animations.size()) {
+        const auto& clip = g_originalMesh.animations[g_candidateAnimationClip];
+        g_candidateAnimationSeconds += frameDt;
+        constexpr float kCandidateAnimationFps = 30.0f; // source timing is still a hypothesis
+        const uint64_t frameCount = uint64_t(clip.durationFrames) + 1;
+        const uint32_t sampleFrame = static_cast<uint32_t>(
+            static_cast<uint64_t>(std::fmod(g_candidateAnimationSeconds * kCandidateAnimationFps,
+                                            static_cast<float>(frameCount))));
+        std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> localPose, skinMatrices;
+        tmnt::resources::Ps2CandidatePoseReport poseReport;
+        tmnt::resources::Ps2AnimationPoseEvaluator evaluator;
+        tmnt::resources::Ps2CpuSkinner skinner;
+        std::string animationError;
+        if (evaluator.evaluateLocalPose(g_originalMesh.skeleton, clip, sampleFrame,
+                                        localPose, poseReport, animationError) &&
+            skinner.buildSkinMatrices(g_originalMesh.skeleton, localPose, skinMatrices, animationError) &&
+            skinner.apply(g_originalMesh, skinMatrices, g_candidateAnimatedMesh, animationError)) {
+            g_candidateAnimationReady = true;
+        } else {
+            LOGW("Candidate EVE playback stopped safely at frame %u: %s",
+                 sampleFrame, animationError.c_str());
+            g_candidateAnimationReady = false;
+            g_showCandidateAnimation = false;
+            g_candidateAnimatedMesh = {};
+        }
+    }
 #ifdef __ANDROID__
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -496,8 +568,9 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                                   g_originalMesh.vertices.data() + 3);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(g_originalMesh.vertices.size() / 6));
         } else {
-            const tmnt::resources::ObjMesh& renderMesh = g_showBindSkinning && g_bindSkinningReady
-                ? g_bindSkinnedMesh : g_originalMesh;
+            const tmnt::resources::ObjMesh& renderMesh =
+                g_showCandidateAnimation && g_candidateAnimationReady ? g_candidateAnimatedMesh :
+                (g_showBindSkinning && g_bindSkinningReady ? g_bindSkinnedMesh : g_originalMesh);
             const float centerX = (g_originalMesh.boundsMin[0] + g_originalMesh.boundsMax[0]) * 0.5f;
             const float centerY = (g_originalMesh.boundsMin[1] + g_originalMesh.boundsMax[1]) * 0.5f;
             const float rangeX = g_originalMesh.boundsMax[0] - g_originalMesh.boundsMin[0];

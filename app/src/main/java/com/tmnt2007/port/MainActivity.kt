@@ -775,6 +775,8 @@ class MainActivity : ComponentActivity() {
         }
         var bindSkinVisible = false
         val bindSkinDelta = nativeGameGetBindSkinningMaxDelta()
+        val candidateClipCount = nativeGameGetCandidateAnimationClipCount()
+        var candidateAnimationVisible = false
         val bindSkinToggle = Button(this).apply {
             isEnabled = bindSkinDelta >= 0f
             text = if (isEnabled) "CPU skin: выкл." else "CPU skin: недоступно"
@@ -798,6 +800,26 @@ class MainActivity : ComponentActivity() {
             }
         }
         nativeGameSetSkeletonOverlay(false)
+        nativeGameSetCandidateAnimation(false)
+        val candidateAnimationToggle = Button(this).apply {
+            isEnabled = candidateClipCount > 0
+            text = if (isEnabled) "EVE candidate: выкл. ($candidateClipCount)" else "EVE candidate: недоступно"
+            setOnClickListener {
+                candidateAnimationVisible = nativeGameSetCandidateAnimation(!candidateAnimationVisible)
+                text = if (candidateAnimationVisible) "EVE candidate: вкл." else "EVE candidate: выкл."
+            }
+        }
+        val candidateClipButton = Button(this).apply {
+            isEnabled = candidateClipCount > 1
+            text = if (candidateClipCount > 0) "Следующий клип (1/$candidateClipCount)" else "Клипы недоступны"
+            setOnClickListener {
+                val index = nativeGameCycleCandidateAnimationClip()
+                candidateAnimationVisible = nativeGameSetCandidateAnimation(true)
+                text = "Клип ${index + 1}/$candidateClipCount"
+                candidateAnimationToggle.text = if (candidateAnimationVisible)
+                    "EVE candidate: вкл." else "EVE candidate: выкл."
+            }
+        }
         val screen = FrameLayout(this).apply {
             addView(surface, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -824,6 +846,20 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 topMargin = (48 * resources.displayMetrics.density).toInt()
             })
+            addView(candidateAnimationToggle, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = (96 * resources.displayMetrics.density).toInt()
+            })
+            addView(candidateClipButton, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = (144 * resources.displayMetrics.density).toInt()
+            })
         }
         setContentView(screen)
         surface.onResume()
@@ -832,6 +868,7 @@ class MainActivity : ComponentActivity() {
     private fun leaveNativePrototype(surface: NativeGameSurface) {
         nativeGameSetSkeletonOverlay(false)
         nativeGameSetBindSkinning(false)
+        nativeGameSetCandidateAnimation(false)
         nativeInputReset()
         heldMoveKeys.clear()
         surface.onPause()
@@ -1510,6 +1547,9 @@ class MainActivity : ComponentActivity() {
     external fun nativeGameSetSkeletonOverlay(enabled: Boolean)
     external fun nativeGameSetBindSkinning(enabled: Boolean): Boolean
     external fun nativeGameGetBindSkinningMaxDelta(): Float
+    external fun nativeGameGetCandidateAnimationClipCount(): Int
+    external fun nativeGameSetCandidateAnimation(enabled: Boolean): Boolean
+    external fun nativeGameCycleCandidateAnimationClip(): Int
     external fun nativeLoadOriginalObjFd(fd: Int, size: Long): String
     external fun nativeLoadOriginalGeoFd(fd: Int, size: Long): String
     external fun nativeLoadPs2GeoFd(fd: Int, imageBytes: Long, resourceIndex: Int, geoKey: Long): String

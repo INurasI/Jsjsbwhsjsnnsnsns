@@ -67,6 +67,12 @@ synthetic-scene only and are NOT device claims. Real on-device FPS comes from
 `adb shell dumpsys gfxinfo` + in-engine counter once a real scene renders.
 
 
+## Candidate original EVE playback path (2026-11-16)
+
+The PS2 GEO viewer now has an opt-in **EVE candidate** toggle and next-clip button when the selected resource/key has the known Black Gator model and action kit. At the current candidate assumptions, the preview samples the decoded 0x4010 quaternion and 0x0001 float3 tracks, runs the matrices through the existing CPU skinning path, and displays the deformed original mesh. The 30 FPS timing, gizmo-to-bone mapping, channel interpretation, and root-motion handling are not established as the PS2 runtime contract; `0xffff` actor-level tracks are still ignored. Unsupported/invalid pose evaluation stops the preview safely and leaves the bind mesh visible. This is a diagnostic playback path, not proof that original gameplay animation has been reconstructed.
+
+Automated checks cover the evaluator and skinner on synthetic clips/rigs. CI must additionally pass the ARM64 APK build and Kotlin SAF tests. An actual run against the supplied ISO/device is still required to judge the candidate motion before promoting it to normal gameplay.
+
 ## Original-asset port work (2026-11-15)
 
 The user explicitly rejected a clone. The direct-ISO path defaults to the inventory-confirmed Turtle GEO candidate (resource 35, key `0x890008d1`) and reads the source image through its SAF fd. The previous generated training floor has been removed; it was not an original game asset. The current renderer can show the imported Turtle geometry in bind pose and the native movement controls are still prototype-level, not a port of the PS2 game's level or combat behavior.
