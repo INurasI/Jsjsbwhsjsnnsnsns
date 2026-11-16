@@ -29,6 +29,7 @@
 #include "resources/wavefront_obj_reader.h"
 #include "resources/ps2_geo_mesh_reader.h"
 #include "resources/ps2_iso_geo_loader.h"
+#include "resources/ps2_iso_bulk_scanner.h"
 #include "resources/ps2_skeleton_reader.h"
 #include "resources/ps2_skeleton_debug.h"
 #include "resources/ps2_skinning.h"
@@ -621,6 +622,33 @@ Java_com_tmnt2007_port_MainActivity_nativeProbePs2ResourceFd(JNIEnv* env, jobjec
         return env->NewStringUTF((std::string("Ошибка анализа ресурса: ") + e.what()).c_str());
     } catch (...) {
         return env->NewStringUTF("Неизвестная ошибка анализа ресурса.");
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeScanAllPs2ResourcesFd(JNIEnv* env, jobject /*thiz*/,
+                                                                jint sourceFd, jlong imageBytes) {
+    if (sourceFd < 0 || imageBytes <= 0)
+        return env->NewStringUTF("Толық сканерлеу басталмады: ISO дескрипторы немесе өлшемі жарамсыз.");
+    try {
+        tmnt::resources::Ps2IsoBulkScanner scanner;
+        tmnt::resources::Ps2IsoBulkScanSummary summary;
+        std::string report, error;
+        if (!scanner.scanFd(static_cast<int>(sourceFd), static_cast<uint64_t>(imageBytes),
+                            report, summary, error))
+            return env->NewStringUTF(("Толық PS2 ISO сканері тоқтады: " + error).c_str());
+        LOGI("PS2 full ISO scan: resources=%u decoded=%u fileEntries=%llu GEO=%u/%u reportBytes=%zu omitted=%llu",
+             summary.indexedResources, summary.resourcesDecoded,
+             static_cast<unsigned long long>(summary.fileEntryCount),
+             summary.geoDecoded, summary.geoCandidates, report.size(),
+             static_cast<unsigned long long>(summary.omittedReportLines));
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::bad_alloc&) {
+        return env->NewStringUTF("Толық PS2 ISO сканері жад шегіне жетті. ISO өзгертілмеді; басқа қолданбаларды жауып, қайта көріңіз.");
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("Толық PS2 ISO сканеріндегі қате: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("Толық PS2 ISO сканерінде белгісіз қате болды; ISO өзгертілмеді.");
     }
 }
 

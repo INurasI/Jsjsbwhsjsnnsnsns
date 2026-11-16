@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var reportView: TextView
     private lateinit var exportLogButton: Button
+    private lateinit var fullPs2ScanButton: Button
     private lateinit var homeLayout: LinearLayout
     private var gameSurface: NativeGameSurface? = null
     @Volatile private var latestScanLog: String? = null
@@ -157,6 +158,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickAllPs2Iso = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            appendReport("Толық PS2 ISO сканері тоқтатылды: ISO таңдалмады.")
+        } else {
+            fullPs2ScanButton.isEnabled = false
+            exportLogButton.isEnabled = false
+            reportView.text = "ISO ішіндегі барлық TURTLES.BF ресурсын бір өтуде зерттеп жатырмын. Бір ресурс қана жадта ашылады; ISO өзгертілмейді. Бұл бірнеше минут алуы мүмкін…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeScanAllPs2ResourcesFd(pfd.fd, pfd.statSize)
+                    } ?: "Толық PS2 ISO сканері: файл ашылмады."
+                } catch (e: Exception) {
+                    Log.e(TAG, "Full PS2 ISO scan failed", e)
+                    "Толық PS2 ISO сканеріндегі қате: ${e.javaClass.simpleName}: ${e.message ?: "толық мәлімет жоқ"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        latestScanLog = result
+                        exportLogButton.isEnabled = true
+                        fullPs2ScanButton.isEnabled = true
+                        reportView.text = fullPs2ScanPreview(result)
+                    }
+                }
+            }
+        }
+    }
+
     private val pickOriginalGeo = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri == null) appendReport("Импорт оригинального PS2 GEO отменён.") else loadOriginalAsset(uri, true) }
@@ -224,6 +255,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             .show()
+    }
+
+    private fun fullPs2ScanPreview(fullReport: String): String {
+        val resourceSection = fullReport.indexOf("\nRESOURCE rows:")
+        if (fullReport.length <= 24_000) return fullReport
+        val summary = if (resourceSection >= 0) fullReport.substring(0, resourceSection)
+            else fullReport.take(24_000)
+        return "$summary\n\nТолық каталог (${fullReport.length} таңба) дайын. Барлық ресурс, FileEntry, .gao және GEO жолдарын сақтау үшін «Соңғы есепті сақтау» түймесін басыңыз."
     }
 
     private fun loadOriginalAsset(uri: Uri, isPs2Geo: Boolean) {
@@ -530,8 +569,10 @@ class MainActivity : ComponentActivity() {
                 Выберите ISO PS2: приложение построит подробный каталог 1 847 ресурсов TURTLES.BF,
                 проверит диапазоны, строки метаданных TURTLES.BF и первые 16 байт блоков, а также SOUNDPS2.FAT.
                 ISO открывается прямо с телефона без распаковки и полной загрузки в память.
-                Можно выбрать свою PS2 ISO, индекс TURTLES.BF и GEO FileEntry key: ресурс декодируется на Android
-                без извлечения всего образа. Также можно открыть отдельный raw GEO payload или OBJ. Пока загружаются
+                Полный PS2 анализ теперь обходит каждый ресурс TURTLES.BF за один запуск: LZO/FileEntry, все ключи,
+                имена .gao, ссылки и проверяемые type-1 GEO. Приложение сохраняет полный каталог одним текстовым отчётом.
+                Для просмотра одной выбранной модели по-прежнему доступен прямой импорт GEO по индексу и ключу;
+                также можно открыть отдельный raw GEO payload или OBJ. Пока загружаются
                 только оригинальные треугольники в bind pose;
                 игровые текстуры, анимация, уровни и логика
                 кампании ещё не перенесены. Левый стик масштабирует модель, правый вращает камеру; это просмотрщик,
@@ -546,6 +587,11 @@ class MainActivity : ComponentActivity() {
         val isoButton = Button(this).apply {
             text = "Собрать подробный каталог ISO PS2"
             setOnClickListener { pickPs2Iso.launch(arrayOf("*/*")) }
+        }
+
+        fullPs2ScanButton = Button(this).apply {
+            text = "Полный анализ всех ресурсов PS2 ISO"
+            setOnClickListener { pickAllPs2Iso.launch(arrayOf("*/*")) }
         }
 
         val extractResourceButton = Button(this).apply {
@@ -631,6 +677,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
             addView(isoButton)
+            addView(fullPs2ScanButton)
             addView(extractResourceButton)
             addView(analyzeResourceButton)
             addView(extractGameObjectButton)
@@ -1382,6 +1429,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
     external fun nativeExtractPs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int, outputFd: Int): String
     external fun nativeProbePs2ResourceFd(sourceFd: Int, imageBytes: Long, entryIndex: Int): String
+    external fun nativeScanAllPs2ResourcesFd(sourceFd: Int, imageBytes: Long): String
     external fun nativeExtractJadeGameObjectFd(sourceFd: Int, imageBytes: Long, resourceIndex: Int, gameObjectIndex: Int, outputFd: Int): String
     external fun nativeResize(w: Int, h: Int)
     external fun nativeRender()

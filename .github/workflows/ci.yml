@@ -88,7 +88,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Temporary ARM64 debug APK for device testing. Static PS2 GEO viewer only; not a playable game port."
+            --notes "Temporary ARM64 debug APK for device testing. One-pass PS2 ISO/TURTLES.BF inventory plus a static GEO viewer; not a playable game port."
 
       - name: Gzip build log
         if: always()
@@ -201,7 +201,8 @@ jobs:
             app/src/main/cpp/resources/ps2_big_reader.cpp app/src/main/cpp/resources/ps2_fat_reader.cpp \
             app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
             app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_animation_reader.cpp \
-            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_iso_geo_loader.cpp \
+            app/src/main/cpp/resources/ps2_iso_bulk_scanner.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_iso_geo_loader.cpp \
             -o /tmp/test_ps2_iso_geo_loader
           /tmp/test_ps2_iso_geo_loader
           mkdir -p /tmp/unshield-objects

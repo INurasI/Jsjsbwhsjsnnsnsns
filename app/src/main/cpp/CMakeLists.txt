@@ -30,6 +30,7 @@ add_library(tmnt2007 SHARED
     resources/ps2_animation_reader.cpp
     resources/ps2_animation_pose.cpp
     resources/ps2_iso_geo_loader.cpp
+    resources/ps2_iso_bulk_scanner.cpp
     vendor/lzokay/lzokay.cpp
     audio/sound_reader.cpp
     audio/audio_engine.cpp

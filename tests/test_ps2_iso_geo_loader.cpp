@@ -1,6 +1,7 @@
 #include "resources/ps2_iso_geo_loader.h"
 #include "resources/ps2_big_reader.h"
 #include "resources/ps2_iso_reader.h"
+#include "resources/ps2_iso_bulk_scanner.h"
 #include "resources/ps2_resource_decoder.h"
 #include "lzokay.hpp"
 
@@ -70,7 +71,10 @@ void appendEveTrackHeader(std::vector<uint8_t>& list,uint16_t gizmo){
     putU16(list,0x8000);putU16(list,gizmo);putU32(list,0);putU32(list,0);putU32(list,1);
 }
 std::vector<uint8_t> makeCompressedEntry(const std::vector<uint8_t>& geo){
-    std::vector<uint8_t> decoded; appendFileEntry(decoded,kGeoKey,geo);
+    std::vector<uint8_t> decoded;
+    std::vector<uint8_t> type1Geo=geo;
+    patch32(type1Geo.data(),1);
+    appendFileEntry(decoded,kGeoKey,type1Geo);
     std::vector<uint32_t> keys(33);
     for(uint32_t i=0;i<33;++i)keys[i]=kBoneKeyBase+i;
     std::vector<uint8_t> model(kBoneRefsOffset+33*8,0); std::memcpy(model.data(),".gao",4);
@@ -107,12 +111,23 @@ size_t dirRecord(uint8_t* p,uint32_t lba,uint32_t bytes,uint8_t flags,const std:
     p[0]=static_cast<uint8_t>(n); putBoth32(p+2,lba); putBoth32(p+10,bytes); p[25]=flags; putBoth16(p+28,1);
     p[32]=static_cast<uint8_t>(name.size()); std::memcpy(p+33,name.data(),name.size()); return n;
 }
-std::vector<uint8_t> makeIso(const std::vector<uint8_t>& compressed){
-    const uint64_t namesEnd=tmnt::resources::Ps2BigReader::kNamesTable+tmnt::resources::Ps2BigReader::kNameRecordBytes;
-    std::vector<uint8_t> big(static_cast<size_t>(namesEnd)+compressed.size(),0);
-    std::memcpy(big.data(),"BIG\0",4); patch32(big.data()+4,0x2a); patch32(big.data()+8,1);
-    patch32(big.data()+tmnt::resources::Ps2BigReader::kOffsetTable,static_cast<uint32_t>(namesEnd));
-    std::memcpy(big.data()+namesEnd,compressed.data(),compressed.size());
+std::vector<uint8_t> makeIso(const std::vector<std::vector<uint8_t>>& compressedEntries){
+    const uint64_t namesEnd=tmnt::resources::Ps2BigReader::kNamesTable+
+        uint64_t(compressedEntries.size())*tmnt::resources::Ps2BigReader::kNameRecordBytes;
+    size_t packedBytes=0; for(const auto& entry:compressedEntries)packedBytes+=entry.size();
+    std::vector<uint8_t> big(static_cast<size_t>(namesEnd)+packedBytes,0);
+    std::memcpy(big.data(),"BIG\0",4); patch32(big.data()+4,0x2a);
+    patch32(big.data()+8,static_cast<uint32_t>(compressedEntries.size()));
+    uint64_t cursor=namesEnd;
+    for(size_t i=0;i<compressedEntries.size();++i){
+        patch32(big.data()+tmnt::resources::Ps2BigReader::kOffsetTable+i*8,static_cast<uint32_t>(cursor));
+        const size_t metadata=static_cast<size_t>(tmnt::resources::Ps2BigReader::kNamesTable+
+            i*tmnt::resources::Ps2BigReader::kNameRecordBytes);
+        const std::string name="fixture_"+std::to_string(i)+".bin";
+        std::memcpy(big.data()+metadata+tmnt::resources::Ps2BigReader::kStoredNameOffset,name.data(),name.size());
+        std::memcpy(big.data()+cursor,compressedEntries[i].data(),compressedEntries[i].size());
+        cursor+=compressedEntries[i].size();
+    }
     const uint32_t blocks=static_cast<uint32_t>((uint64_t(kBfLba)*kBlock+big.size()+kBlock-1)/kBlock);
     std::vector<uint8_t> iso(static_cast<size_t>(blocks)*kBlock,0);
     uint8_t* pvd=iso.data()+16*kBlock; pvd[0]=1; std::memcpy(pvd+1,"CD001",5); pvd[6]=1;
@@ -133,7 +148,9 @@ std::vector<uint8_t> makeIso(const std::vector<uint8_t>& compressed){
 }
 
 int main(){
-    const auto iso=makeIso(makeCompressedEntry(makeGeo()));
+    const auto packed=makeCompressedEntry(makeGeo());
+    const std::vector<uint8_t> brokenResource={0,0,0,0};
+    const auto iso=makeIso({packed,packed,brokenResource});
     char path[]="/tmp/tmnt-iso-geo-XXXXXX"; const int fd=mkstemp(path); assert(fd>=0);
     size_t written=0; while(written<iso.size()){const ssize_t n=write(fd,iso.data()+written,iso.size()-written);assert(n>0);written+=static_cast<size_t>(n);}
     assert(lseek(fd,37,SEEK_SET)==37);
@@ -150,6 +167,19 @@ int main(){
     assert(report.animationClipCount==1 && report.animationTrackCount==2 &&
            report.animationKeyCount==2 && mesh.animations.size()==1);
     assert(report.resourceIndex==0 && report.geoKey==kGeoKey && report.geoPayloadBytes>0);
+    tmnt::resources::Ps2IsoBulkScanner bulkScanner;
+    tmnt::resources::Ps2IsoBulkScanSummary bulkSummary;
+    std::string bulkReport;
+    assert(bulkScanner.scanFd(fd,iso.size(),bulkReport,bulkSummary,error));
+    assert(bulkSummary.indexedResources==3 && bulkSummary.resourcesRead==3 &&
+           bulkSummary.resourcesDecoded==2 && bulkSummary.fileEntryStreamsParsed==2 &&
+           bulkSummary.resourcesWithErrors==1 && bulkSummary.geoCandidates==2 &&
+           bulkSummary.geoDecoded==2 && bulkSummary.geoVertices==6 && bulkSummary.geoTriangles==2);
+    assert(bulkReport.find("RESOURCE\t1\tfixture_1.bin")!=std::string::npos);
+    assert(bulkReport.find("GEO\t1\t0\t0x8100020f\tOK")!=std::string::npos);
+    assert(bulkReport.find("RESOURCE\t2\tfixture_2.bin\t4\tLZO_ERROR")!=std::string::npos);
+    assert(bulkReport.find("ALL FILEENTRY RECORDS")!=std::string::npos);
+    assert(lseek(fd,0,SEEK_CUR)==37); // Full inventory also uses positional reads only.
     assert(!loader.load(fd,iso.size(),0,0xdeadbeef,mesh,report,error));
     assert(mesh.vertices.empty());
     close(fd); unlink(path);

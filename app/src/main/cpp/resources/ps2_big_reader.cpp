@@ -148,14 +148,38 @@ bool Ps2BigReader::readEntryFdRange(int sourceFd, uint64_t baseOffset, uint64_t 
         error = "Номер ресурса отсутствует в ограниченном индексе TURTLES.BF."; return false;
     }
     const Ps2BigEntry& entry = report.entries[entryIndex];
+    return readRangeFdRange(sourceFd, baseOffset, archiveBytes, entry.offset, entry.size, bytes, error);
+}
+
+bool Ps2BigReader::readRangeFdRange(int sourceFd, uint64_t baseOffset, uint64_t archiveBytes,
+                                    uint64_t resourceOffset, uint32_t resourceBytes,
+                                    std::vector<uint8_t>& bytes, std::string& error) const {
+    bytes.clear();
+    if (sourceFd < 0 || baseOffset > UINT64_MAX - archiveBytes ||
+        resourceOffset > archiveBytes || resourceBytes > archiveBytes - resourceOffset) {
+        error = "Диапазон выбранного ресурса выходит за допустимые границы.";
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(sourceFd, &st) == 0 && st.st_size > 0) {
+        const uint64_t imageBytes = static_cast<uint64_t>(st.st_size);
+        if (baseOffset > imageBytes || archiveBytes > imageBytes - baseOffset) {
+            error = "Диапазон TURTLES.BF выходит за границы ISO.";
+            return false;
+        }
+    }
     try {
-        bytes.resize(entry.size);
+        bytes.resize(resourceBytes);
     } catch (const std::bad_alloc&) {
-        error = "Недостаточно памяти для анализа выбранного сырого ресурса."; return false;
+        error = "Недостаточно памяти для анализа выбранного сырого ресурса.";
+        return false;
     }
-    if (!bytes.empty() && !readExactAt(sourceFd, baseOffset, entry.offset, bytes.data(), bytes.size())) {
-        bytes.clear(); error = "Не удалось полностью прочитать выбранный ресурс."; return false;
+    if (!bytes.empty() && !readExactAt(sourceFd, baseOffset, resourceOffset, bytes.data(), bytes.size())) {
+        bytes.clear();
+        error = "Не удалось полностью прочитать выбранный ресурс.";
+        return false;
     }
+    error.clear();
     return true;
 }
 
