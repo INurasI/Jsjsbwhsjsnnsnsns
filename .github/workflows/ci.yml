@@ -167,6 +167,9 @@ jobs:
             -o /tmp/test_native_controls
           /tmp/test_native_controls
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_normal_matrix.cpp -o /tmp/test_normal_matrix
+          /tmp/test_normal_matrix
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
             app/src/main/cpp/resources/wavefront_obj_reader.cpp tests/test_wavefront_obj_reader.cpp \
             -o /tmp/test_wavefront_obj_reader
           /tmp/test_wavefront_obj_reader

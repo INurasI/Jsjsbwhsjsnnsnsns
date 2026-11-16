@@ -16,6 +16,7 @@
 #include <GLES2/gl2.h>
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
+#include "renderer/normal_matrix.h"
 #include "input/input.h"
 #include "game/game_loop.h"
 #include "resources/folder_scanner.h"
@@ -63,6 +64,7 @@ static GLint g_gamePosition = -1;
 static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
+static GLint g_gameNormalMatrix = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
 static tmnt::resources::ObjMesh g_candidateAnimatedMesh;
 static bool g_candidateAnimationReady = false;
@@ -150,6 +152,12 @@ static void multiply4(const float a[16], const float b[16], float out[16]) {
         }
 }
 
+static void uploadNormalMatrix(const float model[16]) {
+    float normalMatrix[9];
+    tmnt::renderer::inverseTransposeNormalMatrix(model, normalMatrix);
+    glUniformMatrix3fv(g_gameNormalMatrix, 1, GL_FALSE, normalMatrix);
+}
+
 static void perspective4(float fovy, float aspect, float nearZ, float farZ, float out[16]) {
     std::fill(out, out + 16, 0.0f);
     const float f = 1.0f / std::tan(fovy * 0.5f);
@@ -183,7 +191,7 @@ extern "C" {
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
 #ifdef __ANDROID__
-    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uMvp; varying float vLight; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(vec3(aNormal.x,aNormal.z,-aNormal.y)),normalize(vec3(0.35,0.8,0.45))),0.0); }";
+    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); }";
     static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; void main(){ gl_FragColor=vec4(uColor.rgb*vLight,uColor.a); }";
     GLuint vs = compileGameShader(GL_VERTEX_SHADER, vertex);
     GLuint fs = compileGameShader(GL_FRAGMENT_SHADER, fragment);
@@ -199,6 +207,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     g_gameNormal = glGetAttribLocation(program, "aNormal");
     g_gameColor = glGetUniformLocation(program, "uColor");
     g_gameMvp = glGetUniformLocation(program, "uMvp");
+    g_gameNormalMatrix = glGetUniformLocation(program, "uNormalMatrix");
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     LOGI("Original-mesh GLES renderer ready");
@@ -561,6 +570,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 multiply4(ps2ToNative, instance.transform.data(), model);
                 multiply4(viewProjection, model, objectMvp);
                 glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
+                uploadNormalMatrix(model);
                 // The source material system is not decoded yet; show original
                 // geometry neutrally rather than invent per-object materials.
                 glUniform4f(g_gameColor, 0.46f, 0.49f, 0.46f, 1.0f);
@@ -583,6 +593,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             };
             multiply4(viewProjection, playerModel, mvp);
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
+            uploadNormalMatrix(playerModel);
             glUniform4f(g_gameColor, 0.26f, 0.55f, 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
@@ -608,6 +619,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             };
             multiply4(viewProjection, model, mvp);
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
+            uploadNormalMatrix(model);
             glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
