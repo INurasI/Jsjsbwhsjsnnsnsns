@@ -91,12 +91,16 @@ bool Ps2JadeSceneReader::readGameObjectTransform(const uint8_t* payload, size_t 
     const float translation[3] = {
         readF32(payload + matrixAt + 48), readF32(payload + matrixAt + 52), readF32(payload + matrixAt + 56)
     };
-    const float homogeneous = readF32(payload + matrixAt + 60);
-    if (!std::isfinite(homogeneous) || std::fabs(homogeneous - 1.0f) > 1e-3f) {
-        error = "GAO Jade_Matrix has an invalid homogeneous component";
+    const float serializedW = readF32(payload + matrixAt + 60);
+    if (!std::isfinite(serializedW)) {
+        error = "GAO Jade_Matrix W field is non-finite";
         return false;
     }
 
+    // Jade_Matrix stores W as a serialized scalar, but Jade's GetPosition and
+    // GetRotation helpers consume Tx/Ty/Tz and the I/J/K basis under TypeFlags;
+    // they do not require source W == 1. Build a conventional affine matrix
+    // from those active components and normalize its homogeneous row to 1.
     transform = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     if (matrixFlags & kMatrixRotation) {
         for (float v : basis) if (!std::isfinite(v) || std::fabs(v) > 2.0f) {

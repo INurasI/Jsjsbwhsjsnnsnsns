@@ -60,6 +60,16 @@ int main() {
         std::fabs(matrix[13] + 2.0f) > 1e-6f || std::fabs(matrix[14] - 7.25f) > 1e-6f ||
         std::fabs(matrix[15] - 1.0f) > 1e-6f) return 2;
 
+    putF32(payload, 34 + 60, 0.0f); // serialized W is not part of Jade TRS extraction
+    if (!reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error) ||
+        matrix[15] != 1.0f || std::fabs(matrix[12] - 4.5f) > 1e-6f) {
+        std::cerr << "finite non-unit Jade_Matrix W normalization failed: " << error << '\n'; return 11;
+    }
+    putF32(payload, 34 + 60, 7.25f);
+    if (!reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error) ||
+        matrix[15] != 1.0f) {
+        std::cerr << "finite Jade_Matrix W value was rejected: " << error << '\n'; return 12;
+    }
     payload[4] = 12;
     if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 3;
     payload = makeGao();
