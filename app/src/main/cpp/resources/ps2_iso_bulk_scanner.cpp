@@ -32,7 +32,7 @@ std::string hex32(uint32_t value) {
 std::string safeField(std::string value) {
     for (char& ch : value) {
         const unsigned char byte = static_cast<unsigned char>(ch);
-        if (byte < 0x20 || byte > 0x7e) ch = ' ';
+        if (byte < 0x20 || byte == 0x7f) ch = ' ';
     }
     return value;
 }
@@ -70,9 +70,9 @@ bool Ps2IsoBulkScanner::scanFd(int isoFd, uint64_t isoBytes, std::string& report
     if (!bigReader.inspectFdRange(isoFd, archiveBase, archive->sizeBytes, bigReport, error)) return false;
     summary.indexedResources = bigReport.entryCount;
 
-    constexpr size_t kResourceListingLimit = 512 * 1024;
-    constexpr size_t kGeoListingLimit = 2 * 1024 * 1024;
-    constexpr size_t kEntryListingLimit = 8 * 1024 * 1024;
+    constexpr size_t kResourceListingLimit = 1536 * 1024;
+    constexpr size_t kGeoListingLimit = 2560 * 1024;
+    constexpr size_t kEntryListingLimit = 19 * 1024 * 1024;
     std::string resourceRows, geoRows, entryRows;
     resourceRows.reserve(std::min(kResourceListingLimit, size_t(bigReport.entryCount) * 160));
     geoRows.reserve(16 * 1024);
@@ -201,8 +201,9 @@ bool Ps2IsoBulkScanner::scanFd(int isoFd, uint64_t isoBytes, std::string& report
         appendBounded(resourceRows, resourceRow.str(), kResourceListingLimit, omittedResourceRows);
     }
 
+    summary.omittedReportLines = omittedResourceRows + omittedGeoRows + omittedEntryRows;
     std::ostringstream header;
-    header << "TMNT PS2 full ISO / TURTLES.BF inventory v1\n"
+    header << "TMNT PS2 full ISO / TURTLES.BF inventory v2\n"
            << "Read-only scan: no ISO extraction or modification; one bounded resource decoded at a time.\n"
            << "ISO bytes=" << isoReport.imageBytes << " volume=" << safeField(isoReport.volumeId)
            << " archive=" << safeField(archive->path) << " archive_bytes=" << archive->sizeBytes << '\n'
@@ -215,7 +216,8 @@ bool Ps2IsoBulkScanner::scanFd(int isoFd, uint64_t isoBytes, std::string& report
            << " geo_candidates=" << summary.geoCandidates << " geo_decoded=" << summary.geoDecoded
            << " geo_vertices_sum=" << summary.geoVertices << " geo_strip_triangles_sum=" << summary.geoTriangles
            << " skipped_by_limit=" << summary.resourcesSkippedByLimits
-           << " resource_errors=" << summary.resourcesWithErrors << '\n'
+           << " resource_errors=" << summary.resourcesWithErrors
+           << " omitted_report_lines=" << summary.omittedReportLines << '\n'
            << "AGGREGATE_FILEENTRY_TYPES (hex-type:record-count)\n";
     for (const auto& pair : aggregateTypes)
         header << hex32(pair.first) << '\t' << pair.second << '\n';
@@ -230,7 +232,6 @@ bool Ps2IsoBulkScanner::scanFd(int isoFd, uint64_t isoBytes, std::string& report
     reportText += geoRows;
     reportText += "\nALL FILEENTRY RECORDS\n";
     reportText += entryRows;
-    summary.omittedReportLines = omittedResourceRows + omittedGeoRows + omittedEntryRows;
     if (summary.omittedReportLines != 0) {
         reportText += "\nREPORT_LISTING_LIMIT reached; omitted rows=" +
             std::to_string(summary.omittedReportLines) +

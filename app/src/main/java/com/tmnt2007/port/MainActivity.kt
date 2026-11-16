@@ -262,7 +262,10 @@ class MainActivity : ComponentActivity() {
         if (fullReport.length <= 24_000) return fullReport
         val summary = if (resourceSection >= 0) fullReport.substring(0, resourceSection)
             else fullReport.take(24_000)
-        return "$summary\n\nТолық каталог (${fullReport.length} таңба) дайын. Барлық ресурс, FileEntry, .gao және GEO жолдарын сақтау үшін «Соңғы есепті сақтау» түймесін басыңыз."
+        val omittedNotice = fullReport.lineSequence()
+            .firstOrNull { it.startsWith("REPORT_LISTING_LIMIT") }
+            ?.let { "\n\n$it" } ?: ""
+        return "$summary$omittedNotice\n\nТолық каталог (${fullReport.length} таңба) дайын. Барлық ресурс, FileEntry, .gao және GEO жолдарын сақтау үшін «Соңғы есепті сақтау» түймесін басыңыз."
     }
 
     private fun loadOriginalAsset(uri: Uri, isPs2Geo: Boolean) {

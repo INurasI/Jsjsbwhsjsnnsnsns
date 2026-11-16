@@ -174,10 +174,13 @@ int main(){
     assert(bulkSummary.indexedResources==3 && bulkSummary.resourcesRead==3 &&
            bulkSummary.resourcesDecoded==2 && bulkSummary.fileEntryStreamsParsed==2 &&
            bulkSummary.resourcesWithErrors==1 && bulkSummary.geoCandidates==2 &&
-           bulkSummary.geoDecoded==2 && bulkSummary.geoVertices==6 && bulkSummary.geoTriangles==2);
+           bulkSummary.geoDecoded==2 && bulkSummary.geoVertices==6 && bulkSummary.geoTriangles==2 &&
+           bulkSummary.omittedReportLines==0);
     assert(bulkReport.find("RESOURCE\t1\tfixture_1.bin")!=std::string::npos);
     assert(bulkReport.find("GEO\t1\t0\t0x8100020f\tOK")!=std::string::npos);
     assert(bulkReport.find("RESOURCE\t2\tfixture_2.bin\t4\tLZO_ERROR")!=std::string::npos);
+    assert(bulkReport.find("TMNT PS2 full ISO / TURTLES.BF inventory v2")!=std::string::npos);
+    assert(bulkReport.find("omitted_report_lines=0")!=std::string::npos);
     assert(bulkReport.find("ALL FILEENTRY RECORDS")!=std::string::npos);
     assert(lseek(fd,0,SEEK_CUR)==37); // Full inventory also uses positional reads only.
     assert(!loader.load(fd,iso.size(),0,0xdeadbeef,mesh,report,error));

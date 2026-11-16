@@ -32,7 +32,7 @@ class Ps2IsoBulkScanner {
 public:
     static constexpr uint32_t kMaxStoredResourceBytes = 16u * 1024u * 1024u;
     static constexpr size_t kMaxDecodedResourceBytes = 64u * 1024u * 1024u;
-    static constexpr size_t kMaxReportBytes = 12u * 1024u * 1024u;
+    static constexpr size_t kMaxReportBytes = 24u * 1024u * 1024u;
 
     bool scanFd(int isoFd, uint64_t isoBytes, std::string& report,
                 Ps2IsoBulkScanSummary& summary, std::string& error) const;
