@@ -2,7 +2,7 @@
 
 **Status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
-Latest APK: [TMNT Android debug preview](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43806238464).
+Latest APK: [TMNT Android debug preview 124](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43816213503).
 
 ## Stages (from task §10)
 
@@ -93,4 +93,4 @@ The user reported that the latest preview loaded the original PS2 GEO directly f
 
 - Host GEO/skinning, skeleton, ACT/EVE, POP-LZO, and direct-FD ISO integration tests were built with AddressSanitizer and UndefinedBehaviorSanitizer; the synthetic integration fixtures passed. Where supplied, the local original Black Gator GEO and decoded resource fixtures also passed.
 - UBSan exposed an unaligned `uint16_t` read in the vendored LZO decoder when a compressed block began at a non-aligned ISO offset. The reader now uses `memcpy` for little-endian words, with an explicit unaligned-input regression fixture; the LZO test is also run under UBSan in CI.
-- Python suite: 44 tests pass. GitHub host CI run [43816032541](https://github.com/INurasI/TMNT-2007-Android-port/actions/runs/43816032541) passed, including the native regression suite. Its Android APK job was skipped because this run was not marked `[build-apk]`; an Android/NDK build and device check of these latest native changes remain pending. This workspace has no Android SDK, NDK, CMake, or Gradle executable.
+- Python suite: 44 tests pass. GitHub host CI run [43816032541](https://github.com/INurasI/TMNT-2007-Android-port/actions/runs/43816032541) passed, including the native regression suite. After that run, CI run [43816213503](https://github.com/INurasI/TMNT-2007-Android-port/actions/runs/43816213503) passed the ARM64 APK build and Kotlin SAF scanner tests; prerelease [android-preview-43816213503](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43816213503) was published from commit `81db61e`. The new APK/device check remains pending. This workspace has no Android SDK, NDK, CMake, or Gradle executable.
