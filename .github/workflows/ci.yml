@@ -186,6 +186,13 @@ jobs:
             -o /tmp/test_ps2_animation_reader
           /tmp/test_ps2_animation_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_animation_pose.cpp app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/resources/ps2_skinning.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_animation_pose.cpp \
+            -o /tmp/test_ps2_animation_pose
+          /tmp/test_ps2_animation_pose
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
             app/src/main/cpp/resources/ps2_iso_geo_loader.cpp app/src/main/cpp/resources/ps2_iso_reader.cpp \
             app/src/main/cpp/resources/ps2_big_reader.cpp app/src/main/cpp/resources/ps2_fat_reader.cpp \
             app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
