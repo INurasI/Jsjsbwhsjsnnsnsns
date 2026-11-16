@@ -235,10 +235,21 @@ def compare_candidate_vector_curves(gizmo_curve, actor_curve):
 
 
 def _candidate_root_translation_comparison(records, actions):
-    comparisons = []
-    ambiguous = 0
+    gizmos = (0, 33, 0xFFFF)
+    pairs = (("gizmo_0_vs_0xffff", 0, 0xFFFF),
+             ("gizmo_33_vs_0xffff", 33, 0xFFFF),
+             ("gizmo_0_vs_33", 0, 33))
+    pair_results = {name: [] for name, _, _ in pairs}
+    ambiguous = collections.Counter()
+    rotation_stats = {gizmo: {"actions_with_keys": 0, "track_count": 0,
+                              "key_count": 0, "near_identity_key_count": 0,
+                              "maximum_angle_from_identity_degrees": 0.0}
+                      for gizmo in gizmos}
+
     for action in actions:
-        by_gizmo = {0: [], 0xFFFF: []}
+        by_gizmo = {gizmo: [] for gizmo in gizmos}
+        action_rotations = {gizmo: [] for gizmo in gizmos}
+        seen_rotation_tracks = collections.Counter()
         list_keys = list(dict.fromkeys(int(value, 16) for value in action["track_list_refs"]))
         for list_key in list_keys:
             payload = records.get(list_key)
@@ -246,41 +257,90 @@ def _candidate_root_translation_comparison(records, actions):
                 continue
             _, parsed = parse_list(payload)
             for track in parsed["tracks"]:
-                if track["gizmo"] not in by_gizmo:
+                gizmo = track["gizmo"]
+                if gizmo not in by_gizmo:
                     continue
                 elapsed = 0
                 points = []
                 for event in track["events"]:
-                    if (event["event_type"] == 2 and event["interpolation_type"] == 1
-                            and event["value_size"] == 12 and event["value_offset"] is not None):
+                    if event["event_type"] == 2 and event["interpolation_type"] == 1 \
+                            and event["value_size"] == 12 and event["value_offset"] is not None:
                         vector = struct.unpack_from("<3f", payload, event["value_offset"])
                         if all(math.isfinite(value) for value in vector):
                             points.append((elapsed, vector))
+                    elif event["event_type"] == 2 and event["interpolation_type"] == 0x4010 \
+                            and event["value_size"] == 4 and event["value_offset"] is not None:
+                        word = u32(payload, event["value_offset"])
+                        try:
+                            quaternion = decode_compressed_quaternion10(word)
+                        except ValueError:
+                            quaternion = None
+                        if quaternion is not None:
+                            angle = 2.0 * math.degrees(math.acos(min(1.0, abs(quaternion[3]))))
+                            action_rotations[gizmo].append(angle)
                     elapsed += event["frames_word"] & 0x7FFF
                 if points:
-                    by_gizmo[track["gizmo"]].append(points)
-        if len(by_gizmo[0]) > 1 or len(by_gizmo[0xFFFF]) > 1:
-            ambiguous += 1
-            continue
-        if len(by_gizmo[0]) != 1 or len(by_gizmo[0xFFFF]) != 1:
-            continue
-        comparison = compare_candidate_vector_curves(by_gizmo[0][0], by_gizmo[0xFFFF][0])
-        if comparison is not None:
-            comparisons.append({"action_key": action["action_key"], **comparison})
+                    by_gizmo[gizmo].append(points)
+                if track["events"] and any(
+                        event["event_type"] == 2 and event["interpolation_type"] == 0x4010
+                        and event["value_size"] == 4 for event in track["events"]):
+                    seen_rotation_tracks[gizmo] += 1
 
-    residuals = [item["residual_rms"] for item in comparisons]
-    offsets = [item["mean_offset"] for item in comparisons]
-    return {
-        "note": "Candidate numerical comparison only: gizmo 0 float3 keys are compared with a linearly sampled raw gizmo 0xffff curve after cumulative frame interpretation. Similarity does not establish either channel's semantic role or whether both should be applied.",
-        "compared_action_count": len(comparisons),
-        "ambiguous_action_count": ambiguous,
-        "median_residual_rms": statistics.median(residuals) if residuals else None,
-        "mean_residual_rms": statistics.mean(residuals) if residuals else None,
-        "residual_rms_below_0_2_count": sum(value < 0.2 for value in residuals),
-        "residual_rms_below_0_5_count": sum(value < 0.5 for value in residuals),
-        "median_mean_offset": [statistics.median(row[axis] for row in offsets) for axis in range(3)] if offsets else None,
-        "per_action": comparisons,
+        for gizmo in gizmos:
+            angles = action_rotations[gizmo]
+            if angles:
+                stats = rotation_stats[gizmo]
+                stats["actions_with_keys"] += 1
+                stats["track_count"] += seen_rotation_tracks[gizmo]
+                stats["key_count"] += len(angles)
+                stats["near_identity_key_count"] += sum(angle < 1.0 for angle in angles)
+                stats["maximum_angle_from_identity_degrees"] = max(
+                    stats["maximum_angle_from_identity_degrees"], max(angles))
+
+        for name, left_gizmo, right_gizmo in pairs:
+            if len(by_gizmo[left_gizmo]) > 1 or len(by_gizmo[right_gizmo]) > 1:
+                ambiguous[name] += 1
+                continue
+            if len(by_gizmo[left_gizmo]) != 1 or len(by_gizmo[right_gizmo]) != 1:
+                continue
+            comparison = compare_candidate_vector_curves(
+                by_gizmo[left_gizmo][0], by_gizmo[right_gizmo][0])
+            if comparison is not None:
+                pair_results[name].append({"action_key": action["action_key"], **comparison})
+
+    def summarize(comparisons, pair_ambiguous=0):
+        residuals = [item["residual_rms"] for item in comparisons]
+        offsets = [item["mean_offset"] for item in comparisons]
+        return {
+            "compared_action_count": len(comparisons),
+            "ambiguous_action_count": pair_ambiguous,
+            "median_residual_rms": statistics.median(residuals) if residuals else None,
+            "mean_residual_rms": statistics.mean(residuals) if residuals else None,
+            "residual_rms_below_0_2_count": sum(value < 0.2 for value in residuals),
+            "residual_rms_below_0_5_count": sum(value < 0.5 for value in residuals),
+            "median_mean_offset": [statistics.median(row[axis] for row in offsets)
+                                   for axis in range(3)] if offsets else None,
+            "per_action": comparisons,
+        }
+
+    primary = summarize(pair_results["gizmo_0_vs_0xffff"], ambiguous["gizmo_0_vs_0xffff"])
+    primary["note"] = (
+        "Candidate numerical comparisons only: float3 tracks at raw gizmos 0, 33 and 0xffff "
+        "are compared after cumulative-frame interpretation and linear sampling. The raw gizmo "
+        "IDs do not establish bone/actor semantics, hierarchy, or which channels should be applied."
+    )
+    primary["additional_candidate_pairs"] = {
+        name: summarize(pair_results[name], ambiguous[name])
+        for name in ("gizmo_33_vs_0xffff", "gizmo_0_vs_33")
     }
+    primary["candidate_rotation_profiles"] = {
+        str(gizmo): stats for gizmo, stats in rotation_stats.items()
+    }
+    primary["rotation_profile_note"] = (
+        "Quaternion distance-to-identity is computed using the candidate 10:10:10:2 decode; "
+        "near-identity means under 1 degree and is an encoding statistic, not a semantic mapping."
+    )
+    return primary
 
 
 def build_report(records):

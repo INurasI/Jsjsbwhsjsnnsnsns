@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from tmnt_ps2_animation_probe import (MAGIC, build_report, compare_candidate_vector_curves,
+from tmnt_ps2_animation_probe import (MAGIC, _candidate_root_translation_comparison,
+                                     build_report, compare_candidate_vector_curves,
                                      decode_compressed_quaternion10, parse_list,
                                      read_records)  # noqa: E402
 
@@ -78,6 +79,37 @@ class TmntPs2AnimationProbeTests(unittest.TestCase):
         self.assertEqual(result["first_offset"], [0.0, 0.0, 0.5])
         self.assertEqual(result["last_offset"], [0.0, 0.0, 0.5])
         self.assertEqual(result["max_centered_axis_deviation"], [0.0, 0.0, 0.0])
+
+    def test_reports_candidate_gizmo33_and_actor_rotation_profiles(self) -> None:
+        def make_track(gizmo: int, interpolation: int, keys: list[tuple[int, bytes]]) -> bytes:
+            component_size = len(keys[0][1])
+            track = bytearray(struct.pack("<HHII", 0xFA00, gizmo, 0, len(keys)))
+            for index, (frame_delta, value) in enumerate(keys):
+                track.append(frame_delta)
+                if index == 0:
+                    track.extend(struct.pack("<HHH", 0x80, component_size, interpolation))
+                track.extend(value)
+            return bytes(track)
+
+        def vector(x: float, y: float, z: float) -> bytes:
+            return struct.pack("<3f", x, y, z)
+
+        actor_root = make_track(0xFFFF, 1, [(0, vector(0, 0, 0)), (10, vector(0, -7, 0))])
+        skeleton_root = make_track(33, 1, [(0, vector(0.065, 0, 0)), (10, vector(0.065, 0, 0))])
+        identity_rotation = struct.pack("<I", 0xE0080200)
+        actor_rotation = make_track(0xFFFF, 0x4010,
+                                   [(0, identity_rotation), (10, identity_rotation)])
+        track_list = struct.pack("<IHH", 0xFFFFFFFF, 3, 0) + actor_root + skeleton_root + actor_rotation
+        result = _candidate_root_translation_comparison(
+            {0x17000117: track_list},
+            [{"action_key": "0x4600e0fc", "track_list_refs": ["0x17000117"]}],
+        )
+        extra = result["additional_candidate_pairs"]["gizmo_33_vs_0xffff"]
+        self.assertEqual(extra["compared_action_count"], 1)
+        self.assertEqual(extra["per_action"][0]["sample_count"], 2)
+        rotation_profile = result["candidate_rotation_profiles"]["65535"]
+        self.assertEqual(rotation_profile["key_count"], 2)
+        self.assertEqual(rotation_profile["near_identity_key_count"], 2)
 
     def test_decodes_known_identity_quaternion_word(self) -> None:
         quaternion = decode_compressed_quaternion10(0xE0080200)
