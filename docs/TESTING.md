@@ -73,6 +73,10 @@ The PS2 GEO viewer and loaded scene now have an opt-in **EVE candidate** toggle 
 
 Automated checks cover the evaluator and skinner on synthetic clips/rigs. CI must additionally pass the ARM64 APK build and Kotlin SAF tests. An actual run against the supplied ISO/device is still required to judge the candidate motion before promoting it to normal gameplay.
 
+## Cross-resource scene GEO resolution (2026-11-16)
+
+A GAO may reference a GEO FileEntry outside its own compressed TURTLES.BF resource. Scene loading now first resolves local meshes, then—only for unresolved geometry keys—streams the indexed archive resources one at a time, decodes bounded FileEntry streams, and tries the strict GEO reader only on referenced keys. Resolved external meshes are attached to matching GAO placements. Stored/decoded resource and total mesh/vertex caps remain enforced; invalid resources are skipped. The scene UI reports loader failure details rather than treating a named `.gao` or a synthetic test as proof that a real level is supported. Host tests cover attaching an external mesh to its GAO reference; the full resource walk still needs device verification on the user's ISO.
+
 ## Original-asset port work (2026-11-15)
 
 The user explicitly rejected a clone. The direct-ISO path defaults to the inventory-confirmed Turtle GEO candidate (resource 35, key `0x890008d1`) and reads the source image through its SAF fd. The previous generated training floor has been removed; it was not an original game asset. The current renderer can show the imported Turtle geometry in bind pose and the native movement controls are still prototype-level, not a port of the PS2 game's level or combat behavior.

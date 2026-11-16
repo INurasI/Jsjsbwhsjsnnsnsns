@@ -16,6 +16,8 @@ struct Ps2IsoSceneLoadReport {
     size_t gameObjects = 0;
     size_t sceneInstances = 0;
     size_t instancesWithoutMesh = 0;
+    size_t externalGeometryRefsResolved = 0;
+    size_t externalResourcesScanned = 0;
     bool hasStartPoint = false;
 };
 

@@ -48,7 +48,8 @@ public:
     static constexpr size_t kMaxSceneVertices = 1'000'000;
 
     bool decodeResource(const uint8_t* decodedEntries, size_t decodedBytes,
-                        Ps2JadeScene& scene, std::string& error) const;
+                        Ps2JadeScene& scene, std::string& error,
+                        std::vector<Ps2JadeSceneMesh>* externalMeshes = nullptr) const;
 
     // Parses the bounded version-13 Montreal binary OBJ_GameObject prefix and
     // its length-dependent Jade_Matrix. Returns false for unknown versions,

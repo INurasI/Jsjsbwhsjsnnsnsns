@@ -412,6 +412,10 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
                 << "Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices, "
                 << turtleReport.skeletonBoneCount << " bones and "
                 << turtleReport.animationClipCount << " candidate animation clips. ";
+        if (sceneReport.externalGeometryRefsResolved > 0)
+            message << "Resolved " << sceneReport.externalGeometryRefsResolved
+                    << " referenced GEO keys from " << sceneReport.externalResourcesScanned
+                    << " other archive resources. ";
         if (sceneReport.hasStartPoint) message << "Spawned at the level STARTPOINT. ";
         else message << "No STARTPOINT transform was decoded; spawn is at origin. ";
         message << "Materials/textures and scripted collision/AI are not loaded yet.";

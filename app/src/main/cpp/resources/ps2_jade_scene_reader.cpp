@@ -9,6 +9,7 @@
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace tmnt::resources {
 namespace {
@@ -134,7 +135,8 @@ bool Ps2JadeSceneReader::readGameObjectTransform(const uint8_t* payload, size_t 
 }
 
 bool Ps2JadeSceneReader::decodeResource(const uint8_t* decodedEntries, size_t decodedBytes,
-                                        Ps2JadeScene& scene, std::string& error) const {
+                                        Ps2JadeScene& scene, std::string& error,
+                                        std::vector<Ps2JadeSceneMesh>* externalMeshes) const {
     scene = {};
     if (!decodedEntries || decodedBytes == 0 || decodedBytes > Ps2ResourceDecoder::kMaxDecodedBytes) {
         error = "decoded level resource is empty or exceeds the FileEntry safety limit";
@@ -181,6 +183,27 @@ bool Ps2JadeSceneReader::decodeResource(const uint8_t* decodedEntries, size_t de
         totalVertices += static_cast<size_t>(mesh.sourceVertexCount);
         meshByKey.emplace(record->key, scene.meshes.size());
         scene.meshes.push_back({record->key, std::move(mesh)});
+    }
+    std::unordered_set<uint32_t> referencedGeometryKeys;
+    for (const JadeGameObjectEntry& object : entries.gameObjects) {
+        if (object.hasReferencePair && object.referenceA != 0)
+            referencedGeometryKeys.insert(object.referenceA);
+    }
+    if (externalMeshes) {
+        for (auto& external : *externalMeshes) {
+            if (referencedGeometryKeys.find(external.geometryKey) == referencedGeometryKeys.end() ||
+                meshByKey.find(external.geometryKey) != meshByKey.end()) continue;
+            if (external.mesh.vertices.empty() || external.mesh.vertices.size() % 6 != 0) continue;
+            const size_t vertexCount = external.mesh.vertices.size() / 6;
+            if (scene.meshes.size() >= kMaxSceneMeshes || vertexCount > kMaxSceneVertices - totalVertices) {
+                error = "external referenced GEO meshes exceed the scene safety limits";
+                scene = {};
+                return false;
+            }
+            totalVertices += vertexCount;
+            meshByKey.emplace(external.geometryKey, scene.meshes.size());
+            scene.meshes.push_back(std::move(external));
+        }
     }
     scene.geoDecodedCount = scene.meshes.size();
 

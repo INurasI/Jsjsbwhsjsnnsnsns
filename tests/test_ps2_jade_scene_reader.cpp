@@ -1,5 +1,6 @@
 #include "resources/ps2_jade_scene_reader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -21,6 +22,7 @@ std::vector<uint8_t> makeGao() {
     std::vector<uint8_t> payload(0x100, 0);
     std::memcpy(payload.data(), ".gao", 4);
     putU32(payload, 4, 13);
+    putU32(payload, 12, 0x5000); // observed geometry/material reference flags
     // Binary Montreal v13 header includes length-prefixed object name, packed
     // status/visibility/design bytes, then Jade_Matrix at 30 + name length.
     putU32(payload, 16, 4);
@@ -31,7 +33,17 @@ std::vector<uint8_t> makeGao() {
     };
     for (size_t i = 0; i < 16; ++i) putF32(payload, matrixAt + i * 4, identity[i]);
     putU32(payload, matrixAt + 64, 0x0e); // Translation | Rotation | Scale
+    putU32(payload, 126, 0x12345678); // geometry key at nameBytes + 122
+    putU32(payload, 130, 0x87654321); // material key
     return payload;
+}
+std::vector<uint8_t> makeFileEntry(const std::vector<uint8_t>& payload) {
+    std::vector<uint8_t> entry(12 + payload.size(), 0);
+    putU32(entry, 0, static_cast<uint32_t>(payload.size()));
+    putU32(entry, 4, 0xeeffc099);
+    putU32(entry, 8, 0x11223344);
+    std::copy(payload.begin(), payload.end(), entry.begin() + 12);
+    return entry;
 }
 }
 
@@ -62,6 +74,26 @@ int main() {
     payload.resize(40);
     if (reader.readGameObjectTransform(payload.data(), payload.size(), matrix, error)) return 7;
 
-    std::cout << "PS2 Jade scene reader tests passed: v13 dynamic header, transforms and bounds\n";
+    const auto sceneEntry = makeFileEntry(makeGao());
+    tmnt::resources::Ps2JadeScene scene;
+    if (reader.decodeResource(sceneEntry.data(), sceneEntry.size(), scene, error)) {
+        std::cerr << "scene without its referenced external GEO was unexpectedly accepted\n";
+        return 8;
+    }
+    tmnt::resources::Ps2JadeSceneMesh externalMesh;
+    externalMesh.geometryKey = 0x12345678;
+    externalMesh.mesh.vertices = {0,0,0, 0,0,1};
+    externalMesh.mesh.sourceVertexCount = 1;
+    std::vector<tmnt::resources::Ps2JadeSceneMesh> externalMeshes;
+    externalMeshes.push_back(std::move(externalMesh));
+    if (!reader.decodeResource(sceneEntry.data(), sceneEntry.size(), scene, error,
+                               &externalMeshes) || scene.instances.size() != 1 ||
+        scene.meshes.size() != 1 || scene.instances[0].meshIndex != 0 ||
+        scene.instances[0].geometryKey != 0x12345678 || scene.instancesWithoutMesh != 0) {
+        std::cerr << "scene external GEO reference resolution failed: " << error << '\n';
+        return 9;
+    }
+
+    std::cout << "PS2 Jade scene reader tests passed: transforms and local/external GEO placement\n";
     return 0;
 }
