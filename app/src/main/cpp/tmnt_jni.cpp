@@ -31,6 +31,7 @@
 #include "resources/ps2_iso_geo_loader.h"
 #include "resources/ps2_skeleton_reader.h"
 #include "resources/ps2_skeleton_debug.h"
+#include "resources/ps2_skinning.h"
 #include "resources/ps2_animation_reader.h"
 #include "audio/sound_reader.h"
 #include "game/save.h"
@@ -59,12 +60,26 @@ static GLint g_gameNormal = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
+static tmnt::resources::ObjMesh g_bindSkinnedMesh;
 static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
+static bool g_bindSkinningReady = false;
+static bool g_showBindSkinning = false;
+static float g_bindSkinningMaxPositionDelta = -1.0f;
 static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
 static float g_modelYaw = 0.0f, g_modelPitch = 0.12f, g_modelDistance = 3.8f;
 static bool g_audioInit = false;
+
+// Clear rig-dependent diagnostics whenever a non-rigged asset replaces the ISO GEO.
+static void clearBindDiagnostics() {
+    g_bindSkinnedMesh = {};
+    g_bindSkeletonSegments.clear();
+    g_bindSkinningReady = false;
+    g_showBindSkinning = false;
+    g_bindSkinningMaxPositionDelta = -1.0f;
+    g_showSkeletonOverlay = false;
+}
 
 static float normX(int px) { return g_screenW > 0 ? (float)px / (float)g_screenW : 0.0f; }
 static float normY(int px) { return g_screenH > 0 ? (float)px / (float)g_screenH : 0.0f; }
@@ -178,6 +193,7 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalObjFd(JNIEnv* env, jobject
         if (!reader.parseFd(static_cast<int>(fd), static_cast<uint64_t>(fileBytes), candidate, error))
             return env->NewStringUTF(("OBJ import failed: " + error).c_str());
         std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
         std::ostringstream message;
@@ -205,6 +221,7 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject
         if (!reader.decode(bytes.data(), bytes.size(), candidate, error))
             return env->NewStringUTF(("GEO import failed: " + error).c_str());
         std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
         std::ostringstream message;
@@ -244,8 +261,38 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
                                                         skeletonDebugError)) {
             LOGW("Bind skeleton overlay unavailable: %s", skeletonDebugError.c_str());
         }
+        tmnt::resources::ObjMesh bindSkinnedCandidate;
+        bool bindSkinningReady = false;
+        float bindSkinningMaxPositionDelta = -1.0f;
+        if (!candidate.skeleton.empty()) {
+            std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> localBindPose;
+            localBindPose.reserve(candidate.skeleton.size());
+            for (const auto& bone : candidate.skeleton) localBindPose.push_back(bone.localBindMatrix);
+            std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> skinMatrices;
+            tmnt::resources::Ps2CpuSkinner skinner;
+            std::string skinError;
+            if (skinner.buildSkinMatrices(candidate.skeleton, localBindPose, skinMatrices, skinError) &&
+                skinner.apply(candidate, skinMatrices, bindSkinnedCandidate, skinError)) {
+                bindSkinningReady = true;
+                bindSkinningMaxPositionDelta = 0.0f;
+                for (size_t vertex = 0; vertex < candidate.vertices.size() / 6; ++vertex) {
+                    const size_t base = vertex * 6;
+                    const float dx = candidate.vertices[base] - bindSkinnedCandidate.vertices[base];
+                    const float dy = candidate.vertices[base + 1] - bindSkinnedCandidate.vertices[base + 1];
+                    const float dz = candidate.vertices[base + 2] - bindSkinnedCandidate.vertices[base + 2];
+                    bindSkinningMaxPositionDelta = std::max(bindSkinningMaxPositionDelta,
+                        static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz)));
+                }
+            } else {
+                LOGW("Bind-pose CPU skin diagnostic unavailable: %s", skinError.c_str());
+            }
+        }
         std::lock_guard<std::mutex> lock(g_gameMutex);
         g_originalMesh = std::move(candidate);
+        g_bindSkinnedMesh = std::move(bindSkinnedCandidate);
+        g_bindSkinningReady = bindSkinningReady;
+        g_showBindSkinning = false;
+        g_bindSkinningMaxPositionDelta = bindSkinningMaxPositionDelta;
         g_bindSkeletonSegments = std::move(skeletonSegments);
         g_showSkeletonOverlay = false;
         g_originalMeshLoaded = true;
@@ -256,6 +303,12 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
                 << report.animationClipCount << " candidate clips, " << report.uniqueAnimationListCount
                 << " unique EVE lists (" << report.uniqueAnimationTrackCount << " tracks, "
                 << report.uniqueAnimationKeyCount << " keys). ";
+        if (bindSkinningReady) {
+            message << "CPU bind-pose skin diagnostic ready; maximum vertex position delta from source GEO = "
+                    << bindSkinningMaxPositionDelta << " source units. ";
+        } else {
+            message << "CPU bind-pose skin comparison unavailable for this GEO/skeleton. ";
+        }
         if (report.animationClipCount > 0) {
             message << "Candidate raw-gizmo channel profile "
                     << "(translation tracks/keys; rotation tracks/keys; rotation keys <1 degree from identity): ";
@@ -286,6 +339,19 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSetSkeletonOverlay(JNIEnv*, jobjec
     g_showSkeletonOverlay = enabled == JNI_TRUE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSetBindSkinning(JNIEnv*, jobject, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_showBindSkinning = enabled == JNI_TRUE && g_bindSkinningReady;
+    return g_showBindSkinning ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameGetBindSkinningMaxDelta(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    return g_bindSkinningMaxPositionDelta;
+}
+
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceChanged(JNIEnv*, jobject, jint w, jint h) {
     g_gameWidth = std::max(1, static_cast<int>(w));
@@ -306,7 +372,11 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
 #ifdef __ANDROID__
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (g_originalMeshLoaded && g_gameProgram && !g_originalMesh.vertices.empty()) {
+    const tmnt::resources::ObjMesh& renderMesh = g_showBindSkinning && g_bindSkinningReady
+        ? g_bindSkinnedMesh : g_originalMesh;
+    if (g_originalMeshLoaded && g_gameProgram && !renderMesh.vertices.empty()) {
+        // Keep the camera/model transform anchored to the source GEO so toggling
+        // the CPU-skinned candidate cannot hide or exaggerate a positional delta.
         const float centerX = (g_originalMesh.boundsMin[0] + g_originalMesh.boundsMax[0]) * 0.5f;
         const float centerY = (g_originalMesh.boundsMin[1] + g_originalMesh.boundsMax[1]) * 0.5f;
         const float rangeX = g_originalMesh.boundsMax[0] - g_originalMesh.boundsMin[0];
@@ -332,12 +402,12 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
         // Neutral lighting only: source material and texture decoding are not part of this mesh import.
         glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
-        const GLsizei count = static_cast<GLsizei>(g_originalMesh.vertices.size() / 6);
+        const GLsizei count = static_cast<GLsizei>(renderMesh.vertices.size() / 6);
         const GLsizei stride = 6 * static_cast<GLsizei>(sizeof(float));
         glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
         glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
-        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data());
-        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, g_originalMesh.vertices.data() + 3);
+        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data());
+        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
         glDrawArrays(GL_TRIANGLES, 0, count);
         if (g_showSkeletonOverlay && !g_bindSkeletonSegments.empty()) {
             std::vector<float> lineVertices;

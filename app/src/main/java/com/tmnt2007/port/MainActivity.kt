@@ -666,6 +666,21 @@ class MainActivity : ComponentActivity() {
             text = "← Меню"
             setOnClickListener { leaveNativePrototype(surface) }
         }
+        var bindSkinVisible = false
+        val bindSkinDelta = nativeGameGetBindSkinningMaxDelta()
+        val bindSkinToggle = Button(this).apply {
+            isEnabled = bindSkinDelta >= 0f
+            text = if (isEnabled) "CPU skin: выкл." else "CPU skin: недоступно"
+            setOnClickListener {
+                val requested = !bindSkinVisible
+                bindSkinVisible = nativeGameSetBindSkinning(requested)
+                val delta = nativeGameGetBindSkinningMaxDelta()
+                text = if (bindSkinVisible) {
+                    "CPU skin: вкл. (Δ ${String.format(java.util.Locale.US, "%.3g", delta)})"
+                } else "CPU skin: выкл."
+            }
+        }
+        nativeGameSetBindSkinning(false)
         var skeletonVisible = false
         val skeletonToggle = Button(this).apply {
             text = "Скелет (bind): выкл."
@@ -695,6 +710,13 @@ class MainActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.TOP or android.view.Gravity.END
             ))
+            addView(bindSkinToggle, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.END
+            ).apply {
+                topMargin = (48 * resources.displayMetrics.density).toInt()
+            })
         }
         setContentView(screen)
         surface.onResume()
@@ -702,6 +724,7 @@ class MainActivity : ComponentActivity() {
 
     private fun leaveNativePrototype(surface: NativeGameSurface) {
         nativeGameSetSkeletonOverlay(false)
+        nativeGameSetBindSkinning(false)
         nativeInputReset()
         heldMoveKeys.clear()
         surface.onPause()
@@ -1365,6 +1388,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeRendererInfo(): String
     external fun nativeGameSurfaceCreated()
     external fun nativeGameSetSkeletonOverlay(enabled: Boolean)
+    external fun nativeGameSetBindSkinning(enabled: Boolean): Boolean
+    external fun nativeGameGetBindSkinningMaxDelta(): Float
     external fun nativeLoadOriginalObjFd(fd: Int, size: Long): String
     external fun nativeLoadOriginalGeoFd(fd: Int, size: Long): String
     external fun nativeLoadPs2GeoFd(fd: Int, imageBytes: Long, resourceIndex: Int, geoKey: Long): String
