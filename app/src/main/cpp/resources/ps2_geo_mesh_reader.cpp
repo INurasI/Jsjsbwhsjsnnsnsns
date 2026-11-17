@@ -172,7 +172,8 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory, int32_t d
     if (hasColors) {
         for (size_t i = 0; i < nloop; ++i) {
             for (size_t channel = 0; channel < 4; ++channel) {
-                colors[i][channel] = static_cast<float>(memory[colorOffset + i * 16 + channel * 4]) / 255.0f;
+                colors[i][channel] = std::min(1.0f,
+                    2.0f * static_cast<float>(memory[colorOffset + i * 16 + channel * 4]) / 255.0f);
             }
         }
     }

@@ -259,8 +259,8 @@ def decode_vu_batches(
         normals = [struct.unpack_from("<4i", memory, offset + 16 * i) for i in range(slot_count)]
         offset += slot_count * 16
     if dma_id in (-1, 0, 2):
-        colors = [tuple(memory[offset + 16 * i + channel * 4] / 255.0 for channel in range(4))
-                  for i in range(slot_count)]
+        colors = [tuple(min(1.0, 2.0 * memory[offset + 16 * i + channel * 4] / 255.0)
+                        for channel in range(4)) for i in range(slot_count)]
         offset += slot_count * 16
     elif dma_id == 3:
         offset += slot_count * 16

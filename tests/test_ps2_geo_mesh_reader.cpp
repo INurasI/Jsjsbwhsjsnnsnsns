@@ -196,7 +196,7 @@ int main(int argc,char** argv) {
         if ((dmaId==0 || dmaId==2) &&
             (!mesh.hasVertexColors || mesh.colors.size()!=mesh.vertices.size()/6 ||
              std::fabs(mesh.colors[0][0]-1.0f)>1e-6f ||
-             std::fabs(mesh.colors[0][1]-64.0f/255.0f)>1e-6f)) {
+             std::fabs(mesh.colors[0][1]-128.0f/255.0f)>1e-6f)) {
             std::cerr << "DMA-ID " << dmaId << " packed vertex colors were not decoded\n";
             return 38;
         }
@@ -331,7 +331,7 @@ int main(int argc,char** argv) {
         std::fabs(mesh.vertices[4]+1.0f)>1e-6f || !mesh.hasVertexColors ||
         mesh.colors.size()!=mesh.vertices.size()/6 ||
         std::fabs(mesh.colors[0][0]-1.0f)>1e-6f ||
-        std::fabs(mesh.colors[0][1]-64.0f/255.0f)>1e-6f) {
+        std::fabs(mesh.colors[0][1]-128.0f/255.0f)>1e-6f) {
         std::cerr << "DMA-ID -1 color/padding decoding failed: " << error << '\n';
         return 36;
     }
