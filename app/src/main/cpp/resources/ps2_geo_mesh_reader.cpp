@@ -534,7 +534,7 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
             programSize > kMaxStreamBytes || programSize%16) {
             error="invalid GEO DMA program header"; return false;
         }
-        if (dmaId < 0 || dmaId > 3) {
+        if (dmaId < -1 || dmaId > 3) {
             error = "GEO DMA ID " + std::to_string(dmaId) +
                     " has no verified VU staging attribute layout";
             return false;
@@ -545,7 +545,7 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
         std::vector<uint8_t> vifProgram;
         if (!assembleDma(data,length,cursor,programEnd,element,vifProgram,error)) return false;
         // DMA ID selects an observed attribute-staging layout, not an opcode set;
-        // only the four layouts also covered by the offline exporter are trusted.
+        // only Ray1Map's observed -1 and 0..3 layouts are trusted.
         if (vifProgram.empty()) { error="empty GEO VIF program"; return false; }
         // Each observed DMA chain is an independent VIF upload/batch. The
         // bounded VU staging subset is restarted per chain. The stored

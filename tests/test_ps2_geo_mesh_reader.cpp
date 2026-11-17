@@ -302,6 +302,13 @@ int main(int argc,char** argv) {
         error.find("exceeds the bounded 4096 limit")==std::string::npos) {
         std::cerr << "GEO DMA chain safety cap failed: " << error << '\n'; return 25;
     }
+    const auto colorOnlyDmaLayout=makeSyntheticGeo(true,false,1,0xffffffffu);
+    if (!reader.decode(colorOnlyDmaLayout.data(),colorOnlyDmaLayout.size(),mesh,error) ||
+        mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 ||
+        std::fabs(mesh.vertices[4]+1.0f)>1e-6f) {
+        std::cerr << "DMA-ID -1 color/padding layout failed: " << error << '\n';
+        return 36;
+    }
     const auto unobservedDmaLayout=makeSyntheticGeo(false,false,1,7);
     if (reader.decode(unobservedDmaLayout.data(),unobservedDmaLayout.size(),mesh,error) ||
         error.find("no verified VU staging attribute layout")==std::string::npos) {

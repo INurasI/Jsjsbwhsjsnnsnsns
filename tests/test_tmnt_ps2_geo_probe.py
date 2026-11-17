@@ -152,6 +152,19 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ProbeError, "not a supported triangle topology"):
             triangles_from_batch(batch(0, [0, 0, 0]))
 
+    def test_dma_id_minus_one_color_layout_has_no_uv_or_normal_attributes(self) -> None:
+        memory = bytearray(0x4000)
+        struct.pack_into("<Q", memory, 32, 3)
+        vertex_offset = 48
+        struct.pack_into("<4f", memory, vertex_offset, 0, 0, 0, 1)
+        struct.pack_into("<4f", memory, vertex_offset + 16, 1, 0, 0, 1)
+        struct.pack_into("<4f", memory, vertex_offset + 32, 0, 0, 1, 1)
+        batch = decode_vu_batches(memory, dma_id=-1, has_bones=False)[0]
+        self.assertIsNone(batch["vertices"][0]["uv"])
+        self.assertIsNone(batch["vertices"][0]["normal"])
+        self.assertEqual([v["strip_flag"] for v in batch["vertices"]], [1, 1, 0])
+        self.assertEqual(triangles_from_batch(batch), [(0, 1, 2)])
+
     def test_dma_id_2_uses_normal_lane_restart_flags_without_uv_stream(self) -> None:
         memory = bytearray(0x4000)
         struct.pack_into("<Q", memory, 32, 3)  # PRE-clear observed strip tag

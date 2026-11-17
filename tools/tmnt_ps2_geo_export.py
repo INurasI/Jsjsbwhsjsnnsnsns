@@ -225,7 +225,7 @@ def decode_vu_batches(
     bone_palette: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Read the Jade PS2 output staging layout from VU data memory."""
-    if dma_id not in (0, 1, 2, 3):
+    if dma_id not in (-1, 0, 1, 2, 3):
         raise ProbeError(f"unsupported observed Jade PS2 DMA ID {dma_id}")
     slot_count = 40 if has_bones else 64
     gif_tag = struct.unpack_from("<Q", memory, 32)[0]
@@ -254,6 +254,10 @@ def decode_vu_batches(
     if dma_id in (1, 2):
         normals = [struct.unpack_from("<4i", memory, offset + 16 * i) for i in range(slot_count)]
         offset += slot_count * 16
+    if dma_id == -1:
+        # Ray1Map's PS2_VU_Data layout includes one opaque padded block and
+        # one color block after vertices for this color-only variant.
+        offset += 2 * slot_count * 16
     # Color/padding variants are not needed for the Black Gator DMA ID 1 mesh,
     # but account for their layout so any unsupported format is explicit.
     if dma_id in (0, 2):
