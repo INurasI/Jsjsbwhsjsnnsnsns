@@ -132,7 +132,16 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     // present and 64 slots for static/unskinned elements.
     const bool skinnedLayout = element.palette.size() >= 2;
     const size_t slots = skinnedLayout ? 40 : 64;
-    const uint32_t nloop = u32At(memory, 32) & 0x7fffu;
+    const uint64_t gifTag = uint64_t(u32At(memory, 32)) |
+                            (uint64_t(u32At(memory, 36)) << 32);
+    const uint32_t nloop = static_cast<uint32_t>(gifTag & 0x7fffu);
+    const bool primitiveInTag = (gifTag & (uint64_t{1} << 46)) != 0;
+    const uint32_t primitiveType = static_cast<uint32_t>((gifTag >> 47) & 7u);
+    if (primitiveInTag && primitiveType != 4u) {
+        error = "GEO GIFtag selects unsupported primitive type " + std::to_string(primitiveType) +
+                "; strip topology is required by this bounded decoder";
+        return false;
+    }
     if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
     const size_t positionOffset = (skinnedLayout ? 0x53u : 0x03u) * 16;
     const size_t uvOffset = (skinnedLayout ? 0x7bu : 0x43u) * 16;
@@ -200,11 +209,15 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         if (out.triangleCount + 2 > kMaxOutputTriangles) {
             error = "GEO mesh exceeds output triangle safety limit"; return false;
         }
+        // PS2 triangle strips alternate winding for every new triangle. Keep
+        // that parity so culling and the recovered source normals agree.
+        const size_t first = (i & 1u) ? i - 1 : i - 2;
+        const size_t second = (i & 1u) ? i - 2 : i - 1;
         const std::array<float, 3> triangleNormals[3] = {
-            normals[i - 2], normals[i - 1], normals[i]
+            normals[first], normals[second], normals[i]
         };
-        if (!emitTriangle(positions[i - 2], positions[i - 1], positions[i],
-                          vertexSkins[i - 2], vertexSkins[i - 1], vertexSkins[i],
+        if (!emitTriangle(positions[first], positions[second], positions[i],
+                          vertexSkins[first], vertexSkins[second], vertexSkins[i],
                           triangleNormals, out, error)) return false;
         ++sourceTriangles;
     }

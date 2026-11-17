@@ -38,7 +38,10 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
                                       bool topRelativePosition=false,
                                       bool v45Upload=false,
                                       bool maskedV45=false,
-                                      bool opaqueTrailing=false) {
+                                      bool opaqueTrailing=false,
+                                      bool fourVertexStrip=false,
+                                      uint8_t gifPrimitiveType=4) {
+    const uint32_t vertexCount = fourVertexStrip ? 4u : 3u;
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -69,12 +72,16 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     }
     command(vif,0x6c,3,topRelativePosition?0x0000:0x8000); // GIF header at VU 0
     for (int i=0;i<12;++i) putF32(vif,0);
-    vif[8+(topRelativePosition?12:0)+4+32]=3;
+    const size_t gifTagOffset=8+(topRelativePosition?12:0)+4+32;
+    const uint64_t gifTag=uint64_t(vertexCount) | (uint64_t{1}<<46) |
+                          (uint64_t(gifPrimitiveType&7u)<<47);
+    for (unsigned byte=0;byte<8;++byte)
+        vif[gifTagOffset+byte]=static_cast<uint8_t>(gifTag>>(byte*8));
     if (skinned) {
-        command(vif,0x6c,3,topRelativePosition?0x0003:0x8003); // 3 V4_32 index rows at VU address 0x03
-        for (int i=0;i<3;++i) { putI32(vif,4); putI32(vif,8); putI32(vif,0); putI32(vif,0); }
-        command(vif,0x6c,3,topRelativePosition?0x002b:0x802b); // 3 V4_32 weight rows at VU address 0x2b
-        for (int i=0;i<3;++i) { putF32(vif,0.75f); putF32(vif,0.25f); putF32(vif,0); putF32(vif,0); }
+        command(vif,0x6c,static_cast<uint8_t>(vertexCount),topRelativePosition?0x0003:0x8003);
+        for (uint32_t i=0;i<vertexCount;++i) { putI32(vif,4); putI32(vif,8); putI32(vif,0); putI32(vif,0); }
+        command(vif,0x6c,static_cast<uint8_t>(vertexCount),topRelativePosition?0x002b:0x802b);
+        for (uint32_t i=0;i<vertexCount;++i) { putF32(vif,0.75f); putF32(vif,0.25f); putF32(vif,0); putF32(vif,0); }
     }
     if (v45Upload) {
         if (maskedV45) { command(vif,0x20,0,0); putU32(vif,0x04); } // lanes X/Z/W use packed source; Y uses ROW
@@ -87,21 +94,21 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     const uint16_t normalAddress=static_cast<uint16_t>(topRelativePosition ? (skinned?0x00a3:0x0083) : (skinned?0x80a3:0x8083));
     if (maskedPosition) {
         command(vif,0x20,0,0); putU32(vif,0xc0); // preserve the masked W lane
-        command(vif,0x7c,3,positionAddress);
-        const float positions[9]={0,0,0, 1,0,0, 0,0,1};
-        for (float v:positions) putF32(vif,v);
+        command(vif,0x7c,static_cast<uint8_t>(vertexCount),positionAddress);
+        const float positions[12]={0,0,0, 1,0,0, 0,0,1, 1,0,1};
+        for (uint32_t i=0;i<vertexCount*3;++i) putF32(vif,positions[i]);
     } else {
-        command(vif,0x6c,3,positionAddress);
-        const float positions[12]={0,0,0,1, 1,0,0,1, 0,0,1,1};
-        for (float v:positions) putF32(vif,v);
+        command(vif,0x6c,static_cast<uint8_t>(vertexCount),positionAddress);
+        const float positions[16]={0,0,0,1, 1,0,0,1, 0,0,1,1, 1,0,1,1};
+        for (uint32_t i=0;i<vertexCount*4;++i) putF32(vif,positions[i]);
     }
-    command(vif,0x69,3,uvAddress);
-    const int16_t uv[9]={0,0,1, 512,0,1, 0,512,0};
-    for (int16_t v:uv) putU16(vif,static_cast<uint16_t>(v));
+    command(vif,0x69,static_cast<uint8_t>(vertexCount),uvAddress);
+    const int16_t uv[12]={0,0,1, 512,0,1, 0,512,0, 512,512,0};
+    for (uint32_t i=0;i<vertexCount*3;++i) putU16(vif,static_cast<uint16_t>(uv[i]));
     while (vif.size()%4) vif.push_back(0);
-    command(vif,0x6e,3,normalAddress);
-    const int8_t normals[12]={0,0,127,0, 0,0,127,0, 0,0,127,0};
-    for (int8_t v:normals) vif.push_back(static_cast<uint8_t>(v));
+    command(vif,0x6e,static_cast<uint8_t>(vertexCount),normalAddress);
+    const int8_t normals[16]={0,0,127,0, 0,0,127,0, 0,0,127,0, 0,0,127,0};
+    for (uint32_t i=0;i<vertexCount*4;++i) vif.push_back(static_cast<uint8_t>(normals[i]));
     command(vif,0x17,0,0);
     putU32(vif,0); putU32(vif,0); putU32(vif,0); // three legal NOPs for REF alignment
     while (vif.size() >= 8 && (vif.size()-8)%16) putU32(vif,0); // align REF QWC
@@ -151,6 +158,21 @@ int main(int argc,char** argv) {
         std::fabs(mesh.vertices[23]+1.0f)>1e-6f) {
         std::cerr << "GEO unpacked vertex normals were not preserved on both faces\n";
         return 27;
+    }
+    const auto fourVertexStrip=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,true);
+    if (!reader.decode(fourVertexStrip.data(),fourVertexStrip.size(),mesh,error) ||
+        mesh.sourceVertexCount!=4 || mesh.triangleCount!=4 || mesh.vertices.size()!=72 ||
+        mesh.vertices[36]!=0.0f || mesh.vertices[38]!=1.0f ||
+        mesh.vertices[42]!=1.0f || mesh.vertices[44]!=0.0f ||
+        mesh.vertices[48]!=1.0f || mesh.vertices[50]!=1.0f) {
+        std::cerr << "alternating triangle-strip winding fixture failed: " << error << '\n';
+        return 28;
+    }
+    const auto unsupportedPrimitive=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,false,3);
+    if (reader.decode(unsupportedPrimitive.data(),unsupportedPrimitive.size(),mesh,error) ||
+        error.find("unsupported primitive type 3")==std::string::npos) {
+        std::cerr << "non-strip GIF PRIM should be rejected explicitly: " << error << '\n';
+        return 29;
     }
     const auto maskedFixture=makeSyntheticGeo(true,false,1,1,true);
     if (!reader.decode(maskedFixture.data(),maskedFixture.size(),mesh,error) ||
