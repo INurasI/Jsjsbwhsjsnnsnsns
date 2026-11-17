@@ -49,7 +49,10 @@ android {
         }
     }
     packaging { jniLibs.useLegacyPackaging = false }
-    buildFeatures { viewBinding = false }
+    buildFeatures {
+        viewBinding = false
+        buildConfig = true
+    }
     namespace
 }
 
