@@ -62,6 +62,7 @@ static std::mutex g_gameMutex;
 static GLuint g_gameProgram = 0;
 static GLint g_gamePosition = -1;
 static GLint g_gameNormal = -1;
+static GLint g_gameVertexColor = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static GLint g_gameNormalMatrix = -1;
@@ -191,8 +192,8 @@ extern "C" {
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
 #ifdef __ANDROID__
-    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); }";
-    static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; void main(){ gl_FragColor=vec4(uColor.rgb*vLight,uColor.a); }";
+    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec4 aVertexColor; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; varying vec4 vColor; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); vColor=aVertexColor; }";
+    static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; varying vec4 vColor; void main(){ gl_FragColor=vec4(uColor.rgb*vColor.rgb*vLight,uColor.a*vColor.a); }";
     GLuint vs = compileGameShader(GL_VERTEX_SHADER, vertex);
     GLuint fs = compileGameShader(GL_FRAGMENT_SHADER, fragment);
     if (!vs || !fs) return;
@@ -205,6 +206,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     g_gameProgram = program;
     g_gamePosition = glGetAttribLocation(program, "aPosition");
     g_gameNormal = glGetAttribLocation(program, "aNormal");
+    g_gameVertexColor = glGetAttribLocation(program, "aVertexColor");
     g_gameColor = glGetUniformLocation(program, "uColor");
     g_gameMvp = glGetUniformLocation(program, "uMvp");
     g_gameNormalMatrix = glGetUniformLocation(program, "uNormalMatrix");
@@ -563,6 +565,18 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         multiply4(projection, view, viewProjection);
         glUseProgram(g_gameProgram);
         const GLsizei stride = 6 * static_cast<GLsizei>(sizeof(float));
+        const auto bindVertexColors = [](const tmnt::resources::ObjMesh& mesh) {
+            if (g_gameVertexColor < 0) return;
+            const size_t vertexCount = mesh.vertices.size() / 6;
+            if (mesh.hasVertexColors && mesh.colors.size() == vertexCount) {
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
+                glVertexAttribPointer(static_cast<GLuint>(g_gameVertexColor), 4, GL_FLOAT, GL_FALSE,
+                                      4 * static_cast<GLsizei>(sizeof(float)), mesh.colors.data());
+            } else {
+                glDisableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
+                glVertexAttrib4f(static_cast<GLuint>(g_gameVertexColor), 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+        };
         const float ps2ToNative[16] = {
             1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1
         };
@@ -580,13 +594,16 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
                 // The source material system is not decoded yet; show original
                 // geometry neutrally rather than invent per-object materials.
-                glUniform4f(g_gameColor, 0.46f, 0.49f, 0.46f, 1.0f);
+                glUniform4f(g_gameColor, mesh.mesh.hasVertexColors ? 1.0f : 0.46f,
+                            mesh.mesh.hasVertexColors ? 1.0f : 0.49f,
+                            mesh.mesh.hasVertexColors ? 1.0f : 0.46f, 1.0f);
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
                 glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
                                       mesh.mesh.vertices.data());
                 glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
                                       mesh.mesh.vertices.data() + 3);
+                bindVertexColors(mesh.mesh);
                 glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
             }
             // Original Turtle GEO, in source units, follows the native player state.
@@ -602,13 +619,16 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
             uploadNormalMatrix(playerModel);
             glFrontFace(tmnt::renderer::reversesWinding(playerModel) ? GL_CW : GL_CCW);
-            glUniform4f(g_gameColor, 0.26f, 0.55f, 0.34f, 1.0f);
+            glUniform4f(g_gameColor, playerMesh.hasVertexColors ? 1.0f : 0.26f,
+                        playerMesh.hasVertexColors ? 1.0f : 0.55f,
+                        playerMesh.hasVertexColors ? 1.0f : 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
             glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
                                   playerMesh.vertices.data());
             glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
                                   playerMesh.vertices.data() + 3);
+            bindVertexColors(playerMesh);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(playerMesh.vertices.size() / 6));
         } else {
             const tmnt::resources::ObjMesh& renderMesh =
@@ -629,11 +649,14 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
             uploadNormalMatrix(model);
             glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
-            glUniform4f(g_gameColor, 0.36f, 0.52f, 0.34f, 1.0f);
+            glUniform4f(g_gameColor, renderMesh.hasVertexColors ? 1.0f : 0.36f,
+                        renderMesh.hasVertexColors ? 1.0f : 0.52f,
+                        renderMesh.hasVertexColors ? 1.0f : 0.34f, 1.0f);
             glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
             glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
             glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data());
             glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
+            bindVertexColors(renderMesh);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(renderMesh.vertices.size() / 6));
         }
         const auto& skeletonSegments = g_showCandidateAnimation && g_candidateAnimationReady &&
@@ -651,6 +674,10 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 }
             }
             glUniform4f(g_gameColor, 0.12f, 0.92f, 1.0f, 1.0f);
+            if (g_gameVertexColor >= 0) {
+                glDisableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
+                glVertexAttrib4f(static_cast<GLuint>(g_gameVertexColor), 1.0f, 1.0f, 1.0f, 1.0f);
+            }
             glDisable(GL_DEPTH_TEST);
             glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
                                   stride, lineVertices.data());
@@ -661,6 +688,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         }
         glDisableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
         glDisableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+        if (g_gameVertexColor >= 0) glDisableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
     }
 #endif
 }

@@ -35,6 +35,10 @@ struct ObjMesh {
     };
 
     std::vector<float> vertices;
+    // RGBA vertex colors aligned with the expanded triangle-vertex stream.
+    // Empty when the source format has no per-vertex color block.
+    std::vector<std::array<float, 4>> colors;
+    bool hasVertexColors = false;
     // Four global GEO bone IDs and weights for each expanded vertex. Static/OBJ
     // imports may leave these arrays empty; PS2 GEO fills them for all vertices.
     std::vector<std::array<uint16_t, 4>> boneIndices;

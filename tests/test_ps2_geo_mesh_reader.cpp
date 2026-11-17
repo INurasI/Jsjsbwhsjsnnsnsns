@@ -44,10 +44,12 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
     const uint32_t vertexCount = fourVertexStrip ? 4u : 3u;
     const bool hasUvs = dmaId==0 || dmaId==1 || dmaId==3;
     const bool hasNormals = dmaId==1 || dmaId==2;
+    const bool hasColors = dmaId==0 || dmaId==2 || dmaId==0xffffffffu;
     const uint32_t slots = skinned ? 40u : 64u;
     const uint16_t attributeQword = static_cast<uint16_t>(skinned ? 0x7bu : 0x43u);
     const uint16_t uvQword = attributeQword;
     const uint16_t normalQword = static_cast<uint16_t>(attributeQword + (hasUvs ? slots : 0));
+    const uint16_t colorQword = static_cast<uint16_t>(attributeQword + slots);
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -119,6 +121,13 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
         const int8_t normals[16]={0,0,127,1, 0,0,127,1, 0,0,127,0, 0,0,127,0};
         for (uint32_t i=0;i<vertexCount*4;++i) vif.push_back(static_cast<uint8_t>(normals[i]));
     }
+    if (hasColors) {
+        const uint16_t address = static_cast<uint16_t>(topRelativePosition ? colorQword : (colorQword | 0x8000u));
+        command(vif,0x6c,static_cast<uint8_t>(vertexCount),address);
+        const uint8_t rgba[4][4]={{255,64,16,255},{8,192,32,255},{24,48,224,128},{128,128,128,255}};
+        for (uint32_t i=0;i<vertexCount;++i)
+            for (uint32_t channel=0;channel<4;++channel) putU32(vif,rgba[i][channel]);
+    }
     command(vif,0x17,0,0);
     putU32(vif,0); putU32(vif,0); putU32(vif,0); // three legal NOPs for REF alignment
     while (vif.size() >= 8 && (vif.size()-8)%16) putU32(vif,0); // align REF QWC
@@ -183,6 +192,17 @@ int main(int argc,char** argv) {
         if (dmaId==2 && std::fabs(mesh.vertices[5]-1.0f)>1e-6f) {
             std::cerr << "DMA-ID 2 normal lanes were not decoded from their compact attribute offset\n";
             return 35;
+        }
+        if ((dmaId==0 || dmaId==2) &&
+            (!mesh.hasVertexColors || mesh.colors.size()!=mesh.vertices.size()/6 ||
+             std::fabs(mesh.colors[0][0]-1.0f)>1e-6f ||
+             std::fabs(mesh.colors[0][1]-64.0f/255.0f)>1e-6f)) {
+            std::cerr << "DMA-ID " << dmaId << " packed vertex colors were not decoded\n";
+            return 38;
+        }
+        if ((dmaId==1 || dmaId==3) && (mesh.hasVertexColors || !mesh.colors.empty())) {
+            std::cerr << "DMA-ID " << dmaId << " unexpectedly acquired a color stream\n";
+            return 39;
         }
     }
     const auto fourVertexStrip=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,true);
@@ -272,8 +292,11 @@ int main(int argc,char** argv) {
     std::vector<tmnt::resources::Ps2CpuSkinner::Matrix4> pose(3);
     for (auto& matrix:pose) { matrix.fill(0.0f); matrix[0]=matrix[5]=matrix[10]=matrix[15]=1.0f; }
     pose[1][12]=1.0f; pose[2][13]=2.0f;
+    mesh.hasVertexColors = true;
+    mesh.colors.resize(mesh.vertices.size()/6, {0.2f, 0.4f, 0.6f, 1.0f});
     tmnt::resources::ObjMesh posed;
-    if (!skinner.apply(mesh,pose,posed,error) ||
+    if (!skinner.apply(mesh,pose,posed,error) || !posed.hasVertexColors ||
+        posed.colors.size()!=mesh.colors.size() || std::fabs(posed.colors[0][1]-0.4f)>1e-6f ||
         std::fabs(posed.vertices[0]-0.75f)>1e-6f ||
         std::fabs(posed.vertices[1]-0.5f)>1e-6f ||
         std::fabs(posed.vertices[2])>1e-6f) {
@@ -305,8 +328,11 @@ int main(int argc,char** argv) {
     const auto colorOnlyDmaLayout=makeSyntheticGeo(true,false,1,0xffffffffu);
     if (!reader.decode(colorOnlyDmaLayout.data(),colorOnlyDmaLayout.size(),mesh,error) ||
         mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 ||
-        std::fabs(mesh.vertices[4]+1.0f)>1e-6f) {
-        std::cerr << "DMA-ID -1 color/padding layout failed: " << error << '\n';
+        std::fabs(mesh.vertices[4]+1.0f)>1e-6f || !mesh.hasVertexColors ||
+        mesh.colors.size()!=mesh.vertices.size()/6 ||
+        std::fabs(mesh.colors[0][0]-1.0f)>1e-6f ||
+        std::fabs(mesh.colors[0][1]-64.0f/255.0f)>1e-6f) {
+        std::cerr << "DMA-ID -1 color/padding decoding failed: " << error << '\n';
         return 36;
     }
     const auto unobservedDmaLayout=makeSyntheticGeo(false,false,1,7);

@@ -159,11 +159,29 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         struct.pack_into("<4f", memory, vertex_offset, 0, 0, 0, 1)
         struct.pack_into("<4f", memory, vertex_offset + 16, 1, 0, 0, 1)
         struct.pack_into("<4f", memory, vertex_offset + 32, 0, 0, 1, 1)
+        color_offset = vertex_offset + 2 * 64 * 16
+        for channel, value in enumerate((128, 64, 32, 255)):
+            memory[color_offset + channel * 4] = value
         batch = decode_vu_batches(memory, dma_id=-1, has_bones=False)[0]
         self.assertIsNone(batch["vertices"][0]["uv"])
         self.assertIsNone(batch["vertices"][0]["normal"])
+        self.assertEqual(batch["vertices"][0]["color"], (128 / 255, 64 / 255, 32 / 255, 1.0))
         self.assertEqual([v["strip_flag"] for v in batch["vertices"]], [1, 1, 0])
         self.assertEqual(triangles_from_batch(batch), [(0, 1, 2)])
+
+    def test_dma_id_0_decodes_color_after_uv_qwords(self) -> None:
+        memory = bytearray(0x4000)
+        struct.pack_into("<Q", memory, 32, 1)
+        vertex_offset = 48
+        struct.pack_into("<4f", memory, vertex_offset, 0, 0, 0, 1)
+        uv_offset = vertex_offset + 64 * 16
+        struct.pack_into("<4i", memory, uv_offset, 0, 0, 1, 0)
+        color_offset = uv_offset + 64 * 16
+        for channel, value in enumerate((255, 128, 0, 192)):
+            memory[color_offset + channel * 4] = value
+        vertex = decode_vu_batches(memory, dma_id=0, has_bones=False)[0]["vertices"][0]
+        self.assertEqual(vertex["uv"], (0.0, 0.0))
+        self.assertEqual(vertex["color"], (1.0, 128 / 255, 0.0, 192 / 255))
 
     def test_dma_id_2_uses_normal_lane_restart_flags_without_uv_stream(self) -> None:
         memory = bytearray(0x4000)
@@ -175,10 +193,14 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         normal_offset = vertex_offset + 64 * 16
         for i, flag in enumerate((1, 1, 0)):
             struct.pack_into("<4i", memory, normal_offset + i * 16, 0, 0, 127, flag)
+        color_offset = normal_offset + 64 * 16
+        for channel, value in enumerate((32, 64, 128, 255)):
+            memory[color_offset + channel * 4] = value
         batch = decode_vu_batches(memory, dma_id=2, has_bones=False)[0]
         self.assertIsNone(batch["vertices"][0]["uv"])
         self.assertEqual([v["strip_flag"] for v in batch["vertices"]], [1, 1, 0])
         self.assertEqual(batch["vertices"][2]["normal"], (0.0, 0.0, 1.0))
+        self.assertEqual(batch["vertices"][0]["color"], (32 / 255, 64 / 255, 128 / 255, 1.0))
 
     def test_skinned_vu_record_maps_encoded_palette_offsets_and_weights(self) -> None:
         memory = bytearray(0x4000)

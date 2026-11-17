@@ -88,6 +88,7 @@ bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
                   const std::array<float, 3>& c, const VertexSkin& skinA,
                   const VertexSkin& skinB, const VertexSkin& skinC,
                   const std::array<float, 3>* sourceNormals,
+                  const std::array<float, 4>* sourceColors,
                   ObjMesh& out, std::string& error) {
     const float ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2];
     const float vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
@@ -118,6 +119,11 @@ bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
                 for (float& component : normal) component = -component;
             }
             out.vertices.insert(out.vertices.end(), {p[0],p[1],p[2],normal[0],normal[1],normal[2]});
+            if (out.hasVertexColors) {
+                const std::array<float, 4> color = sourceColors != nullptr
+                    ? sourceColors[index] : std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f};
+                out.colors.push_back(color);
+            }
             appendVertexSkin(skins[index], out);
         }
     }
@@ -145,12 +151,31 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory, int32_t d
     if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
     const bool hasUvs = dmaId == 0 || dmaId == 1 || dmaId == 3;
     const bool hasNormals = dmaId == 1 || dmaId == 2;
+    const bool hasColors = dmaId == -1 || dmaId == 0 || dmaId == 2;
     const size_t positionOffset = (skinnedLayout ? 0x53u : 0x03u) * 16;
     const size_t attributeOffset = positionOffset + slots * 16;
     const size_t uvOffset = attributeOffset;
     const size_t normalOffset = attributeOffset + (hasUvs ? slots * 16 : 0);
+    size_t colorOffset = attributeOffset;
+    if (dmaId == -1) colorOffset += slots * 16; // opaque padding precedes colors
+    else {
+        if (hasUvs) colorOffset += slots * 16;
+        if (hasNormals) colorOffset += slots * 16;
+    }
+    if (hasColors && !out.hasVertexColors) {
+        out.colors.resize(out.vertices.size() / 6, {1.0f, 1.0f, 1.0f, 1.0f});
+        out.hasVertexColors = true;
+    }
     std::array<std::array<float, 3>, 64> positions{};
     std::array<std::array<float, 3>, 64> normals{};
+    std::array<std::array<float, 4>, 64> colors{};
+    if (hasColors) {
+        for (size_t i = 0; i < nloop; ++i) {
+            for (size_t channel = 0; channel < 4; ++channel) {
+                colors[i][channel] = static_cast<float>(memory[colorOffset + i * 16 + channel * 4]) / 255.0f;
+            }
+        }
+    }
     if (hasNormals) {
         for (size_t i = 0; i < nloop; ++i) {
             for (size_t axis = 0; axis < 3; ++axis) {
@@ -219,9 +244,11 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory, int32_t d
             return false;
         }
         const std::array<float, 3> triangleNormals[3] = {normals[a], normals[b], normals[c]};
+        const std::array<float, 4> triangleColors[3] = {colors[a], colors[b], colors[c]};
         if (!emitTriangle(positions[a], positions[b], positions[c],
                           vertexSkins[a], vertexSkins[b], vertexSkins[c],
-                          triangleNormals, out, error)) return false;
+                          triangleNormals, hasColors ? triangleColors : nullptr,
+                          out, error)) return false;
         ++sourceTriangles;
         return true;
     };
