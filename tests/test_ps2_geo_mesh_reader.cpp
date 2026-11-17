@@ -42,6 +42,12 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
                                       bool fourVertexStrip=false,
                                       uint8_t gifPrimitiveType=4) {
     const uint32_t vertexCount = fourVertexStrip ? 4u : 3u;
+    const bool hasUvs = dmaId==0 || dmaId==1 || dmaId==3;
+    const bool hasNormals = dmaId==1 || dmaId==2;
+    const uint32_t slots = skinned ? 40u : 64u;
+    const uint16_t attributeQword = static_cast<uint16_t>(skinned ? 0x7bu : 0x43u);
+    const uint16_t uvQword = attributeQword;
+    const uint16_t normalQword = static_cast<uint16_t>(attributeQword + (hasUvs ? slots : 0));
     std::vector<uint8_t> geo(0x1c,0);
     geo[0x18]=static_cast<uint8_t>(alternate ? 1 : (skinned ? 3 : 0));
     if (skinned && !alternate) {
@@ -90,8 +96,8 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
         while (vif.size()%4) vif.push_back(0); // VIF source data aligns to four bytes
     }
     const uint16_t positionAddress=static_cast<uint16_t>(topRelativePosition ? 0x8013 : (skinned?0x8053:0x8003));
-    const uint16_t uvAddress=static_cast<uint16_t>(topRelativePosition ? (skinned?0x007b:0x0043) : (skinned?0x807b:0x8043));
-    const uint16_t normalAddress=static_cast<uint16_t>(topRelativePosition ? (skinned?0x00a3:0x0083) : (skinned?0x80a3:0x8083));
+    const uint16_t uvAddress=static_cast<uint16_t>(topRelativePosition ? uvQword : (uvQword|0x8000u));
+    const uint16_t normalAddress=static_cast<uint16_t>(topRelativePosition ? normalQword : (normalQword|0x8000u));
     if (maskedPosition) {
         command(vif,0x20,0,0); putU32(vif,0xc0); // preserve the masked W lane
         command(vif,0x7c,static_cast<uint8_t>(vertexCount),positionAddress);
@@ -102,13 +108,17 @@ std::vector<uint8_t> makeSyntheticGeo(bool skinned=true, bool alternate=false,
         const float positions[16]={0,0,0,1, 1,0,0,1, 0,0,1,1, 1,0,1,1};
         for (uint32_t i=0;i<vertexCount*4;++i) putF32(vif,positions[i]);
     }
-    command(vif,0x69,static_cast<uint8_t>(vertexCount),uvAddress);
-    const int16_t uv[12]={0,0,1, 512,0,1, 0,512,0, 512,512,0};
-    for (uint32_t i=0;i<vertexCount*3;++i) putU16(vif,static_cast<uint16_t>(uv[i]));
-    while (vif.size()%4) vif.push_back(0);
-    command(vif,0x6e,static_cast<uint8_t>(vertexCount),normalAddress);
-    const int8_t normals[16]={0,0,127,0, 0,0,127,0, 0,0,127,0, 0,0,127,0};
-    for (uint32_t i=0;i<vertexCount*4;++i) vif.push_back(static_cast<uint8_t>(normals[i]));
+    if (hasUvs) {
+        command(vif,0x69,static_cast<uint8_t>(vertexCount),uvAddress);
+        const int16_t uv[12]={0,0,1, 512,0,1, 0,512,0, 512,512,0};
+        for (uint32_t i=0;i<vertexCount*3;++i) putU16(vif,static_cast<uint16_t>(uv[i]));
+        while (vif.size()%4) vif.push_back(0);
+    }
+    if (hasNormals) {
+        command(vif,0x6e,static_cast<uint8_t>(vertexCount),normalAddress);
+        const int8_t normals[16]={0,0,127,1, 0,0,127,1, 0,0,127,0, 0,0,127,0};
+        for (uint32_t i=0;i<vertexCount*4;++i) vif.push_back(static_cast<uint8_t>(normals[i]));
+    }
     command(vif,0x17,0,0);
     putU32(vif,0); putU32(vif,0); putU32(vif,0); // three legal NOPs for REF alignment
     while (vif.size() >= 8 && (vif.size()-8)%16) putU32(vif,0); // align REF QWC
@@ -158,6 +168,22 @@ int main(int argc,char** argv) {
         std::fabs(mesh.vertices[23]+1.0f)>1e-6f) {
         std::cerr << "GEO unpacked vertex normals were not preserved on both faces\n";
         return 27;
+    }
+    for (uint32_t dmaId=0;dmaId<=3;++dmaId) {
+        const auto layoutFixture=makeSyntheticGeo(true,false,1,dmaId);
+        if (!reader.decode(layoutFixture.data(),layoutFixture.size(),mesh,error) ||
+            mesh.sourceVertexCount!=3 || mesh.triangleCount!=2) {
+            std::cerr << "observed DMA-ID " << dmaId << " staging layout failed: " << error << '\n';
+            return 32;
+        }
+        if ((dmaId==0 || dmaId==3) && std::fabs(mesh.vertices[4]+1.0f)>1e-6f) {
+            std::cerr << "DMA-ID " << dmaId << " without normal lanes did not use geometric fallback\n";
+            return 34;
+        }
+        if (dmaId==2 && std::fabs(mesh.vertices[5]-1.0f)>1e-6f) {
+            std::cerr << "DMA-ID 2 normal lanes were not decoded from their compact attribute offset\n";
+            return 35;
+        }
     }
     const auto fourVertexStrip=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,true);
     if (!reader.decode(fourVertexStrip.data(),fourVertexStrip.size(),mesh,error) ||
@@ -276,9 +302,11 @@ int main(int argc,char** argv) {
         error.find("exceeds the bounded 4096 limit")==std::string::npos) {
         std::cerr << "GEO DMA chain safety cap failed: " << error << '\n'; return 25;
     }
-    const auto labeledDma=makeSyntheticGeo(false,false,1,7);
-    if (!reader.decode(labeledDma.data(),labeledDma.size(),mesh,error) || mesh.sourceVertexCount!=3) {
-        std::cerr << "non-default DMA label failed: " << error << '\n'; return 19;
+    const auto unobservedDmaLayout=makeSyntheticGeo(false,false,1,7);
+    if (reader.decode(unobservedDmaLayout.data(),unobservedDmaLayout.size(),mesh,error) ||
+        error.find("no verified VU staging attribute layout")==std::string::npos) {
+        std::cerr << "unobserved DMA staging layout was not rejected explicitly: " << error << '\n';
+        return 19;
     }
 
     std::vector<uint8_t> wrapped;

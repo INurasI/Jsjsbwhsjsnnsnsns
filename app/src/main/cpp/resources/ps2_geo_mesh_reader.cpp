@@ -125,7 +125,7 @@ bool emitTriangle(const std::array<float, 3>& a, const std::array<float, 3>& b,
     return true;
 }
 
-bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
+bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory, int32_t dmaId,
                     const ElementInfo& element, ObjMesh& out, uint64_t& sourceVertices,
                     uint64_t& sourceTriangles, std::string& error) {
     // The observed DMA-ID-1 layout uses 40 slots when a local bone palette is
@@ -143,14 +143,19 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         return false;
     }
     if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
+    const bool hasUvs = dmaId == 0 || dmaId == 1 || dmaId == 3;
+    const bool hasNormals = dmaId == 1 || dmaId == 2;
     const size_t positionOffset = (skinnedLayout ? 0x53u : 0x03u) * 16;
-    const size_t uvOffset = (skinnedLayout ? 0x7bu : 0x43u) * 16;
-    const size_t normalOffset = (skinnedLayout ? 0xa3u : 0x83u) * 16;
+    const size_t attributeOffset = positionOffset + slots * 16;
+    const size_t uvOffset = attributeOffset;
+    const size_t normalOffset = attributeOffset + (hasUvs ? slots * 16 : 0);
     std::array<std::array<float, 3>, 64> positions{};
     std::array<std::array<float, 3>, 64> normals{};
-    for (size_t i = 0; i < nloop; ++i) {
-        for (size_t axis = 0; axis < 3; ++axis) {
-            normals[i][axis] = static_cast<float>(i32At(memory, normalOffset + i * 16 + axis * 4));
+    if (hasNormals) {
+        for (size_t i = 0; i < nloop; ++i) {
+            for (size_t axis = 0; axis < 3; ++axis) {
+                normals[i][axis] = static_cast<float>(i32At(memory, normalOffset + i * 16 + axis * 4));
+            }
         }
     }
     for (size_t i = 0; i < nloop; ++i) {
@@ -203,6 +208,11 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     }
 
     sourceVertices += nloop;
+    const auto stripFlagAt = [&](size_t vertex) {
+        if (hasUvs) return i32At(memory, uvOffset + vertex * 16 + 8);
+        if (hasNormals) return i32At(memory, normalOffset + vertex * 16 + 12);
+        return vertex < 2 ? 1 : 0;
+    };
     const auto appendSourceTriangle = [&](size_t a, size_t b, size_t c) {
         if (out.triangleCount + 2 > kMaxOutputTriangles) {
             error = "GEO mesh exceeds output triangle safety limit";
@@ -225,7 +235,7 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
             if (!appendSourceTriangle(i, i + 1, i + 2)) return false;
     } else if (topology == 4u) {
         for (size_t i = 2; i < nloop; ++i) {
-            if (i32At(memory, uvOffset + i * 16 + 8) != 0) continue;
+            if (stripFlagAt(i) != 0) continue;
             // PS2 triangle strips alternate winding for every new triangle.
             const size_t first = (i & 1u) ? i - 1 : i - 2;
             const size_t second = (i & 1u) ? i - 2 : i - 1;
@@ -233,7 +243,7 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
         }
     } else { // GIF PRIM 5: triangle fan
         for (size_t i = 2; i < nloop; ++i) {
-            if (i32At(memory, uvOffset + i * 16 + 8) != 0) continue;
+            if (stripFlagAt(i) != 0) continue;
             if (!appendSourceTriangle(0, i - 1, i)) return false;
         }
     }
@@ -246,7 +256,7 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     return true;
 }
 
-bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
+bool executeVif(const std::vector<uint8_t>& program, int32_t dmaId, const ElementInfo& element,
                 ObjMesh& out, uint64_t& sourceVertices, uint64_t& sourceTriangles,
                 std::string& error) {
     if (program.empty() || program.size() % 4 != 0) { error = "assembled GEO VIF stream is empty or unaligned"; return false; }
@@ -306,7 +316,7 @@ bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
             // execute the absent PS2 VU microprogram in this importer.
             if (command == 0x14 || command == 0x15 || command == 0x17) {
                 if (pendingWrites) {
-                    if (!decodeSnapshot(memory, element, out, sourceVertices, sourceTriangles, error)) return false;
+                    if (!decodeSnapshot(memory, dmaId, element, out, sourceVertices, sourceTriangles, error)) return false;
                     pendingWrites = false;
                 }
                 if (doubleBuffer) {
@@ -423,7 +433,7 @@ bool executeVif(const std::vector<uint8_t>& program, const ElementInfo& element,
         cursor += alignedBytes;
         pendingWrites = true;
     }
-    if (pendingWrites && !decodeSnapshot(memory, element, out, sourceVertices, sourceTriangles, error)) return false;
+    if (pendingWrites && !decodeSnapshot(memory, dmaId, element, out, sourceVertices, sourceTriangles, error)) return false;
     return true;
 }
 
@@ -524,20 +534,24 @@ bool parseElement(const uint8_t* data, size_t length, size_t& cursor, ObjMesh& o
             programSize > kMaxStreamBytes || programSize%16) {
             error="invalid GEO DMA program header"; return false;
         }
+        if (dmaId < 0 || dmaId > 3) {
+            error = "GEO DMA ID " + std::to_string(dmaId) +
+                    " has no verified VU staging attribute layout";
+            return false;
+        }
         cursor+=8;
         if (!rangeOk(length,cursor,programSize)) { error="truncated GEO DMA program"; return false; }
         const size_t programEnd=cursor+programSize;
         std::vector<uint8_t> vifProgram;
         if (!assembleDma(data,length,cursor,programEnd,element,vifProgram,error)) return false;
-        // DMA ID is a stream label, not an instruction-set selector. Accept any
-        // label only when the chain itself passes the bounded DMA/VIF decoder.
-        (void)dmaId;
+        // DMA ID selects an observed attribute-staging layout, not an opcode set;
+        // only the four layouts also covered by the offline exporter are trusted.
         if (vifProgram.empty()) { error="empty GEO VIF program"; return false; }
         // Each observed DMA chain is an independent VIF upload/batch. The
         // bounded VU staging subset is restarted per chain. The stored
         // TrianglesCount field is informational/unused in the Jade serializer,
         // so do not reject otherwise valid batches when it disagrees.
-        if (!executeVif(vifProgram,element,out,sourceVertices,sourceTriangles,error)) return false;
+        if (!executeVif(vifProgram,dmaId,element,out,sourceVertices,sourceTriangles,error)) return false;
     }
     return true;
 }

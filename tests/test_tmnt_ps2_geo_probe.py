@@ -152,6 +152,21 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ProbeError, "not a supported triangle topology"):
             triangles_from_batch(batch(0, [0, 0, 0]))
 
+    def test_dma_id_2_uses_normal_lane_restart_flags_without_uv_stream(self) -> None:
+        memory = bytearray(0x4000)
+        struct.pack_into("<Q", memory, 32, 3)  # PRE-clear observed strip tag
+        vertex_offset = 48
+        struct.pack_into("<4f", memory, vertex_offset, 0, 0, 0, 1)
+        struct.pack_into("<4f", memory, vertex_offset + 16, 1, 0, 0, 1)
+        struct.pack_into("<4f", memory, vertex_offset + 32, 0, 0, 1, 1)
+        normal_offset = vertex_offset + 64 * 16
+        for i, flag in enumerate((1, 1, 0)):
+            struct.pack_into("<4i", memory, normal_offset + i * 16, 0, 0, 127, flag)
+        batch = decode_vu_batches(memory, dma_id=2, has_bones=False)[0]
+        self.assertIsNone(batch["vertices"][0]["uv"])
+        self.assertEqual([v["strip_flag"] for v in batch["vertices"]], [1, 1, 0])
+        self.assertEqual(batch["vertices"][2]["normal"], (0.0, 0.0, 1.0))
+
     def test_skinned_vu_record_maps_encoded_palette_offsets_and_weights(self) -> None:
         memory = bytearray(0x4000)
         struct.pack_into("<4I", memory, 32, 1, 0, 0, 0)  # GIFtag NLOOP=1
