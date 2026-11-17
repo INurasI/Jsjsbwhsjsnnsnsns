@@ -48,9 +48,9 @@ class MainActivity : ComponentActivity() {
     private var pendingJadeIso: Uri? = null
     // Inventory-confirmed Turtle GEO candidate (resource 35); parser support is
     // still verified per ISO at import time, so keep the values editable.
-    private var pendingGeoResourceIndex = 35
-    private var pendingGeoFileEntryKey = 0x890008d1L
-    private var pendingLevelResourceIndex = 1245
+    private var pendingGeoResourceIndex = Ps2LoadDefaults.TURTLE_RESOURCE_CANDIDATE
+    private var pendingGeoFileEntryKey = Ps2LoadDefaults.TURTLE_GEO_KEY_CANDIDATE
+    private var pendingLevelResourceIndex = Ps2LoadDefaults.FIRST_MAP_RESOURCE_CANDIDATE
     private val scanExecutor = Executors.newSingleThreadExecutor()
     private val heldMoveKeys = HashSet<Int>()
 
@@ -264,6 +264,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun requestFirstMapQuickPlay() {
+        // Inventory-derived candidate only: this selects the known Training
+        // Grounds resource and inventory-derived Turtle GEO candidate without asking
+        // the player to discover indices before the first attempt.
+        pendingLevelResourceIndex = Ps2LoadDefaults.FIRST_MAP_RESOURCE_CANDIDATE
+        pendingGeoResourceIndex = Ps2LoadDefaults.TURTLE_RESOURCE_CANDIDATE
+        pendingGeoFileEntryKey = Ps2LoadDefaults.TURTLE_GEO_KEY_CANDIDATE
+        pickOriginalPs2Level.launch(arrayOf("*/*"))
     }
 
     private fun requestOriginalPs2Level() {
@@ -667,13 +677,13 @@ class MainActivity : ComponentActivity() {
                 ISO открывается прямо с телефона без распаковки и полной загрузки в память.
                 Полный PS2 анализ теперь обходит каждый ресурс TURTLES.BF за один запуск: LZO/FileEntry, все ключи,
                 имена .gao, ссылки и проверяемые type-1 GEO. Приложение сохраняет полный каталог одним текстовым отчётом.
-                Для просмотра одной выбранной модели по-прежнему доступен прямой импорт GEO по индексу и ключу;
-                также можно открыть отдельный raw GEO payload или OBJ. Пока загружаются
-                только оригинальные треугольники в bind pose;
-                игровые текстуры, анимация, уровни и логика
-                кампании ещё не перенесены. Левый стик масштабирует модель, правый вращает камеру; это просмотрщик,
-                а не оригинальный игровой процесс. ELF PS2 не запускается;
-                ресурсы берутся из собственной копии игры и не встраиваются в APK.
+                Есть быстрый запуск кандидата первой карты Training Grounds (ресурс 1245) с Turtle GEO
+                (ресурс 35, ключ 0x890008d1). После загрузки левый стик перемещает персонажа,
+                правый управляет камерой, доступны прыжок и уклонение; атака/AI и оригинальные игровые
+                скрипты пока не восстановлены. Сцена и коллизия пола — реконструкция из распознанных GEO/GAO,
+                поэтому полнота первого уровня ещё не подтверждена. Отдельно доступны просмотр GEO,
+                candidate-анимация и диагностические отчёты. ELF PS2 не запускается; игровые ресурсы
+                читаются из собственной ISO и не встраиваются в APK.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -683,6 +693,11 @@ class MainActivity : ComponentActivity() {
         val isoButton = Button(this).apply {
             text = "Собрать подробный каталог ISO PS2"
             setOnClickListener { pickPs2Iso.launch(arrayOf("*/*")) }
+        }
+
+        val firstMapButton = Button(this).apply {
+            text = "Играть: Training Grounds (кандидат первой карты)"
+            setOnClickListener { requestFirstMapQuickPlay() }
         }
 
         fullPs2ScanButton = Button(this).apply {
@@ -777,6 +792,7 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(firstMapButton)
             addView(isoButton)
             addView(fullPs2ScanButton)
             addView(extractResourceButton)

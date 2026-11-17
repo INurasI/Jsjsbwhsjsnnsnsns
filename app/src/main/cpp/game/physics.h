@@ -18,8 +18,8 @@ struct PhysicsState {
 class Physics {
 public:
     explicit Physics(const PhysicsConfig& cfg, CollisionWorld* world): cfg_(cfg), world_(world) {}
-    void applyInput(Vec3 moveDir); // x,z from joystick
-    void jump();
+    bool tryJump(PhysicsState& state) const;
+    float moveSpeed() const;
     void tick(float dt, PhysicsState& state);
 private:
     PhysicsConfig cfg_;

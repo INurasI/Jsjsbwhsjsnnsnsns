@@ -12,16 +12,37 @@ Gameplay::Gameplay(tmnt::input::InputConfig inCfg, PhysicsConfig phyCfg, CameraC
     phyState_.pos={0,0,0}; phyState_.vel={0,0,0}; phyState_.onGround=true;
 }
 
+void Gameplay::resetPlayer(Vec3 position) {
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        position = {0,0,0};
+    phyState_.pos = position;
+    phyState_.vel = {0,0,0};
+    phyState_.onGround = true;
+    cameraYaw_ = 0.0f;
+    facingYaw_ = 0.0f;
+    cameraPitch_ = 0.12f;
+    camera_.reset();
+    dodgeTimer_ = specialTimer_ = 0.0f;
+    jumpWasDown_ = dodgeWasDown_ = specialWasDown_ = pauseWasDown_ = false;
+    paused_ = false;
+}
+
 void Gameplay::tick(float dt, const tmnt::input::InputState& input){
+    if (input.pause && !pauseWasDown_) paused_ = !paused_;
+    pauseWasDown_ = input.pause;
+    if (paused_) {
+        jumpWasDown_ = input.jump;
+        dodgeWasDown_ = input.dodge;
+        specialWasDown_ = input.special;
+        return;
+    }
     const float safeDt = std::clamp(dt, 0.0f, 0.05f);
     cameraYaw_ += input.camera.x * 2.2f * safeDt;
     cameraYaw_ = std::remainder(cameraYaw_, 6.28318530718f);
+    cameraPitch_ = std::clamp(cameraPitch_ - input.camera.y * 1.5f * safeDt, -0.75f, 0.85f);
 
     // One jump per press, rather than repeated auto-bunny-hops while held.
-    if (input.jump && !jumpWasDown_ && phyState_.onGround) {
-        phyState_.vel.y = 6.0f;
-        phyState_.onGround = false;
-    }
+    if (input.jump && !jumpWasDown_) physics_.tryJump(phyState_);
     jumpWasDown_ = input.jump;
 
     // A short, directional dodge starts on the rising edge; holding the button
@@ -42,7 +63,8 @@ void Gameplay::tick(float dt, const tmnt::input::InputState& input){
     float worldForward = -localRight * s + localForward * c;
     const float magnitude = std::sqrt(worldX*worldX + worldForward*worldForward);
     if (magnitude > 1.0f) { worldX /= magnitude; worldForward /= magnitude; }
-    const float speed = dodgeTimer_ > 0.0f ? 9.0f : 4.0f;
+    if (magnitude > 0.08f) facingYaw_ = std::atan2(worldX, worldForward);
+    const float speed = physics_.moveSpeed() * (dodgeTimer_ > 0.0f ? 2.25f : 1.0f);
     phyState_.vel.x = worldX * speed;
     phyState_.vel.z = worldForward * speed;
 
@@ -50,12 +72,13 @@ void Gameplay::tick(float dt, const tmnt::input::InputState& input){
     character_.tick(safeDt);
 
     // Orbiting follow-camera target used by the native game camera subsystem.
-    const float cameraDistance = 5.0f;
-    const float cameraPitch = std::clamp(input.camera.y, -1.0f, 1.0f);
-    Vec3 eye{phyState_.pos.x + std::sin(cameraYaw_) * cameraDistance,
-             phyState_.pos.y + 2.0f - cameraPitch * 1.8f,
-             phyState_.pos.z - std::cos(cameraYaw_) * cameraDistance};
-    camera_.lookAt(eye, phyState_.pos);
+    const float cameraDistance = 4.2f;
+    const float horizontalDistance = cameraDistance * std::cos(cameraPitch_);
+    const Vec3 target{phyState_.pos.x, phyState_.pos.y + 0.85f, phyState_.pos.z};
+    const Vec3 eye{target.x + std::sin(cameraYaw_) * horizontalDistance,
+                   target.y + std::sin(cameraPitch_) * cameraDistance,
+                   target.z - std::cos(cameraYaw_) * horizontalDistance};
+    camera_.lookAt(eye, target);
     camera_.update(safeDt);
 }
 

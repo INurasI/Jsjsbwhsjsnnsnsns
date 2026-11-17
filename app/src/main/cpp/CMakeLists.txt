@@ -44,6 +44,7 @@ add_library(tmnt2007 SHARED
     game/camera.cpp
     game/collision.cpp
     game/physics.cpp
+    game/ps2_scene_collision.cpp
     game/save.cpp
     game/gameplay.cpp
     game/game_loop.cpp

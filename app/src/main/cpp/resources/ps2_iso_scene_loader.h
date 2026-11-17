@@ -2,6 +2,7 @@
 
 #include "resources/ps2_jade_scene_reader.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -13,9 +14,24 @@ struct Ps2IsoSceneLoadReport {
     size_t decodedResourceBytes = 0;
     size_t geoCandidates = 0;
     size_t geoDecoded = 0;
+    size_t geoRejected = 0;
+    std::string commonGeoRejection;
+    size_t hierarchyFlags = 0;
+    size_t hierarchyLocalsResolved = 0;
+    size_t hierarchyParentsResolved = 0;
+    size_t hierarchyCycles = 0;
+    uint64_t drawVertexCount = 0;
+    uint64_t drawTriangleCount = 0;
+    bool hasWorldBounds = false;
+    std::array<float, 3> worldBoundsMin{};
+    std::array<float, 3> worldBoundsMax{};
     size_t gameObjects = 0;
     size_t sceneInstances = 0;
     size_t instancesWithoutMesh = 0;
+    size_t referencedGeometryKeys = 0;
+    size_t externalGeometryKeysFound = 0;
+    size_t unresolvedGeometryKeys = 0;
+    std::string commonExternalGeoRejection;
     size_t externalGeometryRefsResolved = 0;
     size_t externalResourcesScanned = 0;
     bool hasStartPoint = false;

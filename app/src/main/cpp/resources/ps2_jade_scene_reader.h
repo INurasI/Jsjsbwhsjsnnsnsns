@@ -34,6 +34,17 @@ struct Ps2JadeScene {
     size_t gameObjectCount = 0;
     size_t geoCandidateCount = 0;
     size_t geoDecodedCount = 0;
+    size_t geoRejectedCount = 0;
+    std::string commonGeoRejection;
+    size_t hierarchyFlags = 0;
+    size_t hierarchyLocalsResolved = 0;
+    size_t hierarchyParentsResolved = 0;
+    size_t hierarchyCycles = 0;
+    uint64_t drawVertexCount = 0;
+    uint64_t drawTriangleCount = 0;
+    bool hasWorldBounds = false;
+    std::array<float, 3> worldBoundsMin{};
+    std::array<float, 3> worldBoundsMax{};
     size_t instancesWithoutMesh = 0;
 };
 

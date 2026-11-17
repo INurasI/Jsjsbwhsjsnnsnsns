@@ -9,6 +9,8 @@
 #include <mutex>
 #include <cmath>
 #include <algorithm>
+#include <chrono>
+#include <limits>
 #include <exception>
 #include <new>
 #include <unistd.h>
@@ -17,8 +19,13 @@
 #include "renderer/renderer.h"
 #include "renderer/stub_renderer.h"
 #include "renderer/normal_matrix.h"
+#include "renderer/scene_clip_range.h"
+#include "renderer/frustum_culling.h"
 #include "input/input.h"
+#include "input/edge_latch.h"
 #include "game/game_loop.h"
+#include "game/ps2_scene_collision.h"
+#include "game/fixed_step_clock.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
 #include "resources/virtus_reader.h"
@@ -51,6 +58,7 @@ static tmnt::renderer::Renderer* g_renderer = nullptr;
 
 // Stage 10 — touch + gamepad input wired through InputManager
 static tmnt::input::InputManager g_input(tmnt::input::InputConfig{});
+static tmnt::input::InputEdgeLatch g_gameInputEdges;
 static int g_screenW = 0, g_screenH = 0;
 
 // Stage 12 — main game loop (owns its own InputManager + Gameplay)
@@ -74,6 +82,12 @@ static size_t g_candidateAnimationClip = 0;
 static float g_candidateAnimationSeconds = 0.0f;
 static tmnt::resources::Ps2JadeScene g_levelScene;
 static bool g_levelSceneLoaded = false;
+static uint64_t g_sceneContentGeneration = 1;
+#ifdef __ANDROID__
+struct SceneGpuMesh { GLuint vertexBuffer=0, colorBuffer=0; GLsizei vertexCount=0; };
+static std::vector<SceneGpuMesh> g_sceneGpuMeshes;
+static uint64_t g_sceneGpuGeneration = 0;
+#endif
 static tmnt::resources::ObjMesh g_bindSkinnedMesh;
 static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
 static std::vector<std::array<float, 6>> g_candidateSkeletonSegments;
@@ -83,11 +97,13 @@ static float g_bindSkinningMaxPositionDelta = -1.0f;
 static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
-static float g_modelYaw = 0.0f, g_modelPitch = 0.12f, g_modelDistance = 3.8f;
 // The imported GEO is the player avatar in this playable movement slice. The
 // character remains in the verified bind pose; animation/materials are not inferred.
 static tmnt::game::Gameplay g_nativeGameplay(tmnt::input::InputConfig{},
     tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
+static tmnt::game::FixedStepClock g_gameClock;
+static std::chrono::steady_clock::time_point g_lastGameFrameTime{};
+static bool g_gameClockStarted = false;
 static bool g_audioInit = false;
 
 // Clear rig-dependent diagnostics whenever a non-rigged asset replaces the ISO GEO.
@@ -145,6 +161,52 @@ static GLuint compileGameShader(GLenum type, const char* source) {
     return shader;
 }
 
+static void clearSceneGpuBuffers() {
+    for (const SceneGpuMesh& mesh : g_sceneGpuMeshes) {
+        if (mesh.vertexBuffer) glDeleteBuffers(1, &mesh.vertexBuffer);
+        if (mesh.colorBuffer) glDeleteBuffers(1, &mesh.colorBuffer);
+    }
+    g_sceneGpuMeshes.clear();
+    g_sceneGpuGeneration = 0;
+}
+
+static void ensureSceneGpuBuffers() {
+    if (g_sceneGpuGeneration == g_sceneContentGeneration &&
+        g_sceneGpuMeshes.size() == g_levelScene.meshes.size()) return;
+    clearSceneGpuBuffers();
+    g_sceneGpuMeshes.resize(g_levelScene.meshes.size());
+    constexpr uint64_t kMaxSingleBufferBytes = 256ull * 1024ull * 1024ull;
+    for (size_t i = 0; i < g_levelScene.meshes.size(); ++i) {
+        const auto& mesh = g_levelScene.meshes[i].mesh;
+        SceneGpuMesh& gpu = g_sceneGpuMeshes[i];
+        if (mesh.vertices.empty() || mesh.vertices.size() % 6 != 0 ||
+            mesh.vertices.size() > kMaxSingleBufferBytes / sizeof(float) ||
+            mesh.vertices.size() / 6 > static_cast<size_t>(std::numeric_limits<GLsizei>::max()))
+            continue;
+        gpu.vertexCount = static_cast<GLsizei>(mesh.vertices.size() / 6);
+        glGenBuffers(1, &gpu.vertexBuffer);
+        if (gpu.vertexBuffer) {
+            glBindBuffer(GL_ARRAY_BUFFER, gpu.vertexBuffer);
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(mesh.vertices.size() * sizeof(float)),
+                         mesh.vertices.data(), GL_STATIC_DRAW);
+        }
+        const size_t vertexCount = mesh.vertices.size() / 6;
+        if (mesh.hasVertexColors && mesh.colors.size() == vertexCount &&
+            mesh.colors.size() <= kMaxSingleBufferBytes / sizeof(mesh.colors[0])) {
+            glGenBuffers(1, &gpu.colorBuffer);
+            if (gpu.colorBuffer) {
+                glBindBuffer(GL_ARRAY_BUFFER, gpu.colorBuffer);
+                glBufferData(GL_ARRAY_BUFFER,
+                             static_cast<GLsizeiptr>(mesh.colors.size() * sizeof(mesh.colors[0])),
+                             mesh.colors.data(), GL_STATIC_DRAW);
+            }
+        }
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    g_sceneGpuGeneration = g_sceneContentGeneration;
+}
+
 static void multiply4(const float a[16], const float b[16], float out[16]) {
     for (int col = 0; col < 4; ++col)
         for (int row = 0; row < 4; ++row) {
@@ -191,6 +253,14 @@ extern "C" {
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
+    {
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_gameClock.reset();
+        g_gameClockStarted = false;
+#ifdef __ANDROID__
+        clearSceneGpuBuffers();
+#endif
+    }
 #ifdef __ANDROID__
     static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec4 aVertexColor; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; varying vec4 vColor; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); vColor=aVertexColor; }";
     static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; varying vec4 vColor; void main(){ gl_FragColor=vec4(uColor.rgb*vColor.rgb*vLight,uColor.a*vColor.a); }";
@@ -237,6 +307,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalObjFd(JNIEnv* env, jobject
         g_originalMeshLoaded = true;
         g_levelSceneLoaded = false;
         g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles({});
+        g_nativeGameplay.resetPlayer();
         std::ostringstream message;
         message << "Loaded original mesh: " << g_originalMesh.sourceVertexCount << " source vertices, "
                 << g_originalMesh.triangleCount << " triangles. No animation/materials loaded.";
@@ -267,6 +340,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject
         g_originalMeshLoaded = true;
         g_levelSceneLoaded = false;
         g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles({});
+        g_nativeGameplay.resetPlayer();
         std::ostringstream message;
         message << "Loaded original PS2 GEO: " << g_originalMesh.sourceVertexCount << " vertices, "
                 << g_originalMesh.triangleCount / 2 << " strip triangles. GEO skin influences decoded; static bind pose, no animation/materials.";
@@ -342,6 +418,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
         g_originalMeshLoaded = true;
         g_levelSceneLoaded = false;
         g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles({});
+        g_nativeGameplay.resetPlayer();
         std::ostringstream message;
         message << "Loaded original PS2 GEO directly from ISO resource " << report.resourceIndex << ": "
                 << g_originalMesh.sourceVertexCount << " vertices, " << g_originalMesh.triangleCount / 2
@@ -397,6 +476,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
                               static_cast<uint32_t>(levelResource), loadedScene, sceneReport, error))
             return env->NewStringUTF(("Level import failed: " + error).c_str());
 
+        tmnt::game::Ps2SceneCollisionResult collisionBuild =
+            tmnt::game::buildPs2SceneGround(loadedScene);
+
         tmnt::resources::ObjMesh turtle;
         tmnt::resources::Ps2IsoGeoLoadReport turtleReport;
         tmnt::resources::Ps2IsoGeoLoader geoLoader;
@@ -413,29 +495,56 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
 
         std::lock_guard<std::mutex> lock(g_gameMutex);
         g_levelScene = std::move(loadedScene);
+        ++g_sceneContentGeneration;
         g_levelSceneLoaded = true;
+        g_nativeGameplay.setGroundTriangles(std::move(collisionBuild.groundTriangles));
         g_originalMesh = std::move(turtle);
         g_originalMeshLoaded = true;
         clearBindDiagnostics();
         const auto start = g_levelScene.hasStartPoint ? g_levelScene.startPoint : std::array<float, 3>{0,0,0};
         // Original PS2 assets are Z-up; the native gameplay world is Y-up.
-        g_nativeGameplay.playerState().pos = {start[0], start[2], -start[1]};
-        g_nativeGameplay.playerState().vel = {0,0,0};
-        g_nativeGameplay.playerState().onGround = true;
+        g_nativeGameplay.resetPlayer({start[0], start[2], -start[1]});
         std::ostringstream message;
         message << "Loaded original PS2 scene candidate resource " << sceneReport.resourceIndex
                 << ": " << sceneReport.sceneInstances << " candidate GAO/GEO placements, "
-                << sceneReport.geoDecoded << "/" << sceneReport.geoCandidates << " GEO meshes decoded; "
-                << "Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices, "
+                << sceneReport.geoDecoded << "/" << sceneReport.geoCandidates << " GEO meshes decoded";
+        if (sceneReport.geoRejected > 0)
+            message << " (" << sceneReport.geoRejected << " local candidates rejected; most common: "
+                    << sceneReport.commonGeoRejection << ")";
+        if (sceneReport.hierarchyFlags > 0)
+            message << "; GAO hierarchy " << sceneReport.hierarchyParentsResolved << "/"
+                    << sceneReport.hierarchyFlags << " parent transforms composed ("
+                    << sceneReport.hierarchyLocalsResolved << " local matrices, "
+                    << sceneReport.hierarchyCycles << " cycles)";
+        message << "; scene draw set: " << sceneReport.sceneInstances << " instances ("
+                << sceneReport.instancesWithoutMesh << " GAOs without decoded mesh), "
+                << sceneReport.drawVertexCount << " vertices, "
+                << sceneReport.drawTriangleCount << " submitted triangles";
+        if (sceneReport.hasWorldBounds)
+            message << "; PS2 bounds [" << sceneReport.worldBoundsMin[0] << ","
+                    << sceneReport.worldBoundsMin[1] << "," << sceneReport.worldBoundsMin[2]
+                    << "]..[" << sceneReport.worldBoundsMax[0] << ","
+                    << sceneReport.worldBoundsMax[1] << "," << sceneReport.worldBoundsMax[2] << "]";
+        message << "; Turtle GEO " << g_originalMesh.sourceVertexCount << " vertices, "
                 << turtleReport.skeletonBoneCount << " bones and "
                 << turtleReport.animationClipCount << " candidate animation clips. ";
-        if (sceneReport.externalGeometryRefsResolved > 0)
-            message << "Resolved " << sceneReport.externalGeometryRefsResolved
-                    << " referenced GEO keys from " << sceneReport.externalResourcesScanned
-                    << " other archive resources. ";
+        if (sceneReport.referencedGeometryKeys > 0) {
+            message << "; external GEO lookup " << sceneReport.externalGeometryRefsResolved
+                    << "/" << sceneReport.referencedGeometryKeys << " keys resolved, "
+                    << sceneReport.externalGeometryKeysFound << " key matches, "
+                    << sceneReport.unresolvedGeometryKeys << " unresolved across "
+                    << sceneReport.externalResourcesScanned << " resources scanned";
+            if (!sceneReport.commonExternalGeoRejection.empty())
+                message << " (common rejection: " << sceneReport.commonExternalGeoRejection << ")";
+        }
         if (sceneReport.hasStartPoint) message << "Spawned at the level STARTPOINT. ";
         else message << "No STARTPOINT transform was decoded; spawn is at origin. ";
-        message << "Materials/textures and scripted collision/AI are not loaded yet.";
+        message << "; extracted " << collisionBuild.groundTriangles.size()
+                << " walkable surface triangles for provisional ground collision";
+        if (collisionBuild.skippedNonWalkable > 0)
+            message << " (" << collisionBuild.skippedNonWalkable << " non-walkable/degenerate faces skipped)";
+        if (collisionBuild.truncated) message << " (collision triangle budget reached)";
+        message << ". Materials/textures, walls, scripted collision and AI are not loaded yet.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("Level import failed safely: " + std::string(exc.what())).c_str());
@@ -508,17 +617,25 @@ JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     const tmnt::input::InputState state = g_input.tick();
-    constexpr float frameDt = 1.0f / 60.0f;
-    g_nativeGameplay.tick(frameDt, state);
+    g_gameInputEdges.observe(state);
+    const auto now = std::chrono::steady_clock::now();
+    float elapsedSeconds = g_gameClock.stepSeconds();
+    if (g_gameClockStarted)
+        elapsedSeconds = std::chrono::duration<float>(now - g_lastGameFrameTime).count();
+    g_lastGameFrameTime = now;
+    g_gameClockStarted = true;
+    const tmnt::game::FixedStepAdvance timing = g_gameClock.advance(elapsedSeconds);
+    if (timing.steps > 0) {
+        const tmnt::input::InputState firstTickInput = g_gameInputEdges.consumeForTick(state);
+        g_nativeGameplay.tick(g_gameClock.stepSeconds(), firstTickInput);
+        for (uint32_t step = 1; step < timing.steps; ++step)
+            g_nativeGameplay.tick(g_gameClock.stepSeconds(), state);
+    }
     const tmnt::game::Vec3 player = g_nativeGameplay.playerPos();
-    g_modelYaw = g_nativeGameplay.cameraYaw();
-    g_modelPitch = std::clamp(g_modelPitch - state.camera.y * 1.5f * frameDt, -0.75f, 0.85f);
-    // Third-person follow camera; left-stick is movement, not viewer zoom.
-    g_modelDistance = 4.2f;
-    if (g_showCandidateAnimation &&
+    if (g_showCandidateAnimation && timing.steps > 0 &&
         g_candidateAnimationClip < g_originalMesh.animations.size()) {
         const auto& clip = g_originalMesh.animations[g_candidateAnimationClip];
-        g_candidateAnimationSeconds += frameDt;
+        g_candidateAnimationSeconds += timing.simulationSeconds;
         constexpr float kCandidateAnimationFps = 30.0f; // source timing is still a hypothesis
         const uint64_t frameCount = uint64_t(clip.durationFrames) + 1;
         const uint32_t sampleFrame = static_cast<uint32_t>(
@@ -553,15 +670,29 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
 #ifdef __ANDROID__
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!g_levelSceneLoaded && g_sceneGpuGeneration != 0) clearSceneGpuBuffers();
     if (g_originalMeshLoaded && g_gameProgram && !g_originalMesh.vertices.empty()) {
-        const float horizontalDistance = g_modelDistance * std::cos(g_modelPitch);
-        const float target[3] = {player.x, player.y + 0.85f, player.z};
-        const float eye[3] = {target[0] + std::sin(g_modelYaw)*horizontalDistance,
-                              target[1] + std::sin(g_modelPitch)*g_modelDistance,
-                              target[2] - std::cos(g_modelYaw)*horizontalDistance};
+        const tmnt::game::Vec3 cameraEye = g_nativeGameplay.cameraEye();
+        const tmnt::game::Vec3 cameraTarget = g_nativeGameplay.cameraTarget();
+        const float target[3] = {cameraTarget.x, cameraTarget.y, cameraTarget.z};
+        const float eye[3] = {cameraEye.x, cameraEye.y, cameraEye.z};
         float view[16], projection[16], viewProjection[16], mvp[16];
         lookAt4(eye, target, view);
-        perspective4(0.82f, static_cast<float>(g_gameWidth)/static_cast<float>(g_gameHeight), 0.05f, 1000.0f, projection);
+        float farPlane = 1000.0f;
+        if (g_levelSceneLoaded && g_levelScene.hasWorldBounds) {
+            // PS2 source bounds are Z-up; reorder/reflect them into the native
+            // Y-up world before measuring the camera-to-level clip distance.
+            const std::array<float, 3> boundsMin{
+                g_levelScene.worldBoundsMin[0], g_levelScene.worldBoundsMin[2],
+                -g_levelScene.worldBoundsMax[1]};
+            const std::array<float, 3> boundsMax{
+                g_levelScene.worldBoundsMax[0], g_levelScene.worldBoundsMax[2],
+                -g_levelScene.worldBoundsMin[1]};
+            const std::array<float, 3> cameraEye{eye[0], eye[1], eye[2]};
+            farPlane = tmnt::renderer::sceneFarPlane(boundsMin, boundsMax, cameraEye);
+        }
+        perspective4(0.82f, static_cast<float>(g_gameWidth)/static_cast<float>(g_gameHeight),
+                    0.05f, farPlane, projection);
         multiply4(projection, view, viewProjection);
         glUseProgram(g_gameProgram);
         const GLsizei stride = 6 * static_cast<GLsizei>(sizeof(float));
@@ -581,14 +712,22 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1
         };
         if (g_levelSceneLoaded) {
+            ensureSceneGpuBuffers();
             // Render original level GEO instances using each version-13 GAO transform.
             for (const auto& instance : g_levelScene.instances) {
                 if (instance.meshIndex >= g_levelScene.meshes.size()) continue;
                 const auto& mesh = g_levelScene.meshes[instance.meshIndex];
-                if (mesh.mesh.vertices.empty()) continue;
+                if (mesh.mesh.vertices.empty() || mesh.mesh.vertices.size() % 6 != 0 ||
+                    mesh.mesh.vertices.size() / 6 >
+                        static_cast<size_t>(std::numeric_limits<GLsizei>::max())) continue;
                 float model[16], objectMvp[16];
                 multiply4(ps2ToNative, instance.transform.data(), model);
                 multiply4(viewProjection, model, objectMvp);
+                const std::array<float, 3> meshMin{
+                    mesh.mesh.boundsMin[0], mesh.mesh.boundsMin[1], mesh.mesh.boundsMin[2]};
+                const std::array<float, 3> meshMax{
+                    mesh.mesh.boundsMax[0], mesh.mesh.boundsMax[1], mesh.mesh.boundsMax[2]};
+                if (tmnt::renderer::aabbOutsideClip(meshMin, meshMax, objectMvp)) continue;
                 glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
                 uploadNormalMatrix(model);
                 glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
@@ -599,20 +738,45 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                             mesh.mesh.hasVertexColors ? 1.0f : 0.46f, 1.0f);
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
-                glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
-                                      mesh.mesh.vertices.data());
-                glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
-                                      mesh.mesh.vertices.data() + 3);
-                bindVertexColors(mesh.mesh);
-                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
+                const SceneGpuMesh& gpu = g_sceneGpuMeshes[instance.meshIndex];
+                if (gpu.vertexBuffer) {
+                    glBindBuffer(GL_ARRAY_BUFFER, gpu.vertexBuffer);
+                    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
+                                          stride, reinterpret_cast<const void*>(0));
+                    glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE,
+                                          stride, reinterpret_cast<const void*>(3 * sizeof(float)));
+                } else {
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                          mesh.mesh.vertices.data());
+                    glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                          mesh.mesh.vertices.data() + 3);
+                }
+                if (gpu.colorBuffer && g_gameVertexColor >= 0) {
+                    glBindBuffer(GL_ARRAY_BUFFER, gpu.colorBuffer);
+                    glEnableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
+                    glVertexAttribPointer(static_cast<GLuint>(g_gameVertexColor), 4, GL_FLOAT, GL_FALSE,
+                                          4 * static_cast<GLsizei>(sizeof(float)), reinterpret_cast<const void*>(0));
+                } else {
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    bindVertexColors(mesh.mesh);
+                }
+                glDrawArrays(GL_TRIANGLES, 0, gpu.vertexCount > 0 ? gpu.vertexCount :
+                    static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
             }
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
             // Original Turtle GEO, in source units, follows the native player state.
             const tmnt::resources::ObjMesh& playerMesh =
                 g_showCandidateAnimation && g_candidateAnimationReady
                     ? g_candidateAnimatedMesh : g_originalMesh;
             const float bottom = g_originalMesh.boundsMin[2];
+            const float facingCos = std::cos(g_nativeGameplay.facingYaw());
+            const float facingSin = std::sin(g_nativeGameplay.facingYaw());
+            // Rotate around native Y, then map source PS2 Z-up axes into Y-up.
             float playerModel[16] = {
-                1,0,0,0, 0,0,-1,0, 0,1,0,0,
+                facingCos,0,-facingSin,0,
+                facingSin,0,facingCos,0,
+                0,-1,0,0,
                 player.x, player.y - bottom, player.z, 1
             };
             multiply4(viewProjection, playerModel, mvp);
@@ -696,6 +860,8 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceDestroyed(JNIEnv*, jobject) {
 #ifdef __ANDROID__
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    clearSceneGpuBuffers();
     if (g_gameProgram) { glDeleteProgram(g_gameProgram); g_gameProgram = 0; }
 #endif
 }
@@ -1086,12 +1252,14 @@ JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputReset(JNIEnv* /*env*/, jobject /*thiz*/) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.reset();
+    g_gameInputEdges.reset();
 }
 
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputResetTouches(JNIEnv* /*env*/, jobject /*thiz*/) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     g_input.resetTouches();
+    g_gameInputEdges.reset();
 }
 
 JNIEXPORT void JNICALL

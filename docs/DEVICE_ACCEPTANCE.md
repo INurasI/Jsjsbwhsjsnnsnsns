@@ -2,8 +2,8 @@
 
 Use only the APK from the latest `android-preview-*` release; older previews are superseded. The game screen shows the app version/build number at top center so a single capture identifies the exact build.
 
-1. Install and open the APK, choose the same PS2 ISO, and load the original PS2 level.
-2. In one short recording (or a few screenshots if recording is inconvenient), show the build stamp and scene, move/turn the player, try jump/attack/dodge/look, and toggle the skeleton and EVE-candidate animation / next clip when enabled.
+1. Install and open the APK, tap **Играть: Training Grounds (кандидат первой карты)**, then choose the same PS2 ISO. This uses resource 1245 plus the inventory-derived Turtle GEO candidate (resource 35 / key `0x890008d1`); if the parser rejects either, the app shows the loader error and the advanced import still permits changing the indices.
+2. In one short recording (or a few screenshots if recording is inconvenient), show the build stamp and scene, move/turn the player, try jump/dodge/look, and toggle the skeleton and EVE-candidate animation / next clip when enabled. Attack is not implemented yet; this check is for the first map's loading, geometry, movement and collision, not combat acceptance.
 3. Include one view of the floor/environment from a different camera angle. This is the important check for large broken polygons and color appearance.
 4. If a control says unavailable (for example CPU skin), leave it visible in the capture; do not spend time retrying it.
 

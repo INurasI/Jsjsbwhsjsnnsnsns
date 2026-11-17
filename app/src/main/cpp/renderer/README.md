@@ -11,6 +11,8 @@
 | `gles_renderer.h/.cpp` | GLES3 fallback — EGL probe, host stub (not compiled on host) |
 | `stub_renderer.h` | Stub backend — frame counter, no GPU (host test) |
 
+The Android native gameplay renderer also uses header-only helpers `normal_matrix.h`, `scene_clip_range.h`, and `frustum_culling.h`: nonuniform transforms get inverse-transpose normals, large scenes derive a wider far plane from decoded bounds, and GAO instances wholly outside homogeneous clip space are conservatively skipped. Decoded level GEO vertex/color streams are uploaded once per scene generation into static GLES buffers and shared by their GAO instances. The helpers are independently host-tested; the full GLES path still requires Android/NDK device validation.
+
 ## Usage
 
 ```cpp

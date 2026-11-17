@@ -184,9 +184,32 @@ bool Ps2IsoSceneLoader::load(int isoFd, uint64_t isoBytes, uint32_t resourceInde
     report.decodedResourceBytes = lzoStats.decodedBytes;
     report.geoCandidates = scene.geoCandidateCount;
     report.geoDecoded = scene.geoDecodedCount;
+    report.geoRejected = scene.geoRejectedCount;
+    report.commonGeoRejection = scene.commonGeoRejection;
+    report.hierarchyFlags = scene.hierarchyFlags;
+    report.hierarchyLocalsResolved = scene.hierarchyLocalsResolved;
+    report.hierarchyParentsResolved = scene.hierarchyParentsResolved;
+    report.hierarchyCycles = scene.hierarchyCycles;
+    report.drawVertexCount = scene.drawVertexCount;
+    report.drawTriangleCount = scene.drawTriangleCount;
+    report.hasWorldBounds = scene.hasWorldBounds;
+    report.worldBoundsMin = scene.worldBoundsMin;
+    report.worldBoundsMax = scene.worldBoundsMax;
     report.gameObjects = entriesParsed ? levelEntries.gameObjects.size() : scene.gameObjectCount;
     report.sceneInstances = scene.instances.size();
     report.instancesWithoutMesh = scene.instancesWithoutMesh;
+    report.referencedGeometryKeys = wantedGeometryKeys.size();
+    report.externalGeometryKeysFound = foundGeometryKeys.size();
+    report.unresolvedGeometryKeys = wantedGeometryKeys.size() -
+                                    std::min(wantedGeometryKeys.size(), resolvedGeometryKeys.size());
+    if (!geoParseFailures.empty()) {
+        const auto common = std::max_element(geoParseFailures.begin(), geoParseFailures.end(),
+            [](const auto& left, const auto& right) {
+                if (left.second != right.second) return left.second < right.second;
+                return left.first > right.first;
+            });
+        report.commonExternalGeoRejection = common->first;
+    }
     report.externalGeometryRefsResolved = resolvedGeometryKeys.size();
     report.externalResourcesScanned = externalResourcesScanned;
     report.hasStartPoint = scene.hasStartPoint;
