@@ -12,8 +12,8 @@ android {
         applicationId = "com.tmnt2007.port"
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.7.5-ps2-iso-geo-preview"
+        versionCode = 7
+        versionName = "0.7.6-ps2-geo-color-preview"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"

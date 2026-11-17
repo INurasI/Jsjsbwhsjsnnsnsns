@@ -862,6 +862,14 @@ class MainActivity : ComponentActivity() {
                     "EVE candidate: вкл." else "EVE candidate: выкл."
             }
         }
+        val buildStamp = TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setPadding(8, 5, 8, 5)
+            setBackgroundColor(0x99000000.toInt())
+            isClickable = false
+        }
         val screen = FrameLayout(this).apply {
             addView(surface, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -871,6 +879,13 @@ class MainActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
+            addView(buildStamp, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = (8 * resources.displayMetrics.density).toInt()
+            })
             addView(back, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
