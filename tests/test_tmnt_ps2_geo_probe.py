@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from tmnt_ps2_geo_probe import ProbeError, parse_payload, parse_vif_program  # noqa: E402
-from tmnt_ps2_geo_export import decode_vu_batches, execute_vif  # noqa: E402
+from tmnt_ps2_geo_export import decode_vu_batches, execute_vif, triangles_from_batch  # noqa: E402
 
 
 def make_payload(ref_qwc: int = 2, ret_qwc: int = 0, terminal_id: int = 6) -> bytes:
@@ -108,7 +108,8 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
             code = (0x6C << 24) | (count << 16) | address
             return struct.pack("<I", code) + data
 
-        gif = struct.pack("<4I", 3, 0, 0, 0)
+        gif_tag = 3 | (1 << 46) | (4 << 47)  # PRE set, triangle-strip PRIM
+        gif = struct.pack("<Q", gif_tag) + bytes(8)
         positions = struct.pack("<12f", 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1)
         uvs = struct.pack("<12i", 0, 0, 1, 0, 512, 0, 0, 0, 0, 512, 0, 0)
         normals = struct.pack("<12i", 0, 0, 127, 0, 0, 0, 127, 0, 0, 0, 127, 0)
@@ -124,10 +125,32 @@ class TmntPs2GeoProbeTests(unittest.TestCase):
         self.assertEqual(writes, 40)
         batch = decode_vu_batches(snapshots[0], dma_id=1, has_bones=False)[0]
         self.assertEqual(batch["nloop"], 3)
+        self.assertTrue(batch["primitive_in_tag"])
+        self.assertEqual(batch["primitive_type"], 4)
         self.assertEqual(batch["vertices"][0]["position"], (0.0, 0.0, 0.0))
         self.assertEqual(batch["vertices"][1]["uv"], (1.0, 0.0))
         self.assertEqual(batch["vertices"][2]["strip_flag"], 0)
         self.assertEqual(batch["vertices"][0]["normal"], (0.0, 0.0, 1.0))
+
+    def test_gif_primitive_topologies_build_correct_triangle_indices(self) -> None:
+        def batch(topology: int, flags: list[int], *, tagged: bool = True) -> dict:
+            return {
+                "primitive_in_tag": tagged,
+                "primitive_type": topology,
+                "vertices": [{"strip_flag": flag} for flag in flags],
+            }
+
+        strip = batch(4, [1, 1, 0, 0])
+        self.assertEqual(triangles_from_batch(strip, 10), [(10, 11, 12), (12, 11, 13)])
+        triangle_list = batch(3, [0, 0, 0, 0, 0, 0])
+        self.assertEqual(triangles_from_batch(triangle_list), [(0, 1, 2), (3, 4, 5)])
+        fan = batch(5, [1, 1, 0, 0])
+        self.assertEqual(triangles_from_batch(fan), [(0, 1, 2), (0, 2, 3)])
+        # PRE-clear tags don't carry authoritative PRIM and retain the observed
+        # strip fallback rather than trusting stale PRIM bits.
+        self.assertEqual(triangles_from_batch(batch(3, [1, 1, 0], tagged=False)), [(0, 1, 2)])
+        with self.assertRaisesRegex(ProbeError, "not a supported triangle topology"):
+            triangles_from_batch(batch(0, [0, 0, 0]))
 
     def test_skinned_vu_record_maps_encoded_palette_offsets_and_weights(self) -> None:
         memory = bytearray(0x4000)

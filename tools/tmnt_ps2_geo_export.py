@@ -228,7 +228,10 @@ def decode_vu_batches(
     if dma_id not in (0, 1, 2, 3):
         raise ProbeError(f"unsupported observed Jade PS2 DMA ID {dma_id}")
     slot_count = 40 if has_bones else 64
-    nloop = _u32(memory, 32, "GIFtag NLOOP") & 0x7FFF
+    gif_tag = struct.unpack_from("<Q", memory, 32)[0]
+    nloop = gif_tag & 0x7FFF
+    primitive_in_tag = bool((gif_tag >> 46) & 1)
+    primitive_type = (gif_tag >> 47) & 7
     if nloop > slot_count:
         raise ProbeError(f"GIFtag NLOOP {nloop} exceeds the {slot_count}-slot VU record")
     offset = 48
@@ -296,7 +299,38 @@ def decode_vu_batches(
             "strip_flag": strip_flag, "normal_raw": normal_raw, "normal": normal,
             "bone_influences": influences,
         })
-    return [{"nloop": nloop, "vertices": decoded, "dma_id": dma_id, "has_bones": has_bones}]
+    return [{
+        "nloop": nloop, "vertices": decoded, "dma_id": dma_id, "has_bones": has_bones,
+        "primitive_in_tag": primitive_in_tag, "primitive_type": primitive_type,
+    }]
+
+
+def triangles_from_batch(batch: dict[str, Any], vertex_start: int = 0) -> list[tuple[int, int, int]]:
+    """Build source indices from an explicit GIF primitive or observed strip fallback."""
+    vertices = batch["vertices"]
+    topology = batch["primitive_type"] if batch["primitive_in_tag"] else 4
+    if topology == 3:
+        if len(vertices) % 3:
+            raise ProbeError("GIF triangle-list vertex count is not divisible by three")
+        return [
+            (vertex_start + i, vertex_start + i + 1, vertex_start + i + 2)
+            for i in range(0, len(vertices), 3)
+        ]
+    if topology == 4:
+        triangles = []
+        for i in range(2, len(vertices)):
+            if vertices[i]["strip_flag"] != 0:
+                continue
+            first, second = (i - 1, i - 2) if i & 1 else (i - 2, i - 1)
+            triangles.append((vertex_start + first, vertex_start + second, vertex_start + i))
+        return triangles
+    if topology == 5:
+        return [
+            (vertex_start, vertex_start + i - 1, vertex_start + i)
+            for i in range(2, len(vertices))
+            if vertices[i]["strip_flag"] == 0
+        ]
+    raise ProbeError(f"GIF primitive type {topology} is not a supported triangle topology")
 
 
 def decode_geo(raw: bytes) -> dict[str, Any]:
@@ -334,10 +368,13 @@ def decode_geo(raw: bytes) -> dict[str, Any]:
                     raise ProbeError(f"element {element['index']} decoded vertex {i} falls outside stored bounds")
                 if v["uv"] is not None and not all(math.isfinite(x) for x in v["uv"]):
                     raise ProbeError("non-finite UV in VU output")
-            for i in range(len(batch["vertices"])):
-                if i >= 2 and batch["vertices"][i]["strip_flag"] == 0:
-                    triangles.append((batch_start + i - 2, batch_start + i - 1, batch_start + i))
-            batch_summaries.append({"nloop": batch["nloop"], "vertex_start": batch_start, "vertices": len(batch["vertices"])})
+            triangles.extend(triangles_from_batch(batch, batch_start))
+            batch_summaries.append({
+                "nloop": batch["nloop"], "vertex_start": batch_start,
+                "vertices": len(batch["vertices"]),
+                "primitive_in_tag": batch["primitive_in_tag"],
+                "primitive_type": batch["primitive_type"],
+            })
         output_elements.append({
             "index": element["index"],
             "bounds_8f": bounds,

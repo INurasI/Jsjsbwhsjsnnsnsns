@@ -168,11 +168,26 @@ int main(int argc,char** argv) {
         std::cerr << "alternating triangle-strip winding fixture failed: " << error << '\n';
         return 28;
     }
-    const auto unsupportedPrimitive=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,false,3);
-    if (reader.decode(unsupportedPrimitive.data(),unsupportedPrimitive.size(),mesh,error) ||
-        error.find("unsupported primitive type 3")==std::string::npos) {
-        std::cerr << "non-strip GIF PRIM should be rejected explicitly: " << error << '\n';
+    const auto triangleList=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,false,3);
+    if (!reader.decode(triangleList.data(),triangleList.size(),mesh,error) ||
+        mesh.sourceVertexCount!=3 || mesh.triangleCount!=2 || mesh.vertices.size()!=36) {
+        std::cerr << "GIF triangle-list topology fixture failed: " << error << '\n';
         return 29;
+    }
+    const auto fourVertexFan=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,true,5);
+    if (!reader.decode(fourVertexFan.data(),fourVertexFan.size(),mesh,error) ||
+        mesh.sourceVertexCount!=4 || mesh.triangleCount!=4 || mesh.vertices.size()!=72 ||
+        mesh.vertices[36]!=0.0f || mesh.vertices[38]!=0.0f ||
+        mesh.vertices[42]!=0.0f || mesh.vertices[44]!=1.0f ||
+        mesh.vertices[48]!=1.0f || mesh.vertices[50]!=1.0f) {
+        std::cerr << "GIF triangle-fan topology fixture failed: " << error << '\n';
+        return 30;
+    }
+    const auto unsupportedPrimitive=makeSyntheticGeo(true,false,1,1,false,false,false,false,false,false,false,0);
+    if (reader.decode(unsupportedPrimitive.data(),unsupportedPrimitive.size(),mesh,error) ||
+        error.find("unsupported primitive type 0")==std::string::npos) {
+        std::cerr << "non-triangle GIF PRIM should be rejected explicitly: " << error << '\n';
+        return 31;
     }
     const auto maskedFixture=makeSyntheticGeo(true,false,1,1,true);
     if (!reader.decode(maskedFixture.data(),maskedFixture.size(),mesh,error) ||

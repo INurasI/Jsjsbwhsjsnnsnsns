@@ -137,9 +137,9 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     const uint32_t nloop = static_cast<uint32_t>(gifTag & 0x7fffu);
     const bool primitiveInTag = (gifTag & (uint64_t{1} << 46)) != 0;
     const uint32_t primitiveType = static_cast<uint32_t>((gifTag >> 47) & 7u);
-    if (primitiveInTag && primitiveType != 4u) {
-        error = "GEO GIFtag selects unsupported primitive type " + std::to_string(primitiveType) +
-                "; strip topology is required by this bounded decoder";
+    if (primitiveInTag && primitiveType != 3u && primitiveType != 4u && primitiveType != 5u) {
+        error = "GEO GIFtag selects non-triangle or unsupported primitive type " +
+                std::to_string(primitiveType);
         return false;
     }
     if (nloop == 0 || nloop > slots) { error = "GEO GIFtag NLOOP is outside the observed VU staging record"; return false; }
@@ -203,23 +203,39 @@ bool decodeSnapshot(const std::array<uint8_t, kVuMemoryBytes>& memory,
     }
 
     sourceVertices += nloop;
-    for (size_t i = 2; i < nloop; ++i) {
-        const int32_t stripFlag = i32At(memory, uvOffset + i * 16 + 8);
-        if (stripFlag != 0) continue;
+    const auto appendSourceTriangle = [&](size_t a, size_t b, size_t c) {
         if (out.triangleCount + 2 > kMaxOutputTriangles) {
-            error = "GEO mesh exceeds output triangle safety limit"; return false;
+            error = "GEO mesh exceeds output triangle safety limit";
+            return false;
         }
-        // PS2 triangle strips alternate winding for every new triangle. Keep
-        // that parity so culling and the recovered source normals agree.
-        const size_t first = (i & 1u) ? i - 1 : i - 2;
-        const size_t second = (i & 1u) ? i - 2 : i - 1;
-        const std::array<float, 3> triangleNormals[3] = {
-            normals[first], normals[second], normals[i]
-        };
-        if (!emitTriangle(positions[first], positions[second], positions[i],
-                          vertexSkins[first], vertexSkins[second], vertexSkins[i],
+        const std::array<float, 3> triangleNormals[3] = {normals[a], normals[b], normals[c]};
+        if (!emitTriangle(positions[a], positions[b], positions[c],
+                          vertexSkins[a], vertexSkins[b], vertexSkins[c],
                           triangleNormals, out, error)) return false;
         ++sourceTriangles;
+        return true;
+    };
+    const uint32_t topology = primitiveInTag ? primitiveType : 4u;
+    if (topology == 3u) {
+        if (nloop % 3u != 0) {
+            error = "GEO triangle-list GIFtag has a vertex count not divisible by three";
+            return false;
+        }
+        for (size_t i = 0; i < nloop; i += 3)
+            if (!appendSourceTriangle(i, i + 1, i + 2)) return false;
+    } else if (topology == 4u) {
+        for (size_t i = 2; i < nloop; ++i) {
+            if (i32At(memory, uvOffset + i * 16 + 8) != 0) continue;
+            // PS2 triangle strips alternate winding for every new triangle.
+            const size_t first = (i & 1u) ? i - 1 : i - 2;
+            const size_t second = (i & 1u) ? i - 2 : i - 1;
+            if (!appendSourceTriangle(first, second, i)) return false;
+        }
+    } else { // GIF PRIM 5: triangle fan
+        for (size_t i = 2; i < nloop; ++i) {
+            if (i32At(memory, uvOffset + i * 16 + 8) != 0) continue;
+            if (!appendSourceTriangle(0, i - 1, i)) return false;
+        }
     }
 
     for (size_t i = 0; i < nloop; ++i) for (size_t axis = 0; axis < 3; ++axis) {
