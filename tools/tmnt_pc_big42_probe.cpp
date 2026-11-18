@@ -2,17 +2,24 @@
 #include "resources/tmnt_pc_world_reader.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <fcntl.h>
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <string>
+#include <utility>
 #include <unistd.h>
 #include <vector>
 
 namespace {
+uint32_t le32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -56,6 +63,8 @@ int main(int argc, char** argv) {
 
     std::map<std::string, uint32_t> extensions;
     std::map<std::string, uint32_t> prefixes;
+    std::array<std::map<uint32_t, uint32_t>, 4> dwordsAll{}, dwordsBin{}, dwordsWow{};
+    uint32_t mgbMagic = 0, mftMagic = 0;
     uint32_t wowCandidates = 0, wowParsed = 0, wowMagicMismatch = 0;
     uint32_t readErrors = 0;
     uint64_t payloadBytes = 0, largestPayload = 0;
@@ -73,13 +82,24 @@ int main(int argc, char** argv) {
 
         const std::string ext = extensionOf(entry.path);
         const std::string loweredName = lower(entry.name);
+        const bool isWowName = loweredName.find("_wow") != std::string::npos;
+        if (prefix.size() >= 16) {
+            for (size_t word = 0; word < 4; ++word) {
+                const uint32_t value = le32(prefix.data() + word * 4);
+                ++dwordsAll[word][value];
+                if (ext == ".bin") ++dwordsBin[word][value];
+                if (isWowName) ++dwordsWow[word][value];
+            }
+        }
+        if (ext == ".mgb" && prefix.size() >= 4 && std::memcmp(prefix.data(), "MAGM", 4) == 0) ++mgbMagic;
+        if (ext == ".mft" && prefix.size() >= 10 && std::memcmp(prefix.data(), "Magma Font", 10) == 0) ++mftMagic;
         const bool candidate = ext == ".wow" || ext == ".geo" || ext == ".gao" ||
                                ext == ".obj" || ext == ".dds" || ext == ".mft" || ext == ".mgb";
         if (candidate && interesting.size() < 1000) {
             interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
                                    hexBytes(prefix, 16), "prefix-only"});
         }
-        if (lower(entry.name).find("_wow") != std::string::npos) {
+        if (isWowName) {
             ++wowCandidates;
             std::vector<uint8_t> wowPrefix;
             if (!reader.readPayloadPrefix(entry, tmnt::resources::TmntPcWorldReader::kHeaderBytes,
@@ -105,8 +125,9 @@ int main(int argc, char** argv) {
     }
 
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
-              << "This report reads the index and four-byte payload prefixes only; it does not extract files, "
-                 "decompress payloads, or execute game code.\n\n"
+              << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
+                 "184 bytes for named WOW candidates); it does not extract files, decompress payloads, "
+                 "or execute game code.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
               << "- Version: " << index.version << "\n"
@@ -119,6 +140,26 @@ int main(int argc, char** argv) {
               << "- Prefix/range read errors: " << readErrors << "\n\n"
               << "## File extension counts\n\n| Extension | Entries |\n|---|---:|\n";
     for (const auto& [ext, count] : extensions) std::cout << '|' << ext << '|' << count << "|\n";
+    std::cout << "\n- `.mgb` entries with `MAGM` signature: " << mgbMagic << '/' << extensions[".mgb"] << "\n"
+              << "- `.mft` entries with `Magma Font` signature: " << mftMagic << '/' << extensions[".mft"] << "\n";
+
+    auto printWordStats = [](const char* title, const std::array<std::map<uint32_t, uint32_t>, 4>& stats) {
+        std::cout << "\n### " << title << "\n\n| Little-endian word offset | Value | Count |\n|---:|---:|---:|\n";
+        for (size_t word = 0; word < stats.size(); ++word) {
+            std::vector<std::pair<uint32_t, uint32_t>> ranked(stats[word].begin(), stats[word].end());
+            std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+                return a.second != b.second ? a.second > b.second : a.first < b.first;
+            });
+            for (size_t i = 0; i < std::min<size_t>(ranked.size(), 10); ++i) {
+                std::cout << '|' << (word * 4) << "|0x" << std::hex << ranked[i].first << std::dec
+                          << '|' << ranked[i].second << "|\n";
+            }
+        }
+    };
+    std::cout << "\n## Little-endian header-word frequency snapshots\n";
+    printWordStats("All resources", dwordsAll);
+    printWordStats("`.bin` resources", dwordsBin);
+    printWordStats("Names containing `_wow`", dwordsWow);
 
     std::cout << "\n## First four payload-byte frequencies\n\n| Bytes | Count |\n|---|---:|\n";
     for (const auto& [magic, count] : prefixes) std::cout << '|' << magic << '|' << count << "|\n";
