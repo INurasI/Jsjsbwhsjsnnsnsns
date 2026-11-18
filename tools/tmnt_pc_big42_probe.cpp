@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes, mgbPathLengthMatches;
-    std::map<std::string, std::map<uint32_t, uint32_t>> mgbPathPrecedingWords;
+    std::map<std::string, std::map<uint32_t, uint32_t>> mgbPathPrecedingWords, mgbPathTerminators, mgbPathAlignments;
     std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
     std::map<std::string, std::map<std::pair<std::string, std::string>, uint32_t>> mgbReferencesByOwner;
     std::map<std::string, std::vector<std::string>> mgbPathExamples;
@@ -248,7 +248,10 @@ int main(int argc, char** argv) {
                                     const uint32_t precedingWord = le32(mgbPayload.data() + asciiRunStart - 4);
                                     ++mgbPathPrecedingWords[extension][precedingWord];
                                     if (precedingWord == asciiRun.size()) ++mgbPathLengthMatches[extension];
+                                    ++mgbPathAlignments[extension][static_cast<uint32_t>(asciiRunStart & 3u)];
                                 }
+                                const size_t afterRun = asciiRunStart + asciiRun.size();
+                                if (afterRun < mgbPayload.size()) ++mgbPathTerminators[extension][mgbPayload[afterRun]];
                                 const std::pair<std::string, std::string> reference{extension, logicalResourceName(asciiRun)};
                                 ++mgbReferencedNames[reference];
                                 ++mgbReferencesByOwner[entry.path][reference];
@@ -496,7 +499,7 @@ int main(int argc, char** argv) {
     for (const auto& example : mgbPreambleExamples) std::cout << "  - " << example << "\n";
     std::cout << "- MGB payload-size counts:\n";
     for (const auto& [size, count] : mgbPayloadSizes) std::cout << "  - " << size << " bytes: " << count << '\n';
-    std::cout << "\nThe payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.tga` references) and candidate UTF-16LE UI text; many candidate strings have a preceding 32-bit value matching their code-unit count. This supports the presence of internal resource references and length-associated text, but does not reveal record boundaries, pointer semantics, compression, or the complete MGB layout. The heuristics are not used by the runtime reader.\n\n"
+    std::cout << "\nThe scan found embedded asset-path runs (`.mft`, `.mgb`, `.tga`); every detected run has an immediately preceding LE32 equal to its ASCII byte length. It also finds candidate UTF-16LE UI text, many runs of which have a preceding 32-bit value matching their code-unit count. These are strong length-prefix observations, not a complete record grammar: record boundaries, pointer semantics, compression, and the complete MGB layout remain unknown. The heuristics are not used by the runtime reader.\n\n"
               << "- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): " << mgbFullReads << "\n";
     for (const auto& [extension, count] : mgbPathExtensions) {
         std::cout << "  - " << extension << ": " << count << " strings\n";
@@ -514,6 +517,20 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < std::min<size_t>(ranked.size(), 5); ++i) {
             std::cout << "    - preceding 0x" << std::hex << ranked[i].first << std::dec << ": " << ranked[i].second << "\n";
         }
+        std::vector<std::pair<uint32_t, uint32_t>> terminators(mgbPathTerminators[extension].begin(),
+                                                                mgbPathTerminators[extension].end());
+        std::sort(terminators.begin(), terminators.end(), [](const auto& a, const auto& b) {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
+        std::cout << "    - byte immediately after run:";
+        for (size_t i = 0; i < std::min<size_t>(terminators.size(), 6); ++i) {
+            std::cout << " 0x" << std::hex << terminators[i].first << std::dec << '=' << terminators[i].second;
+        }
+        std::cout << "\n    - run start offsets modulo four:";
+        for (const auto& [alignment, alignedCount] : mgbPathAlignments[extension]) {
+            std::cout << ' ' << alignment << '=' << alignedCount;
+        }
+        std::cout << '\n';
     }
     std::cout << "- Basename correlations for embedded resource references (locale prefixes stripped):\n";
     for (const auto& [extension, distinctNames] : referenceNameCounts) {
