@@ -506,6 +506,40 @@ int main(int argc, char** argv) {
             })) ++ownersWithMgbOrMftRefs;
     }
     std::cout << "- Per-MGB basename-only MGB/MFT reference groups: " << ownersWithMgbOrMftRefs << " source files\n";
+    using OwnerReferenceMap = std::map<std::pair<std::string, std::string>, uint32_t>;
+    std::map<std::string, std::vector<std::pair<std::string, OwnerReferenceMap>>> referenceVariantGroups;
+    for (const auto& [owner, references] : mgbReferencesByOwner) {
+        OwnerReferenceMap relevantReferences;
+        for (const auto& [reference, occurrences] : references) {
+            if (reference.first == ".mgb" || reference.first == ".mft") {
+                relevantReferences.emplace(reference, occurrences);
+            }
+        }
+        if (!relevantReferences.empty()) {
+            referenceVariantGroups[logicalResourceName(owner)].emplace_back(owner, std::move(relevantReferences));
+        }
+    }
+    uint32_t consistentVariantGroups = 0;
+    for (const auto& [logicalName, variants] : referenceVariantGroups) {
+        (void)logicalName;
+        const bool same = std::all_of(variants.begin() + 1, variants.end(), [&](const auto& variant) {
+            return variant.second == variants.front().second;
+        });
+        if (same) ++consistentVariantGroups;
+    }
+    std::cout << "- Collapsed MGB source groups with identical basename/count signatures across variants: "
+              << consistentVariantGroups << '/' << referenceVariantGroups.size() << "\n";
+    for (const auto& [logicalName, variants] : referenceVariantGroups) {
+        const bool same = std::all_of(variants.begin() + 1, variants.end(), [&](const auto& variant) {
+            return variant.second == variants.front().second;
+        });
+        std::cout << "  - " << logicalName << " (" << variants.size() << " variants; "
+                  << (same ? "consistent" : "differs") << ") ->";
+        for (const auto& [reference, occurrences] : variants.front().second) {
+            std::cout << ' ' << reference.second << reference.first << '(' << occurrences << ')';
+        }
+        std::cout << '\n';
+    }
     for (const auto& [owner, references] : mgbReferencesByOwner) {
         const bool hasRelevantReference = std::any_of(references.begin(), references.end(), [](const auto& item) {
             return item.first.first == ".mgb" || item.first.first == ".mft";
