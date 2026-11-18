@@ -120,6 +120,7 @@ int main(int argc, char** argv) {
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes, mgbPathLengthMatches;
     std::map<std::string, std::map<uint32_t, uint32_t>> mgbPathPrecedingWords, mgbPathTerminators, mgbPathAlignments;
+    std::map<std::string, std::map<uint32_t, uint32_t>> mgbPathPrecedingBytes, mgbPathFollowingWords;
     std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
     std::map<std::string, std::map<std::pair<std::string, std::string>, uint32_t>> mgbReferencesByOwner;
     std::map<std::string, std::vector<std::string>> mgbPathExamples;
@@ -249,9 +250,13 @@ int main(int argc, char** argv) {
                                     ++mgbPathPrecedingWords[extension][precedingWord];
                                     if (precedingWord == asciiRun.size()) ++mgbPathLengthMatches[extension];
                                     ++mgbPathAlignments[extension][static_cast<uint32_t>(asciiRunStart & 3u)];
+                                    if (asciiRunStart >= 5) ++mgbPathPrecedingBytes[extension][mgbPayload[asciiRunStart - 5]];
                                 }
                                 const size_t afterRun = asciiRunStart + asciiRun.size();
                                 if (afterRun < mgbPayload.size()) ++mgbPathTerminators[extension][mgbPayload[afterRun]];
+                                if (afterRun + 4 <= mgbPayload.size()) {
+                                    ++mgbPathFollowingWords[extension][le32(mgbPayload.data() + afterRun)];
+                                }
                                 const std::pair<std::string, std::string> reference{extension, logicalResourceName(asciiRun)};
                                 ++mgbReferencedNames[reference];
                                 ++mgbReferencesByOwner[entry.path][reference];
@@ -506,6 +511,17 @@ int main(int argc, char** argv) {
         for (const auto& example : mgbPathExamples[extension]) std::cout << "    - " << example << "\n";
     }
     if (mgbPathExtensions.empty()) std::cout << "  - no matching path-like strings found\n";
+    auto printRankedByteStats = [](const std::map<uint32_t, uint32_t>& stats, const char* label) {
+        std::vector<std::pair<uint32_t, uint32_t>> ranked(stats.begin(), stats.end());
+        std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
+        std::cout << "    - " << label << ":";
+        for (size_t i = 0; i < std::min<size_t>(ranked.size(), 6); ++i) {
+            std::cout << " 0x" << std::hex << ranked[i].first << std::dec << '=' << ranked[i].second;
+        }
+        std::cout << '\n';
+    };
     std::cout << "- Path runs with immediately preceding LE32 equal to ASCII byte length:\n";
     for (const auto& [extension, count] : mgbPathExtensions) {
         std::cout << "  - " << extension << ": " << mgbPathLengthMatches[extension] << '/' << count << "\n";
@@ -531,6 +547,8 @@ int main(int argc, char** argv) {
             std::cout << ' ' << alignment << '=' << alignedCount;
         }
         std::cout << '\n';
+        printRankedByteStats(mgbPathPrecedingBytes[extension], "byte before length prefix");
+        printRankedByteStats(mgbPathFollowingWords[extension], "LE32 beginning at path end");
     }
     std::cout << "- Basename correlations for embedded resource references (locale prefixes stripped):\n";
     for (const auto& [extension, distinctNames] : referenceNameCounts) {
