@@ -12,8 +12,8 @@ android {
         applicationId = "com.tmnt2007.port"
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.9.5-pc-world-header-probe"
+        versionCode = 15
+        versionName = "0.9.6-folder-analysis-progress"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"

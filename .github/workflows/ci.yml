@@ -88,7 +88,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 native-port resource bootstrap for the Windows PC release. The native reader lists the candidate BIG v42 index and validates all table/data ranges; the current user's report listed 1,855 entries with all 1,855 size-prefix ranges valid. Also probes at most 24 indexed _wow candidates using a 184-byte PC Jade WOW v3 header parser. These formats remain candidates until the current build report confirms them. No resource payloads are extracted; no scene geometry, textures, gameplay or installer/game executable are loaded. This is not yet a playable port. PS2 functionality is legacy and outside the active target."
+            --notes "ARM64 native Android port for the Windows PC release, version 0.9.6. Adds a visible local-folder analysis indicator: indeterminate while SAF inventory is traversed, then percentage progress through bounded indexing/header probes, with completed, warning, and error states. This reports analysis only; the app does not download files. Folder inspection remains read-only; no CAB is extracted and no installer or game executable is launched. No original PC scene is rendered yet; this is not a playable port. PS2 functionality is legacy and outside the active target."
 
       - name: Gzip build log
         if: always()

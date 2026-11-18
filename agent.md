@@ -68,7 +68,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Tests and APK workflow
 
-- Current app version is `0.9.5-pc-world-header-probe` (versionCode 14).
+- Current app version is `0.9.6-folder-analysis-progress` (versionCode 15); the 0.9.6 source increments the version so it can install as an update over the 0.9.5 APK.
 - `.github/workflows/ci.yml` has a fast `validate` job and manual `workflow_dispatch` input `build_android_apk`; set it to `true` to build the ARM64 debug APK. A push commit message containing `[build-apk]` also requests the APK job.
 - Successful APK build runs `:app:assembleDebug` and `:app:testDebugUnitTest`, then publishes a prerelease `android-preview-${GITHUB_RUN_ID}` with the APK and SHA-256 file. Read the workflow logs/release notes and confirm the artifact is for the PC folder diagnostic build.
 - Current local checkout has no `gradlew`; CI generates Gradle wrapper 8.5. Host InstallShield test passed locally using available zlib headers/runtime, including ASan/UBSan. Python tests passed locally.
