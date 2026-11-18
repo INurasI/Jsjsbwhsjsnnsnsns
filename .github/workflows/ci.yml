@@ -149,6 +149,10 @@ jobs:
             -o /tmp/test_bf_reader
           /tmp/test_bf_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp tests/test_tmnt_big42_reader.cpp \
+            -o /tmp/test_tmnt_big42_reader
+          /tmp/test_tmnt_big42_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
             app/src/main/cpp/resources/folder_scanner.cpp tests/test_folder_scanner.cpp \
             -o /tmp/test_folder_scanner
           /tmp/test_folder_scanner

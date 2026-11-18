@@ -28,6 +28,7 @@
 #include "game/fixed_step_clock.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
+#include "resources/tmnt_big42_reader.h"
 #include "resources/virtus_reader.h"
 #include "resources/installshield_reader.h"
 #include "resources/ps2_fat_reader.h"
@@ -1428,10 +1429,28 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
         std::string virtusError;
         if (!virtus.openFd((int)fd, size < 0 ? UINT64_MAX : (uint64_t)size, virtusError))
             return env->NewStringUTF(("Archive probe failed: " + virtusError).c_str());
+        tmnt::resources::TmntBig42Reader pcCandidate;
+        std::string pcOpenError;
+        if (pcCandidate.openFd((int)fd, size < 0 ? UINT64_MAX : (uint64_t)size, pcOpenError)) {
+            tmnt::resources::TmntBig42HeaderProbe pcIndex;
+            std::string pcIndexError;
+            if (pcCandidate.probeHeader(pcIndex, pcIndexError) && pcIndex.version == 42) {
+                std::ostringstream pcReport;
+                pcReport << "TMNT PC BIG v42 header candidate (read-only; archive index schema unconfirmed)"
+                         << "\nsize=" << pcIndex.fileSize << " files=" << pcIndex.fileCount
+                         << " directories=" << pcIndex.directoryCount
+                         << " table_size=0x" << std::hex << pcIndex.offsetTableSize
+                         << " table_offset=0x" << pcIndex.offsetTableOffset << std::dec
+                         << "\nheader_invariants=" << (pcIndex.headerConsistent ? "consistent" : "mismatch")
+                         << " entries_decoded=0\n";
+                for (const auto& note : pcIndex.warnings) pcReport << "note: " << note << "\n";
+                return env->NewStringUTF(pcReport.str().c_str());
+            }
+        }
         tmnt::resources::VirtusHeader vh;
         tmnt::resources::VirtusDiagnostics vd;
         if (!virtus.probeHeader(vh, vd))
-            return env->NewStringUTF("Unknown archive: BIG v37 rejected; Virtus probe failed");
+            return env->NewStringUTF("Unknown archive: supported BIG layout rejected; Virtus probe failed");
         std::ostringstream probe;
         probe << "No confirmed BIG v37 layout. Virtus diagnostic probe only"
               << "\nsize=" << vh.fileSize << " header=" << vh.magicHex << "\n";

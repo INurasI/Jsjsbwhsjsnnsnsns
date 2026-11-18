@@ -15,6 +15,7 @@ add_library(tmnt2007 SHARED
     renderer/renderer.cpp
     renderer/gles_renderer.cpp
     resources/bf_reader.cpp
+    resources/tmnt_big42_reader.cpp
     resources/folder_scanner.cpp
     resources/virtus_reader.cpp
     resources/installshield_reader.cpp
