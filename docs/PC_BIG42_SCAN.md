@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates). Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
 
 ## Index validation
 
@@ -39,6 +39,21 @@ An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly m
   - 12284 bytes: 24
   - 14332 bytes: 8
   - 16380 bytes: 8
+- Complete MFT payloads scanned in memory (not written or decompressed): 40
+- Common SFNT font signatures found:
+  - TrueType 0x00010000: 40
+  - ROOT/ENG_EU_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/FRE_EU_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/SPA_EU_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/ITA_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/GER_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/ENG_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/FRE_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/SPA_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
+  - ROOT/ENG_EU_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
+  - ROOT/FRE_EU_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
+  - ROOT/SPA_EU_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
+  - ROOT/ITA_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
 
 ### MFT 128-byte prefix sample: `ROOT/ENG_EU_TurtleScratch_Russian.mft` (14332 bytes)
 
