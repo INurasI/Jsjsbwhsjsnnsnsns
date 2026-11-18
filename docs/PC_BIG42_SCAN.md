@@ -139,6 +139,17 @@ The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.
   - h_messag.mgb (104 occurrences) -> ROOT/ENG_EU_H_Messag.mgb ROOT/FRE_EU_H_Messag.mgb ROOT/SPA_EU_H_Messag.mgb ROOT/ITA_H_Messag.mgb ROOT/GER_H_Messag.mgb ROOT/ENG_H_Messag.mgb ROOT/FRE_H_Messag.mgb ROOT/SPA_H_Messag.mgb
   - Matching is basename-only; it suggests a relation but does not prove a loader reference or resolve ambiguity.
 - Per-MGB basename-only MGB/MFT reference groups: 80 source files
+- Collapsed MGB source groups with identical basename/count signatures across variants: 10/10
+  - _credits (8 variants; consistent) -> huge_03.mft(1) tmnt_narrow_24.mft(1) tmnt_narrow_russian.mft(1) turtlescratch_polish.mft(1) turtlescratch_russian.mft(1)
+  - _hud (8 variants; consistent) -> f_big.mgb(3) h_boss.mgb(6) h_main.mgb(20) h_messag.mgb(13)
+  - _menus (8 variants; consistent) -> f_big.mgb(230)
+  - _pause (8 variants; consistent) -> f_big.mgb(19)
+  - f_big (8 variants; consistent) -> huge_03.mft(1) tmnt_narrow_24.mft(1) tmnt_narrow_russian.mft(1) turtlescratch_polish.mft(1) turtlescratch_russian.mft(1)
+  - h_boss (8 variants; consistent) -> f_big.mgb(22)
+  - h_main (8 variants; consistent) -> f_big.mgb(37)
+  - h_messag (8 variants; consistent) -> f_big.mgb(196) h_main.mgb(124)
+  - h_tutorial (8 variants; consistent) -> f_big.mgb(68) h_main.mgb(72)
+  - h_tutorial_400 (8 variants; consistent) -> f_big.mgb(3) h_main.mgb(8)
   - ROOT/ENG_EU_F_Big.mgb -> huge_03.mft(1) tmnt_narrow_24.mft(1) tmnt_narrow_russian.mft(1) turtlescratch_polish.mft(1) turtlescratch_russian.mft(1)
   - ROOT/ENG_EU_H_Boss.mgb -> f_big.mgb(22)
   - ROOT/ENG_EU_H_Main.mgb -> f_big.mgb(37)
