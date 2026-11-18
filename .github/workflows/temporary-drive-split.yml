@@ -1,0 +1,46 @@
+name: Temporary split of user-provided turtles.bf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  split-private-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download publicly link-shared source to ephemeral runner
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+
+      - name: Split into uploadable binary pieces
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmnt-parts"
+          split --bytes=99614720 --numeric-suffixes=0 --suffix-length=2 \
+            "$RUNNER_TEMP/turtles.bf" "$RUNNER_TEMP/tmnt-parts/turtles.bf.part-"
+          test "$(find "$RUNNER_TEMP/tmnt-parts" -type f | wc -l)" -eq 8
+          sha256sum "$RUNNER_TEMP/turtles.bf" | tee "$RUNNER_TEMP/tmnt-parts/SHA256SUMS.txt"
+          printf 'Archive size: %s bytes\n' "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Split into 8 binary parts of at most 95 MiB; source archive was not extracted.\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish temporary private release parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "temporary-drive-split-${GITHUB_RUN_ID}" \
+            "$RUNNER_TEMP"/tmnt-parts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease \
+            --title "Temporary private turtles.bf split ${GITHUB_RUN_ID}" \
+            --notes "Short-lived binary parts for read-only analysis. Do not redistribute. Delete this release after retrieval."
+          echo "Temporary release tag: temporary-drive-split-${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
