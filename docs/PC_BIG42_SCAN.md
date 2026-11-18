@@ -132,8 +132,15 @@ The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-- Distinct embedded `.mgb` basenames matching an archive MGB after locale-prefix removal: 4/4
-- Matching reference occurrences: 6568
+- Basename correlations for embedded resource references (locale prefixes stripped):
+  - .mft: 5/5 distinct names matched; 80 occurrences
+  - .mgb: 4/4 distinct names matched; 6568 occurrences
+  - .tga: 0/294 distinct names matched; 0 occurrences
+  - huge_03.mft (16 occurrences) -> ROOT/ENG_EU_Huge_03.mft ROOT/FRE_EU_Huge_03.mft ROOT/SPA_EU_Huge_03.mft ROOT/ITA_Huge_03.mft ROOT/GER_Huge_03.mft ROOT/ENG_Huge_03.mft ROOT/FRE_Huge_03.mft ROOT/SPA_Huge_03.mft
+  - tmnt_narrow_24.mft (16 occurrences) -> ROOT/ENG_EU_TMNT_Narrow_24.mft ROOT/FRE_EU_TMNT_Narrow_24.mft ROOT/SPA_EU_TMNT_Narrow_24.mft ROOT/ITA_TMNT_Narrow_24.mft ROOT/GER_TMNT_Narrow_24.mft ROOT/ENG_TMNT_Narrow_24.mft ROOT/FRE_TMNT_Narrow_24.mft ROOT/SPA_TMNT_Narrow_24.mft
+  - tmnt_narrow_russian.mft (16 occurrences) -> ROOT/ENG_EU_TMNT_Narrow_Russian.mft ROOT/FRE_EU_TMNT_Narrow_Russian.mft ROOT/SPA_EU_TMNT_Narrow_Russian.mft ROOT/ITA_TMNT_Narrow_Russian.mft ROOT/GER_TMNT_Narrow_Russian.mft ROOT/ENG_TMNT_Narrow_Russian.mft ROOT/FRE_TMNT_Narrow_Russian.mft ROOT/SPA_TMNT_Narrow_Russian.mft
+  - turtlescratch_polish.mft (16 occurrences) -> ROOT/ENG_EU_TurtleScratch_Polish.mft ROOT/FRE_EU_TurtleScratch_Polish.mft ROOT/SPA_EU_TurtleScratch_Polish.mft ROOT/ITA_TurtleScratch_Polish.mft ROOT/GER_TurtleScratch_Polish.mft ROOT/ENG_TurtleScratch_Polish.mft ROOT/FRE_TurtleScratch_Polish.mft ROOT/SPA_TurtleScratch_Polish.mft
+  - turtlescratch_russian.mft (16 occurrences) -> ROOT/ENG_EU_TurtleScratch_Russian.mft ROOT/FRE_EU_TurtleScratch_Russian.mft ROOT/SPA_EU_TurtleScratch_Russian.mft ROOT/ITA_TurtleScratch_Russian.mft ROOT/GER_TurtleScratch_Russian.mft ROOT/ENG_TurtleScratch_Russian.mft ROOT/FRE_TurtleScratch_Russian.mft ROOT/SPA_TurtleScratch_Russian.mft
   - f_big.mgb (4624 occurrences) -> ROOT/ENG_EU_F_Big.mgb ROOT/FRE_EU_F_Big.mgb ROOT/SPA_EU_F_Big.mgb ROOT/ITA_F_Big.mgb ROOT/GER_F_Big.mgb ROOT/ENG_F_Big.mgb ROOT/FRE_F_Big.mgb ROOT/SPA_F_Big.mgb
   - h_boss.mgb (48 occurrences) -> ROOT/ENG_EU_H_Boss.mgb ROOT/FRE_EU_H_Boss.mgb ROOT/SPA_EU_H_Boss.mgb ROOT/ITA_H_Boss.mgb ROOT/GER_H_Boss.mgb ROOT/ENG_H_Boss.mgb ROOT/FRE_H_Boss.mgb ROOT/SPA_H_Boss.mgb
   - h_main.mgb (1792 occurrences) -> ROOT/ENG_EU_H_Main.mgb ROOT/FRE_EU_H_Main.mgb ROOT/SPA_EU_H_Main.mgb ROOT/ITA_H_Main.mgb ROOT/GER_H_Main.mgb ROOT/ENG_H_Main.mgb ROOT/FRE_H_Main.mgb ROOT/SPA_H_Main.mgb
