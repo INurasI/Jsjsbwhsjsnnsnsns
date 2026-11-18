@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MGB payloads are scanned in memory for ASCII path-like strings and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
 
 ## Index validation
 
@@ -45,7 +45,7 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - 8: 24
   - 10: 8
   - 14: 8
-- Entries with zero bytes at +15 and +16: 104
+- Entries with zero bytes at +15, +16 and +17: 104
 - Embedded name text matching locale-stripped archive basenames: 104
 - Byte +14 equaling matched name length: 104
 - Matched name offsets:
@@ -93,6 +93,42 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - 106492 bytes: 8
   - 124924 bytes: 8
   - 133116 bytes: 8
+- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): 104
+  - .mft: 80 strings
+  - .mgb: 6568 strings
+  - .tga: 2512 strings
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \F_Big.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
 
 ### MGB 128-byte prefix sample: `ROOT/ENG_EU_H_Tutorial_400.mgb` (4092 bytes)
 
