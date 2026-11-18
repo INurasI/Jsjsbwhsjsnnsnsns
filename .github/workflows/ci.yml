@@ -88,7 +88,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 debug APK for the active Windows PC port work. Adds a one-tap, read-only SAF folder inventory with prioritized bounded prefix/signature probes (including PE architecture and imported DLL names) for executable, archive, model/animation, texture, audio, video and script/config candidates, plus limited metadata-only BF/Virtus index probes. No installer or game executable is launched; no archive/member is extracted. This is a diagnostic asset inventory, not complete format decoding or a playable game port. PS2 functionality is legacy and outside the active target."
+            --notes "ARM64 debug APK for the active Windows PC port work. Adds a one-tap, read-only SAF folder inventory with prioritized bounded prefix/signature probes (including PE architecture and imported DLL names) for executable, archive, model/animation, texture, audio, video and script/config candidates, plus limited metadata-only BF/Virtus index probes, 64-byte BIG header field reporting, and Bink signature candidates. No installer or game executable is launched; no archive/member is extracted. This is a diagnostic asset inventory, not complete format decoding or a playable game port. PS2 functionality is legacy and outside the active target."
 
       - name: Gzip build log
         if: always()

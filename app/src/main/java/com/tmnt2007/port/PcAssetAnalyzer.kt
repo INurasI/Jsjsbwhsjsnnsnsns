@@ -88,6 +88,15 @@ object PcAssetAnalyzer {
                 }
             }
         }
+        if (bytes.size >= 64 && bytes[0] == 'B'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'G'.code.toByte() && bytes[3] == 0.toByte()) {
+            details += "big_header_u32_le=" + (0 until 16).joinToString(",") { index ->
+                "${index * 4}:0x${le32(bytes, index * 4).toString(16)}"
+            }
+            details += "header_hex_64=" + bytes.take(64).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        } else if ((category == Category.AUDIO || category == Category.ARCHIVE) && signature == "unrecognized signature") {
+            details += "prefix_hex=" + bytes.take(32).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
         details += "file_bytes=$totalSize"
         if (wasTruncated) details += "probe_limited=true"
         return Probe(category, signature, details)
@@ -112,6 +121,7 @@ object PcAssetAnalyzer {
             starts(0x50, 0x4b, 0x03, 0x04) -> "ZIP-family archive"
             starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) -> "7-Zip archive"
             starts(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07) -> "RAR archive"
+            b.size >= 3 && b[0] == 'B'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'K'.code.toByte() -> "Bink-family BIK signature candidate"
             b.size >= 4 && b.take(4).all { (it.toInt() and 0xff) in 0x20..0x7e || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() } -> "printable/text-like"
             b.isEmpty() -> "empty or unreadable prefix"
             else -> "unrecognized signature"

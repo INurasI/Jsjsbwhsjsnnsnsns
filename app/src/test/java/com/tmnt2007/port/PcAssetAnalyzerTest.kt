@@ -59,6 +59,21 @@ class PcAssetAnalyzerTest {
         assertTrue(probe.details.contains("probe_limited=true"))
     }
 
+    @Test fun reportsBigVersionWordsAndBinkSignatureAsCandidates() {
+        val bigHeader = ByteArray(64)
+        bigHeader[0] = 'B'.code.toByte(); bigHeader[1] = 'I'.code.toByte()
+        bigHeader[2] = 'G'.code.toByte(); bigHeader[3] = 0
+        put32(bigHeader, 4, 42)
+        put32(bigHeader, 8, 1855)
+        put32(bigHeader, 12, 5)
+        val big = PcAssetAnalyzer.inspect("turtles.bf", bigHeader, 757_573_632, true)
+        assertTrue(big.details.any { it.contains("4:0x2a") && it.contains("8:0x73f") })
+        assertTrue(big.details.any { it.startsWith("header_hex_64=") })
+
+        val video = PcAssetAnalyzer.inspect("Intro_01.bik", "BIKi".toByteArray(), 10_000, true)
+        assertEquals("Bink-family BIK signature candidate", video.signature)
+    }
+
     @Test fun identifiesAudioAndScriptSignaturesWithoutReturningSourceText() {
         val audio = PcAssetAnalyzer.inspect("theme.ogg", "OggS".toByteArray(), 20_000, true)
         assertEquals("Ogg container", audio.signature)

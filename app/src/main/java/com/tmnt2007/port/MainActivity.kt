@@ -1562,7 +1562,7 @@ class MainActivity : ComponentActivity() {
         for (entry in candidates) {
             if (probes >= MAX_FOLDER_PROBES || bytesRead >= MAX_FOLDER_PROBE_BYTES) break
             val maxPrefix = when (PcAssetAnalyzer.category(entry.path)) {
-                PcAssetAnalyzer.Category.CODE -> MAX_PE_PREFIX_BYTES
+                PcAssetAnalyzer.Category.CODE -> if (entry.name.equals("TMNTGame.exe", true)) MAX_PRIMARY_PE_PREFIX_BYTES else MAX_PE_PREFIX_BYTES
                 PcAssetAnalyzer.Category.SCRIPT -> MAX_TEXT_PREFIX_BYTES
                 else -> MAX_ASSET_PREFIX_BYTES
             }
@@ -1724,6 +1724,7 @@ class MainActivity : ComponentActivity() {
         private const val MAX_FOLDER_PROBES = 1024
         private const val MAX_FOLDER_PROBE_BYTES = 16L * 1024L * 1024L
         private const val MAX_PE_PREFIX_BYTES = 1024 * 1024
+        private const val MAX_PRIMARY_PE_PREFIX_BYTES = 8 * 1024 * 1024
         private const val MAX_TEXT_PREFIX_BYTES = 8 * 1024
         private const val MAX_ASSET_PREFIX_BYTES = 4 * 1024
         private const val MAX_ARCHIVE_INDEX_PROBES = 8
