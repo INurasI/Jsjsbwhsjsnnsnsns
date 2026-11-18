@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MGB payloads are scanned in memory for ASCII path-like strings and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MGB payloads are scanned in memory for ASCII path-like strings and heuristic UTF-16LE text, and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
 
 ## Index validation
 
@@ -129,6 +129,39 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+- Printable UTF-16LE string runs (heuristic): 11222
+  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/ITA_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/ITA_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/ITA_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/GER_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/GER_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/GER_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/GER_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/ENG_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/ENG_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/ENG_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/ENG_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/FRE_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/FRE_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/FRE_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/FRE_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/SPA_H_Tutorial_400.mgb @ 465: I]cw
+  - ROOT/SPA_H_Tutorial_400.mgb @ 517: I]cw
+  - ROOT/SPA_H_Tutorial_400.mgb @ 569: I]cw
+  - ROOT/SPA_H_Tutorial_400.mgb @ 1609: Cornering
+  - ROOT/ENG_EU_TRC_PC.mgb @ 309: Controller unplugged. Please insert a controller in port 1 and press start to continue
 
 ### MGB 128-byte prefix sample: `ROOT/ENG_EU_H_Tutorial_400.mgb` (4092 bytes)
 
