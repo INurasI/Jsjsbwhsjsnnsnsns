@@ -437,7 +437,8 @@ int main(int argc, char** argv) {
     for (const auto& example : mgbPreambleExamples) std::cout << "  - " << example << "\n";
     std::cout << "- MGB payload-size counts:\n";
     for (const auto& [size, count] : mgbPayloadSizes) std::cout << "  - " << size << " bytes: " << count << '\n';
-    std::cout << "- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): " << mgbFullReads << "\n";
+    std::cout << "\nThe payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.tga` references) and candidate UTF-16LE UI text; many candidate strings have a preceding 32-bit value matching their code-unit count. This supports the presence of internal resource references and length-associated text, but does not reveal record boundaries, pointer semantics, compression, or the complete MGB layout. The heuristics are not used by the runtime reader.\n\n"
+              << "- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): " << mgbFullReads << "\n";
     for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
     if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
     for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
