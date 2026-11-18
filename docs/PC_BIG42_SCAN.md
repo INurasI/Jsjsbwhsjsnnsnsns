@@ -40,7 +40,7 @@ An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly m
   - 14332 bytes: 8
   - 16380 bytes: 8
 - Complete MFT payloads scanned in memory (not written or decompressed): 40
-- Common SFNT font signatures found:
+- Common SFNT byte-signature occurrences (not format confirmations):
   - TrueType 0x00010000: 40
   - ROOT/ENG_EU_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
   - ROOT/FRE_EU_TurtleScratch_Russian.mft: TrueType 0x00010000 at byte 96
@@ -54,6 +54,16 @@ An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly m
   - ROOT/FRE_EU_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
   - ROOT/SPA_EU_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
   - ROOT/ITA_TurtleScratch_Polish.mft: TrueType 0x00010000 at byte 98
+- MFT payloads with a TrueType marker: 40
+- Markers passing basic SFNT directory/tag/range checks (relative or absolute table offsets): 0
+  - ROOT/ENG_EU_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/FRE_EU_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/SPA_EU_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/ITA_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/GER_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/ENG_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/FRE_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
+  - ROOT/SPA_TurtleScratch_Russian.mft: marker at byte 96 fails basic SFNT directory/tag/range checks
 
 ### MFT 128-byte prefix sample: `ROOT/ENG_EU_TurtleScratch_Russian.mft` (14332 bytes)
 
