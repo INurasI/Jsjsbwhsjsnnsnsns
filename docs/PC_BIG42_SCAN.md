@@ -93,6 +93,9 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - 106492 bytes: 8
   - 124924 bytes: 8
   - 133116 bytes: 8
+
+The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.tga` references) and candidate UTF-16LE UI text; many candidate strings have a preceding 32-bit value matching their code-unit count. This supports the presence of internal resource references and length-associated text, but does not reveal record boundaries, pointer semantics, compression, or the complete MGB layout. The heuristics are not used by the runtime reader.
+
 - Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): 104
   - .mft: 80 strings
   - .mgb: 6568 strings
