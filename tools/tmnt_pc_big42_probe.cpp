@@ -100,9 +100,9 @@ int main(int argc, char** argv) {
     uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
-    std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile;
+    std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes;
     std::vector<std::string> mgbPathExamples, mgbUtf16Examples;
-    uint32_t mgbUtf16Runs = 0;
+    uint32_t mgbUtf16Runs = 0, mgbUtf16LengthPrefixed = 0;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> mgbDimensions;
     std::vector<std::string> mgbPreambleExamples;
@@ -253,9 +253,22 @@ int main(int argc, char** argv) {
                     });
                     if (text.size() >= 6 && letters >= 5 && mostlyText) {
                         ++mgbUtf16Runs;
-                        ++mgbUtf16ByFile[entry.path];
-                        if (mgbUtf16Examples.size() < 80) {
-                            mgbUtf16Examples.push_back(entry.path + " @ " + std::to_string(start) + ": " + text);
+                        if (start >= 4) {
+                            const uint32_t storedLength = le32(mgbPayload.data() + start - 4);
+                            std::string mode;
+                            if (storedLength == text.size()) mode = "UTF-16 code-unit count";
+                            else if (storedLength == text.size() * 2) mode = "byte count";
+                            else if (storedLength == text.size() + 1) mode = "code-unit count plus terminator";
+                            else if (storedLength == text.size() * 2 + 2) mode = "byte count plus UTF-16 terminator";
+                            if (!mode.empty()) {
+                                ++mgbUtf16LengthPrefixed;
+                                ++mgbUtf16ByFile[entry.path];
+                                ++mgbUtf16LengthModes[mode];
+                                if (mgbUtf16Examples.size() < 80) {
+                                    mgbUtf16Examples.push_back(entry.path + " @ " + std::to_string(start) +
+                                        " (" + mode + "): " + text);
+                                }
+                            }
                         }
                     }
                 }
@@ -428,8 +441,11 @@ int main(int argc, char** argv) {
     for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
     if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
     for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
-    std::cout << "- Printable UTF-16LE string runs (heuristic): " << mgbUtf16Runs << "\n"
-              << "- MGB files with at least one candidate text run: " << mgbUtf16ByFile.size() << "\n";
+    std::cout << "- Printable UTF-16LE string runs (heuristic candidates): " << mgbUtf16Runs << "\n"
+              << "- Runs with a preceding 32-bit length matching a tested UTF-16 rule: " << mgbUtf16LengthPrefixed << "\n"
+              << "- Prefix length interpretations:\n";
+    for (const auto& [mode, count] : mgbUtf16LengthModes) std::cout << "  - " << mode << ": " << count << "\n";
+    std::cout << "- MGB files with at least one length-prefixed text run: " << mgbUtf16ByFile.size() << "\n";
     for (const auto& [path, count] : mgbUtf16ByFile) std::cout << "  - " << path << ": " << count << " runs\n";
     for (const auto& example : mgbUtf16Examples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mgbDumpSamples) {
