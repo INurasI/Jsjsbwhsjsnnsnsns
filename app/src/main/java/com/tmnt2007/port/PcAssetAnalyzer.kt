@@ -92,8 +92,8 @@ object PcAssetAnalyzer {
             starts(0x50, 0x4b, 0x03, 0x04) -> "ZIP-family archive"
             starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) -> "7-Zip archive"
             starts(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07) -> "RAR archive"
-            bytes.size >= 4 && bytes.take(4).all { (it.toInt() and 0xff) in 0x20..0x7e || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() } -> "printable/text-like"
-            bytes.isEmpty() -> "empty or unreadable prefix"
+            b.size >= 4 && b.take(4).all { (it.toInt() and 0xff) in 0x20..0x7e || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() } -> "printable/text-like"
+            b.isEmpty() -> "empty or unreadable prefix"
             else -> "unrecognized signature"
         }
     }
