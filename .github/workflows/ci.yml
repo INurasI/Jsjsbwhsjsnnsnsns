@@ -88,7 +88,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 native Android port for the Windows PC release, version 0.9.6. Adds a visible local-folder analysis indicator: indeterminate while SAF inventory is traversed, then percentage progress through bounded indexing/header probes, with completed, warning, and error states. This reports analysis only; the app does not download files. Folder inspection remains read-only; no CAB is extracted and no installer or game executable is launched. No original PC scene is rendered yet; this is not a playable port. PS2 functionality is legacy and outside the active target."
+            --notes "ARM64 native Android port for the Windows PC release, version 0.9.7. Shows local-folder SAF analysis status and percentage progress, and prevents opening a second folder scan while the picker or scan is active. This reports analysis only; the app does not download files. Folder inspection remains read-only; no CAB is extracted and no installer or game executable is launched. No original PC scene is rendered yet; this is not a playable port. PS2 functionality is legacy and outside the active target."
 
       - name: Gzip build log
         if: always()

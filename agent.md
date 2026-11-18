@@ -68,7 +68,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Tests and APK workflow
 
-- Current app version is `0.9.6-folder-analysis-progress` (versionCode 15); the 0.9.6 source increments the version so it can install as an update over the 0.9.5 APK.
+- Current worktree version is `0.9.7-folder-scan-guard` (versionCode 16), pending CI APK build; 0.9.7 disables the folder-analysis button while the SAF picker or scan is active, preventing accidental duplicate scans. Previous `0.9.6-folder-analysis-progress` (versionCode 15) is built and available for installation.
 - `.github/workflows/ci.yml` has a fast `validate` job and manual `workflow_dispatch` input `build_android_apk`; set it to `true` to build the ARM64 debug APK. A push commit message containing `[build-apk]` also requests the APK job.
 - Successful APK build runs `:app:assembleDebug` and `:app:testDebugUnitTest`, then publishes a prerelease `android-preview-${GITHUB_RUN_ID}` with the APK and SHA-256 file. Read the workflow logs/release notes and confirm the artifact is for the PC folder diagnostic build.
 - Current local checkout has no `gradlew`; CI generates Gradle wrapper 8.5. Host InstallShield test passed locally using available zlib headers/runtime, including ASan/UBSan. Python tests passed locally.
@@ -92,7 +92,12 @@ Last updated: 2026-11-15 (UTC)
 
 ## Next steps
 
-1. The immediate UI request is implemented in the working tree: folder analysis now has visible indeterminate traversal status, then percentage progress for inventory/header stages, plus completed/error states. Run Kotlin tests and an APK build; do not label this as download progress (all selected files are local SAF inputs).
+1. Folder analysis has visible indeterminate traversal status, then percentage progress for inventory/header stages and completed/warning/error states. The follow-up 0.9.7 duplicate-scan guard is in the working tree and needs Kotlin tests/APK CI; do not label the indicator as download progress (all selected files are local SAF inputs).
 2. For PC format research, use bounded local evidence to identify the actual world/model formats; the 24 tested `_wow` entries did not match the Jade WOW v3 hypothesis. Save future exported reports outside the game directory.
 3. Decode one confirmed original PC model/scene plus materials/textures and upload/render it in Android GLES. Only then claim a real asset-render milestone; subsequently connect gameplay and Android replacements for D3D9, XInput/DirectInput, DirectSound/EAX and Bink.
 4. Keep PS2 out of the active PC conversion path and never claim a playable port until original PC assets and behavior run on-device.
+
+## Latest folder report and tool suggestion
+
+- User report `tmnt-report-1795018617358.txt` (external; do not commit user files) repeats the 91-file / 6-directory inventory and confirms BIG v42: 1,855 entries, 1,855 valid data ranges and 1,855 size-prefix matches. It again reports 24 `_wow` candidates with `WOW magic mismatch` and zero PC WOW v3 headers; this format hypothesis remains rejected for these candidates. `TMNTGame.exe` is x86 PE32 and imports D3D9, D3DX9, DirectInput, DirectSound/EAX, XInput and Bink, metadata only. User says they accidentally initiated the scan twice; 0.9.7 disables the folder button while the picker or scan is active.
+- User recommended https://github.com/erkamyaman/rust-anything . README describes incrementally rewriting application code in Rust while checking behavior against the original; it is not a TMNT asset/archive decoder. Treat as a possible future tool for code-port experiments, not evidence about game formats, and do not add it as a dependency without a scoped need.

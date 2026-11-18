@@ -39,10 +39,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var reportView: TextView
     private lateinit var exportLogButton: Button
     private lateinit var fullPs2ScanButton: Button
+    private lateinit var folderAnalysisButton: Button
     private lateinit var folderProgressBar: ProgressBar
     private lateinit var folderProgressText: TextView
     private lateinit var homeLayout: LinearLayout
     private var gameSurface: NativeGameSurface? = null
+    private var folderScanInProgress = false
     @Volatile private var latestScanLog: String? = null
     private var pendingPs2ResourceIndex = -1
     private var pendingPs2ResourceIso: Uri? = null
@@ -94,6 +96,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri == null) {
+            folderScanInProgress = false
+            if (::folderAnalysisButton.isInitialized) folderAnalysisButton.isEnabled = true
             Log.i(TAG, "SAF folder picker cancelled")
             appendReport("Выбор папки отменён.")
         } else {
@@ -112,6 +116,8 @@ class MainActivity : ComponentActivity() {
                 }
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
+                        folderScanInProgress = false
+                        folderAnalysisButton.isEnabled = true
                         latestScanLog = output.fullLog
                         exportLogButton.isEnabled = true
                         reportView.text = output.screenText
@@ -751,9 +757,14 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { pickOriginalObj.launch(arrayOf("*/*")) }
         }
 
-        val folderButton = Button(this).apply {
+        folderAnalysisButton = Button(this).apply {
             text = "Полный анализ папки Windows PC (инвентарь + заголовки)"
-            setOnClickListener { pickGameFolder.launch(null) }
+            setOnClickListener {
+                if (folderScanInProgress) return@setOnClickListener
+                folderScanInProgress = true
+                isEnabled = false
+                pickGameFolder.launch(null)
+            }
         }
 
         exportLogButton = Button(this).apply {
@@ -814,7 +825,7 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
-            addView(folderButton)
+            addView(folderAnalysisButton)
             addView(folderProgressText)
             addView(folderProgressBar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
