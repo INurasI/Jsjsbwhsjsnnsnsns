@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates). Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
 
 ## Index validation
 
@@ -24,8 +24,146 @@ This report reads index metadata and bounded payload prefixes (16 bytes per entr
 |.mft|40|
 |.mgb|104|
 
-- `.mgb` entries with `MAGM` signature: 104/104
+- `.mgb` entries with `MAGM` prefix: 104/104
+- `.mgb` entries with five-byte `MAGMA` prefix: 104/104
 - `.mft` entries with `Magma Font` signature: 40/40
+
+## MGB header-offset comparison (candidate only)
+
+A Far Cry 2 Magma UI reverse-engineering note describes `MAGMA`, a 4-byte sentinel at +5, a build/version word at +9, a flag at +13, and a type-table count at +14. TMNT data may be a different generation; this probe only checks those offsets and a conservative type-table span. [Reference](https://github.com/jbebe/farcry-sdk/blob/8cc0d69850aa8506c35e4cbe35236ae16a8892f8/docs/docs/file-formats/mgb.md).
+
+- MGB entries with 128-byte prefixes read: 104/104
+- Sentinel bytes `CD 00 00 AB` at +5: 104
+- LE32 values at +9:
+  - 0x16: 104
+- Byte values at +13:
+  - 0x0: 104
+- Byte counts at +14:
+  - 4: 8
+  - 5: 8
+  - 6: 48
+  - 8: 24
+  - 10: 8
+  - 14: 8
+- Candidate type-table spans contained in resource payload: 104
+- MGB payload-size counts:
+  - 4092 bytes: 16
+  - 6140 bytes: 15
+  - 8188 bytes: 9
+  - 20476 bytes: 8
+  - 24572 bytes: 8
+  - 30716 bytes: 3
+  - 32764 bytes: 5
+  - 38908 bytes: 1
+  - 40956 bytes: 7
+  - 102396 bytes: 8
+  - 106492 bytes: 8
+  - 124924 bytes: 8
+  - 133116 bytes: 8
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU_H_Tutorial_400.mgb` (4092 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 0e 00
+0010: 00 00 48 5f 54 75 74 6f 72 69 61 6c 5f 34 30 30
+0020: 80 02 e0 01 00 00 00 00 01 00 00 00 01 00 00 00
+0030: 9f e1 dd 24 50 00 00 00 2e 2e 5c 4d 61 6e 61 67
+0040: 65 64 44 61 74 61 5c 52 4f 4f 54 5c 45 6e 67 69
+0050: 6e 65 44 61 74 61 73 5c 30 31 20 54 65 78 74 75
+0060: 72 65 20 42 61 6e 6b 5c 4d 65 6e 75 5c 54 75 74
+0070: 6f 72 69 61 6c 73 5c 54 75 74 5f 43 6f 72 6e 65
+```
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU__Pause.mgb` (8188 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 06 00
+0010: 00 00 5f 50 61 75 73 65 80 02 68 01 00 00 00 00
+0020: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0030: 00 00 00 00 05 00 00 00 03 00 00 00 02 00 00 00
+0040: 00 00 00 00 00 00 00 00 1c 00 00 00 05 00 00 00
+0050: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0060: 20 00 00 00 0a 00 00 00 0e 00 00 00 00 00 00 00
+0070: 12 00 00 00 12 00 00 00 06 00 00 00 06 00 00 00
+```
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU__Menus.mgb` (124924 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 06 00
+0010: 00 00 5f 4d 65 6e 75 73 80 02 68 01 00 00 00 00
+0020: 63 00 00 00 63 00 00 00 29 70 e8 56 4e 00 00 00
+0030: 2e 2e 5c 4d 61 6e 61 67 65 64 44 61 74 61 5c 52
+0040: 4f 4f 54 5c 45 6e 67 69 6e 65 44 61 74 61 73 5c
+0050: 30 31 20 54 65 78 74 75 72 65 20 42 61 6e 6b 5c
+0060: 4d 65 6e 75 5c 50 72 65 47 61 6d 65 5c 43 68 61
+0070: 6c 6c 65 6e 67 65 73 5f 30 31 2e 74 67 61 00 00
+```
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU__HUD.mgb` (6140 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 04 00
+0010: 00 00 5f 48 55 44 80 02 68 01 00 00 00 00 00 00
+0020: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0030: 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00
+0040: 00 00 00 00 00 00 2d 00 00 00 00 00 00 00 00 00
+0050: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 39 00
+0060: 00 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00
+0070: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU__Credits.mgb` (30716 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 08 00
+0010: 00 00 5f 43 72 65 64 69 74 73 80 02 68 01 00 00
+0020: 00 00 08 00 00 00 08 00 00 00 50 69 ed 26 53 00
+0030: 00 00 2e 2e 5c 4d 61 6e 61 67 65 64 44 61 74 61
+0040: 5c 52 4f 4f 54 5c 45 6e 67 69 6e 65 44 61 74 61
+0050: 73 5c 30 31 20 54 65 78 74 75 72 65 20 42 61 6e
+0060: 6b 5c 4d 65 6e 75 5c 43 72 65 64 69 74 73 5c 43
+0070: 72 65 64 69 74 73 5f 4c 6f 67 6f 5f 34 4b 69 64
+```
+
+### MGB 128-byte prefix sample: `ROOT/FRE_EU__Credits.mgb` (32764 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 08 00
+0010: 00 00 5f 43 72 65 64 69 74 73 80 02 68 01 00 00
+0020: 00 00 08 00 00 00 08 00 00 00 50 69 ed 26 53 00
+0030: 00 00 2e 2e 5c 4d 61 6e 61 67 65 64 44 61 74 61
+0040: 5c 52 4f 4f 54 5c 45 6e 67 69 6e 65 44 61 74 61
+0050: 73 5c 30 31 20 54 65 78 74 75 72 65 20 42 61 6e
+0060: 6b 5c 4d 65 6e 75 5c 43 72 65 64 69 74 73 5c 43
+0070: 72 65 64 69 74 73 5f 4c 6f 67 6f 5f 34 4b 69 64
+```
+
+### MGB 128-byte prefix sample: `ROOT/ENG_EU_H_Tutorial.mgb` (40956 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 0a 00
+0010: 00 00 48 5f 54 75 74 6f 72 69 61 6c 80 02 e0 01
+0020: 00 00 00 00 25 00 00 00 25 00 00 00 7e d7 d2 dd
+0030: 4f 00 00 00 2e 2e 5c 4d 61 6e 61 67 65 64 44 61
+0040: 74 61 5c 52 4f 4f 54 5c 45 6e 67 69 6e 65 44 61
+0050: 74 61 73 5c 30 31 20 54 65 78 74 75 72 65 20 42
+0060: 61 6e 6b 5c 4d 65 6e 75 5c 54 75 74 6f 72 69 61
+0070: 6c 73 5c 54 75 74 5f 42 69 72 64 46 6c 69 70 2e
+```
+
+### MGB 128-byte prefix sample: `ROOT/ITA_H_Tutorial.mgb` (38908 bytes)
+
+```text
+0000: 4d 41 47 4d 41 cd 00 00 ab 16 00 00 00 00 0a 00
+0010: 00 00 48 5f 54 75 74 6f 72 69 61 6c 80 02 e0 01
+0020: 00 00 00 00 25 00 00 00 25 00 00 00 7e d7 d2 dd
+0030: 4f 00 00 00 2e 2e 5c 4d 61 6e 61 67 65 64 44 61
+0040: 74 61 5c 52 4f 4f 54 5c 45 6e 67 69 6e 65 44 61
+0050: 74 61 73 5c 30 31 20 54 65 78 74 75 72 65 20 42
+0060: 61 6e 6b 5c 4d 65 6e 75 5c 54 75 74 6f 72 69 61
+0070: 6c 73 5c 54 75 74 5f 42 69 72 64 46 6c 69 70 2e
+```
 
 ## MFT bounded header comparison
 
