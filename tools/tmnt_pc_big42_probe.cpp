@@ -35,7 +35,7 @@ std::string basenameOf(const std::string& path) {
     const size_t slash = path.find_last_of("/\\");
     return path.substr(slash == std::string::npos ? 0 : slash + 1);
 }
-std::string logicalMgbName(const std::string& path) {
+std::string logicalResourceName(const std::string& path) {
     std::string name = lower(basenameOf(path));
     const size_t dot = name.find_last_of('.');
     if (dot != std::string::npos) name.resize(dot);
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes;
-    std::map<std::string, uint32_t> mgbReferencedNames;
+    std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
     std::vector<std::string> mgbPathExamples, mgbUtf16Examples;
     uint32_t mgbUtf16Runs = 0, mgbUtf16LengthPrefixed = 0;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
@@ -240,9 +240,7 @@ int main(int argc, char** argv) {
                             if (loweredRun.size() >= extensionLength &&
                                 loweredRun.compare(loweredRun.size() - extensionLength, extensionLength, extension) == 0) {
                                 ++mgbPathExtensions[extension];
-                                if (std::strcmp(extension, ".mgb") == 0) {
-                                    ++mgbReferencedNames[lower(basenameOf(asciiRun))];
-                                }
+                                mgbReferencedNames[{extension, logicalResourceName(asciiRun)}]++;
                                 if (mgbPathExamples.size() < 32) mgbPathExamples.push_back(entry.path + ": " + asciiRun);
                                 break;
                             }
@@ -415,23 +413,24 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::map<std::string, std::vector<std::string>> archivedMgbByLogicalName;
+    using ResourceReferenceKey = std::pair<std::string, std::string>;
+    std::map<ResourceReferenceKey, std::vector<std::string>> archivedByLogicalName;
     for (const auto& entry : index.entries) {
-        if (extensionOf(entry.path) == ".mgb") {
-            archivedMgbByLogicalName[logicalMgbName(entry.path)].push_back(entry.path);
-        }
+        const std::string extension = extensionOf(entry.path);
+        archivedByLogicalName[{extension, logicalResourceName(entry.path)}].push_back(entry.path);
     }
-    uint32_t mgbReferenceNamesMatched = 0, mgbReferenceOccurrencesMatched = 0;
-    std::vector<std::string> mgbReferenceMatchExamples;
-    for (const auto& [name, occurrences] : mgbReferencedNames) {
-        const auto found = archivedMgbByLogicalName.find(logicalMgbName(name));
-        if (found == archivedMgbByLogicalName.end()) continue;
-        ++mgbReferenceNamesMatched;
-        mgbReferenceOccurrencesMatched += occurrences;
-        if (mgbReferenceMatchExamples.size() < 40) {
-            std::string match = name + " (" + std::to_string(occurrences) + " occurrences) ->";
+    std::map<std::string, uint32_t> referenceNameCounts, matchedNameCounts, matchedOccurrenceCounts;
+    std::vector<std::string> resourceReferenceMatchExamples;
+    for (const auto& [reference, occurrences] : mgbReferencedNames) {
+        const auto found = archivedByLogicalName.find(reference);
+        ++referenceNameCounts[reference.first];
+        if (found == archivedByLogicalName.end()) continue;
+        ++matchedNameCounts[reference.first];
+        matchedOccurrenceCounts[reference.first] += occurrences;
+        if (resourceReferenceMatchExamples.size() < 60) {
+            std::string match = reference.second + reference.first + " (" + std::to_string(occurrences) + " occurrences) ->";
             for (const auto& path : found->second) match += " " + path;
-            mgbReferenceMatchExamples.push_back(std::move(match));
+            resourceReferenceMatchExamples.push_back(std::move(match));
         }
     }
 
@@ -484,10 +483,12 @@ int main(int argc, char** argv) {
     for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
     if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
     for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
-    std::cout << "- Distinct embedded `.mgb` basenames matching an archive MGB after locale-prefix removal: "
-              << mgbReferenceNamesMatched << '/' << mgbReferencedNames.size() << "\n"
-              << "- Matching reference occurrences: " << mgbReferenceOccurrencesMatched << "\n";
-    for (const auto& example : mgbReferenceMatchExamples) std::cout << "  - " << example << "\n";
+    std::cout << "- Basename correlations for embedded resource references (locale prefixes stripped):\n";
+    for (const auto& [extension, distinctNames] : referenceNameCounts) {
+        std::cout << "  - " << extension << ": " << matchedNameCounts[extension] << '/' << distinctNames
+                  << " distinct names matched; " << matchedOccurrenceCounts[extension] << " occurrences\n";
+    }
+    for (const auto& example : resourceReferenceMatchExamples) std::cout << "  - " << example << "\n";
     std::cout << "  - Matching is basename-only; it suggests a relation but does not prove a loader reference or resolve ambiguity.\n"
               << "- Printable UTF-16LE string runs (heuristic candidates): " << mgbUtf16Runs << "\n"
               << "- Runs with a preceding 32-bit length matching a tested UTF-16 rule: " << mgbUtf16LengthPrefixed << "\n"
