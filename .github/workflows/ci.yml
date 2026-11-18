@@ -88,7 +88,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 native Android port for the Windows PC release, version 0.9.8. Adds a live render-callback FPS counter, a toggle for touch controls (external gamepads remain supported), Russian control labels, and an in-app diagnostic journal with copy/save actions. FPS is the GL render-callback rate, not a GPU timing or performance guarantee. Folder inspection remains local and read-only; no CAB is extracted and no installer or game executable is launched. Original PC asset decoding/rendering is still incomplete; this is not a playable port. PS2 functionality is legacy and outside the active target."
+            --notes "ARM64 Android preview, version 0.9.9. Adds an in-app browser for the user's PC BIG v42 candidate archive and single-resource raw-byte export (16 MiB per-resource cap), alongside the render-callback FPS counter, touch-control toggle, Russian control labels, and diagnostic journal. The BIG reader validates index/ranges; raw exported payloads are not decompressed or decoded. Explicitly named Wavefront OBJ entries can be validated and loaded into the existing GLES mesh viewer. Proprietary PC geometry/world/material formats remain unconfirmed; the app does not run game files. This is not a playable port."
 
       - name: Gzip build log
         if: always()

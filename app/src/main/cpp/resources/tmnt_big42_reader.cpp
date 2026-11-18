@@ -279,6 +279,40 @@ bool TmntBig42Reader::readIndex(TmntBig42Index& out, std::string& error, size_t 
     return true;
 }
 
+bool TmntBig42Reader::readPayload(const TmntBig42Entry& entry, std::vector<uint8_t>& out,
+                                  std::string& error) const {
+    out.clear();
+    if (!opened_) { error = "archive is not open"; return false; }
+    if (!entry.dataRangeValid) { error = "resource data range was not validated"; return false; }
+    if (entry.payloadSize > kMaxResourceBytes) {
+        error = "resource exceeds 16 MiB materialization cap; streaming is required";
+        return false;
+    }
+
+    uint8_t sizeBytes[4]{};
+    if (!rangeFits(entry.dataOffset, sizeof(sizeBytes), fileSize_) ||
+        !readAt(entry.dataOffset, sizeBytes, sizeof(sizeBytes))) {
+        error = "resource size prefix read failed";
+        return false;
+    }
+    if (le32(sizeBytes) != entry.payloadSize) {
+        error = "resource size prefix changed since index validation";
+        return false;
+    }
+    const uint64_t payloadOffset = uint64_t(entry.dataOffset) + sizeof(sizeBytes);
+    if (!rangeFits(payloadOffset, entry.payloadSize, fileSize_)) {
+        error = "resource payload extends beyond archive";
+        return false;
+    }
+    out.resize(entry.payloadSize);
+    if (entry.payloadSize != 0 && !readAt(payloadOffset, out.data(), entry.payloadSize)) {
+        out.clear();
+        error = "resource payload read failed";
+        return false;
+    }
+    return true;
+}
+
 bool TmntBig42Reader::readPayloadPrefix(const TmntBig42Entry& entry, size_t maxBytes,
                                         std::vector<uint8_t>& out, std::string& error) const {
     out.clear();

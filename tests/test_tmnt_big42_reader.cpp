@@ -68,6 +68,7 @@ static fs::path makeFile(const fs::path& dir, const std::string& name,
     // Resource blocks start with the stored-size prefix. Payload bytes remain opaque.
     if (firstDataOffset <= b.size() - 36) {
         put32(b, firstDataOffset, 12);
+        for (uint32_t i = 0; i < 12; ++i) b[firstDataOffset + 4 + i] = uint8_t(0xa0 + i);
         put32(b, firstDataOffset + 32, 8);
     }
 
@@ -113,6 +114,14 @@ int main() {
         std::vector<uint8_t> prefix;
         assert(reader.readPayloadPrefix(reread.entries[0], 16, prefix, error));
         assert(prefix.size() == 12);
+        assert(prefix.front() == 0xa0 && prefix.back() == 0xab);
+        std::vector<uint8_t> payload;
+        assert(reader.readPayload(reread.entries[0], payload, error));
+        assert(payload.size() == 12 && payload.front() == 0xa0 && payload.back() == 0xab);
+        TmntBig42Entry oversized = reread.entries[0];
+        oversized.payloadSize = TmntBig42Reader::kMaxResourceBytes + 1;
+        assert(!reader.readPayload(oversized, payload, error));
+        assert(payload.empty() && error.find("16 MiB") != std::string::npos);
         assert(!reader.readPayloadPrefix(reread.entries[0], 1024 * 1024 + 1, prefix, error));
         assert(error.find("1 MiB") != std::string::npos);
     }

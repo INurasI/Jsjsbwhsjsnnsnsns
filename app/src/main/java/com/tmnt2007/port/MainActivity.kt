@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     private var pendingJadeResourceIndex = -1
     private var pendingJadeGameObjectIndex = -1
     private var pendingJadeIso: Uri? = null
+    private var pendingPcBig42Archive: Uri? = null
+    private var pendingPcBig42Entry: PcBig42Entry? = null
     // Inventory-confirmed Turtle GEO candidate (resource 35); parser support is
     // still verified per ISO at import time, so keep the values editable.
     private var pendingGeoResourceIndex = Ps2LoadDefaults.TURTLE_RESOURCE_CANDIDATE
@@ -69,6 +71,7 @@ class MainActivity : ComponentActivity() {
 
     private data class FolderScanOutput(val screenText: String, val fullLog: String)
     private data class Ps2Document(val relativePath: String, val document: DocumentFile)
+    private data class PcBig42Entry(val index: Int, val payloadSize: Long, val path: String)
 
     private val exportScanLog = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -616,18 +619,138 @@ class MainActivity : ComponentActivity() {
     private val pickBfArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            val msg = try {
-                contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                    nativeInspectBfFd(pfd.fd, pfd.statSize)
-                } ?: "Could not open selected BF archive"
-            } catch (e: Exception) {
-                "BF open failed: ${e.message}"
-            }
-            appendReport(msg)
-            Log.i(TAG, "BF archive inspected: $msg")
-        } else {
+        if (uri == null) {
             Log.i(TAG, "BF picker cancelled")
+        } else {
+            reportView.text = "Проверяю индекс BIG v42 и составляю список ресурсов…"
+            scanExecutor.execute {
+                val result = try {
+                    contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        nativeInspectBfFd(pfd.fd, pfd.statSize) to
+                            nativeListPcBig42Resources(pfd.fd, pfd.statSize)
+                    } ?: ("Не удалось открыть выбранный BF архив." to "error:open failed")
+                } catch (e: Exception) {
+                    Log.e(TAG, "PC BIG v42 inspection failed", e)
+                    ("BF open failed: ${e.javaClass.simpleName}: ${e.message}" to "error:inspection failed")
+                }
+                val entries = parsePcBig42Entries(result.second)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        reportView.text = result.first
+                        recordDiagnosticEvent("PC BIG v42 index inspected: ${entries.size} entries")
+                        if (entries.isEmpty()) {
+                            appendReport("\nСписок ресурсов недоступен: ${result.second.take(400)}")
+                        } else {
+                            showPcBig42ResourcePicker(uri, entries)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private val createPcBig42ResourceDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { destination ->
+        val archive = pendingPcBig42Archive
+        val entry = pendingPcBig42Entry
+        pendingPcBig42Archive = null
+        pendingPcBig42Entry = null
+        if (destination == null || archive == null || entry == null) {
+            appendReport("Экспорт ресурса BIG v42 отменён.")
+        } else {
+            reportView.text = "Повторно читаю только выбранный ресурс и сохраняю сырые байты…"
+            scanExecutor.execute {
+                val result = try {
+                    val bytes = contentResolver.openFileDescriptor(archive, "r")?.use { pfd ->
+                        nativeReadPcBig42Resource(pfd.fd, pfd.statSize, entry.index)
+                            ?: throw IllegalStateException("Ресурс недоступен, повреждён или превышает лимит 16 MiB")
+                    } ?: throw IllegalStateException("Не удалось открыть BIG архив")
+                    contentResolver.openOutputStream(destination, "wt")?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Не удалось создать выходной файл")
+                    "Сохранён сырой BIG v42 ресурс #${entry.index}: ${entry.path} (${bytes.size} байт). Формат не декодирован."
+                } catch (e: Exception) {
+                    Log.e(TAG, "PC BIG v42 resource export failed", e)
+                    "Ошибка экспорта ресурса: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        appendReport(result)
+                        recordDiagnosticEvent("PC BIG raw resource export: ${result.lineSequence().firstOrNull().orEmpty()}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun parsePcBig42Entries(serialized: String): List<PcBig42Entry> {
+        if (serialized.startsWith("error:")) return emptyList()
+        return serialized.lineSequence().mapNotNull { line ->
+            val fields = line.split('\t', limit = 4)
+            if (fields.size != 4 || fields[2] != "1") return@mapNotNull null
+            val index = fields[0].toIntOrNull() ?: return@mapNotNull null
+            val size = fields[1].toLongOrNull() ?: return@mapNotNull null
+            if (index < 0 || size < 0L || fields[3].isBlank()) return@mapNotNull null
+            PcBig42Entry(index, size, fields[3])
+        }.toList()
+    }
+
+    private fun showPcBig42ResourcePicker(archive: Uri, entries: List<PcBig42Entry>) {
+        val labels = entries.map { entry ->
+            val tooLarge = entry.payloadSize > 16L * 1024L * 1024L
+            "#${entry.index}  ${entry.path}  (${formatBytes(entry.payloadSize)})" +
+                if (tooLarge) " — превышен лимит чтения" else ""
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Ресурсы PC BIG v42 — ${entries.size}")
+            .setMessage("Выберите ресурс для сохранения. Экспортируются исходные байты без распаковки/декодирования; лимит одного ресурса — 16 MiB. Файлы не запускаются.")
+            .setItems(labels) { _, position ->
+                val entry = entries[position]
+                if (entry.payloadSize > 16L * 1024L * 1024L) {
+                    appendReport("Ресурс #${entry.index} больше лимита 16 MiB и пока не читается в память.")
+                } else if (entry.path.endsWith(".obj", ignoreCase = true)) {
+                    AlertDialog.Builder(this)
+                        .setTitle(entry.path)
+                        .setMessage("Это имя указывает на Wavefront OBJ. Попробовать разобрать треугольную геометрию и показать её в GLES, либо сохранить исходные байты?")
+                        .setPositiveButton("Показать OBJ в 3D") { _, _ -> loadPcBig42Obj(archive, entry) }
+                        .setNegativeButton("Сохранить сырые байты") { _, _ -> beginPcBig42RawExport(archive, entry) }
+                        .setNeutralButton("Отмена", null)
+                        .show()
+                } else {
+                    beginPcBig42RawExport(archive, entry)
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun beginPcBig42RawExport(archive: Uri, entry: PcBig42Entry) {
+        pendingPcBig42Archive = archive
+        pendingPcBig42Entry = entry
+        val basename = entry.path.substringAfterLast('/').ifBlank { "resource-${entry.index}.bin" }
+        val safeName = basename.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+            .ifBlank { "resource-${entry.index}.bin" }
+        createPcBig42ResourceDocument.launch(safeName)
+    }
+
+    private fun loadPcBig42Obj(archive: Uri, entry: PcBig42Entry) {
+        reportView.text = "Проверяю OBJ-геометрию и загружаю её в GLES…"
+        scanExecutor.execute {
+            val result = try {
+                contentResolver.openFileDescriptor(archive, "r")?.use { pfd ->
+                    nativeLoadPcBig42Obj(pfd.fd, pfd.statSize, entry.index)
+                } ?: "PC OBJ import failed: could not open BIG archive"
+            } catch (e: Exception) {
+                Log.e(TAG, "PC BIG v42 OBJ import failed", e)
+                "PC OBJ import failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    reportView.text = result
+                    recordDiagnosticEvent("PC BIG v42 OBJ import: ${result.lineSequence().firstOrNull().orEmpty()}")
+                    if (result.startsWith("Loaded original mesh:")) showOriginalMeshViewer()
+                }
+            }
         }
     }
 
@@ -844,7 +967,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val bfButton = Button(this).apply {
-            text = "Проверить файл turtles.bf"
+            text = "Обзор и экспорт ресурсов turtles.bf"
             setOnClickListener {
                 pickBfArchive.launch(arrayOf("*/*"))
             }
@@ -1922,6 +2045,10 @@ class MainActivity : ComponentActivity() {
     external fun nativeOnGameFolderPicked(uri: String): String
     external fun nativeScanFolderEntries(entries: String): String
     external fun nativeInspectBfFd(fd: Int, size: Long): String
+    external fun nativeListPcBig42Resources(fd: Int, size: Long): String
+    external fun nativeLoadPcBig42Obj(fd: Int, size: Long, entryIndex: Int): String
+    // Returns opaque stored bytes for one validated PC BIG v42 entry, or null on failure.
+    external fun nativeReadPcBig42Resource(fd: Int, size: Long, entryIndex: Int): ByteArray?
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String

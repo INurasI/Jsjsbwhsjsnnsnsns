@@ -35,6 +35,10 @@ int main(int argc, char** argv) {
     bool ok = reader.parseFd(fd, valid.size(), mesh, error);
     close(fd); unlink(path);
     if (!ok || mesh.sourceVertexCount != 3 || mesh.triangleCount != 1 || mesh.vertices.size() != 18) return 2;
+    tmnt::resources::ObjMesh fromMemory;
+    if (!reader.parseBytes(reinterpret_cast<const uint8_t*>(valid.data()), valid.size(), fromMemory, error) ||
+        fromMemory.triangleCount != mesh.triangleCount || fromMemory.vertices != mesh.vertices) return 8;
+    if (reader.parseBytes(nullptr, valid.size(), fromMemory, error) || error.empty()) return 9;
     if (std::fabs(mesh.vertices[5] - 1.0f) > 1e-6f || mesh.boundsMax[0] != 1.0f) return 3;
 
     const std::string invalid = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4\n";

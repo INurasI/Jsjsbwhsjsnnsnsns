@@ -43,12 +43,16 @@ struct TmntBig42Index {
  * Bounded, read-only reader for the observed PC BIG v42 / 0x2a candidate.
  * Record layout follows a public Jade-family parser that explicitly lists TMNT,
  * and is still treated as a candidate until checked against the user's archive.
- * It reads index records and four-byte resource size prefixes only; it never
- * copies, extracts, or decodes resource payloads.
+ * It reads index records and validates four-byte resource size prefixes. An
+ * explicit bounded API can materialize one complete stored payload for a
+ * downstream decoder; the reader itself never extracts files or decodes assets.
  */
 class TmntBig42Reader {
 public:
     static constexpr size_t kDefaultMaxEntries = 4096;
+    // Bound whole-resource materialization to avoid untrusted archive entries
+    // causing large allocations on Android. Larger assets must be streamed.
+    static constexpr size_t kMaxResourceBytes = 16 * 1024 * 1024;
 
     TmntBig42Reader() = default;
     ~TmntBig42Reader();
@@ -60,6 +64,10 @@ public:
                    size_t maxEntries = kDefaultMaxEntries);
     bool readPayloadPrefix(const TmntBig42Entry& entry, size_t maxBytes,
                            std::vector<uint8_t>& out, std::string& error) const;
+    // Materialize a complete stored resource (without decoding it). This is the
+    // bounded byte bridge for downstream format decoders/renderers.
+    bool readPayload(const TmntBig42Entry& entry, std::vector<uint8_t>& out,
+                     std::string& error) const;
 
 private:
     bool readAt(uint64_t offset, void* destination, size_t length) const;

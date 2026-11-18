@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <array>
 #include <cerrno>
+#include <cctype>
 #include <cstdlib>
 #include <string>
 #include <sstream>
@@ -1414,6 +1415,102 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadGame(JNIEnv* env, jobject /*thiz*/
     return env->NewStringUTF(out.c_str());
 }
 
+// Enumerate validated index entries for the in-app read-only PC asset browser.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeListPcBig42Resources(JNIEnv* env, jobject /*thiz*/,
+                                                               jint fd, jlong size) {
+    tmnt::resources::TmntBig42Reader reader;
+    std::string error;
+    if (!reader.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
+        return env->NewStringUTF(("error:" + error).c_str());
+    tmnt::resources::TmntBig42Index index;
+    if (!reader.readIndex(index, error) || index.version != 42)
+        return env->NewStringUTF(("error:" + (error.empty() ? "not a supported BIG v42 archive" : error)).c_str());
+    std::ostringstream listing;
+    for (const auto& entry : index.entries) {
+        listing << entry.index << '\t' << entry.payloadSize << '\t'
+                << (entry.dataRangeValid ? 1 : 0) << '\t' << entry.path << '\n';
+    }
+    return env->NewStringUTF(listing.str().c_str());
+}
+
+// Read one complete, bounded stored resource from a PC BIG v42 archive.
+// SAF owns the supplied descriptor; TmntBig42Reader duplicates it. The returned
+// bytes are still opaque resource data (no decompression/format decoding here).
+JNIEXPORT jbyteArray JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeReadPcBig42Resource(JNIEnv* env, jobject /*thiz*/,
+                                                              jint fd, jlong size, jint entryIndex) {
+    if (entryIndex < 0) return nullptr;
+    tmnt::resources::TmntBig42Reader reader;
+    std::string error;
+    if (!reader.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
+        return nullptr;
+    tmnt::resources::TmntBig42Index index;
+    if (!reader.readIndex(index, error) || index.version != 42 ||
+        static_cast<size_t>(entryIndex) >= index.entries.size()) return nullptr;
+    std::vector<uint8_t> payload;
+    if (!reader.readPayload(index.entries[static_cast<size_t>(entryIndex)], payload, error) ||
+        payload.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return nullptr;
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(payload.size()));
+    if (!result) return nullptr;
+    if (!payload.empty()) {
+        env->SetByteArrayRegion(result, 0, static_cast<jsize>(payload.size()),
+                                reinterpret_cast<const jbyte*>(payload.data()));
+        if (env->ExceptionCheck()) return nullptr;
+    }
+    return result;
+}
+
+// Decode a stored BIG v42 entry only when it is explicitly named as Wavefront
+// OBJ, then hand the recognized triangle mesh to the same GLES viewer path.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Obj(JNIEnv* env, jobject /*thiz*/,
+                                                          jint fd, jlong size, jint entryIndex) {
+    if (entryIndex < 0) return env->NewStringUTF("PC OBJ import failed: invalid entry index.");
+    try {
+        tmnt::resources::TmntBig42Reader archive;
+        std::string error;
+        if (!archive.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
+            return env->NewStringUTF(("PC OBJ import failed: " + error).c_str());
+        tmnt::resources::TmntBig42Index index;
+        if (!archive.readIndex(index, error) || index.version != 42 ||
+            static_cast<size_t>(entryIndex) >= index.entries.size())
+            return env->NewStringUTF(("PC OBJ import failed: " + (error.empty() ? "invalid BIG v42 entry" : error)).c_str());
+        const auto& entry = index.entries[static_cast<size_t>(entryIndex)];
+        const std::string& name = entry.name;
+        std::string extension = name.size() >= 4 ? name.substr(name.size() - 4) : "";
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (extension != ".obj")
+            return env->NewStringUTF("PC OBJ import failed: resource name is not a .obj file.");
+        std::vector<uint8_t> bytes;
+        if (!archive.readPayload(entry, bytes, error))
+            return env->NewStringUTF(("PC OBJ import failed: " + error).c_str());
+        tmnt::resources::ObjMesh candidate;
+        tmnt::resources::WavefrontObjReader objReader;
+        if (!objReader.parseBytes(bytes.data(), bytes.size(), candidate, error))
+            return env->NewStringUTF(("PC OBJ import failed: " + error).c_str());
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles({});
+        g_nativeGameplay.resetPlayer();
+        std::ostringstream message;
+        message << "Loaded original mesh: " << g_originalMesh.sourceVertexCount << " source vertices, "
+                << g_originalMesh.triangleCount << " triangles from PC BIG v42 #" << entryIndex
+                << ". Wavefront OBJ only; no animation/materials loaded.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("PC OBJ import failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("PC OBJ import failed safely: unknown error.");
+    }
+}
+
 // Stage 5+scanner: open the .bf file found in a user-picked folder
 // Flow: scan dir → find first .bf → BfReader open + parse header → report
 // SAF bridge: Kotlin owns the original ParcelFileDescriptor; BfReader duplicates the FD.
@@ -1438,6 +1535,8 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
             if (pcCandidate.readIndex(pcIndex, pcIndexError) && pcIndex.version == 42) {
                 std::ostringstream pcReport;
                 pcReport << "TMNT PC BIG v42 candidate index (read-only; payloads not decoded)"
+                         << "\nraw_payload_bridge=JNI per_resource_limit="
+                         << tmnt::resources::TmntBig42Reader::kMaxResourceBytes << " bytes"
                          << "\nsize=" << pcIndex.fileSize << " files=" << pcIndex.fileCount
                          << " directories=" << pcIndex.directoryCount
                          << " index_tables=validated file_records=0x" << std::hex << pcIndex.fileRecordsOffset

@@ -52,6 +52,18 @@ bool WavefrontObjReader::parseFd(int fd, uint64_t fileBytes, ObjMesh& out, std::
     out = {};
     std::string data;
     if (!readAll(fd, fileBytes, data, error)) return false;
+    return parseBytes(reinterpret_cast<const uint8_t*>(data.data()), data.size(), out, error);
+}
+
+bool WavefrontObjReader::parseBytes(const uint8_t* bytes, uint64_t fileBytes,
+                                    ObjMesh& out, std::string& error) const {
+    out = {};
+    if (!bytes) { error = "null OBJ byte buffer"; return false; }
+    if (fileBytes == 0 || fileBytes > kMaxFileBytes) {
+        error = "OBJ file size is empty or exceeds the 32 MiB safety limit";
+        return false;
+    }
+    const std::string_view data(reinterpret_cast<const char*>(bytes), static_cast<size_t>(fileBytes));
 
     std::vector<std::array<float, 3>> positions;
     std::vector<std::array<size_t, 3>> faces;

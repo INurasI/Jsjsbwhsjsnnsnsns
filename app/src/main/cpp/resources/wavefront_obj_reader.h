@@ -58,6 +58,8 @@ public:
     static constexpr uint64_t kMaxTriangles = 300'000;
 
     bool parseFd(int fd, uint64_t fileBytes, ObjMesh& out, std::string& error) const;
+    bool parseBytes(const uint8_t* bytes, uint64_t fileBytes,
+                    ObjMesh& out, std::string& error) const;
 };
 
 } // namespace tmnt::resources
