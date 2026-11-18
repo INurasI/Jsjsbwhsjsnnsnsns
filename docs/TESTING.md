@@ -28,9 +28,11 @@ Latest APK: [TMNT Android debug preview 127](https://github.com/INurasI/TMNT-200
 ## Rules
 
 * Every "pass" must attach the raw log + device model. No log = not tested.
-* No `FPS` claim without `adb shell dumpsys gfxinfo` or in-engine counter log.
+* The viewer displays an in-engine render-callback FPS estimate and a copy/save diagnostic journal. It measures GLSurfaceView callback rate, not GPU time or sustained device performance; do not present it as a benchmark without device/GPU context and a sustained run.
 * Do not edit multiple files to hide a failure — identify the single cause first.
 * Keep proprietary game data out of logs: truncate file contents, share only headers/offsets.
+
+**Native viewer HUD (0.9.8):** Touch controls have a hide/show toggle for external gamepad use, use Russian labels, and are reset on app pause/hide to prevent stuck input. The FPS badge reports frames per second from actual `GLSurfaceView.Renderer.onDrawFrame` callbacks. The `Журнал` overlay shows app version/device, the latest render callback rate, a concise latest scan summary, and the last 200 timestamped app events; it can copy the snapshot to clipboard or save it via SAF. It is an app event journal, not a full Android logcat capture. FPS is a callback-rate estimate, not GPU timing or a performance guarantee.
 
 ## Current state
 

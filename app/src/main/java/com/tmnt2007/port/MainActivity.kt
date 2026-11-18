@@ -2,8 +2,11 @@ package com.tmnt2007.port
 
 import android.app.AlertDialog
 import android.app.ProgressDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.util.Log
 import android.text.InputType
 import android.graphics.Canvas
@@ -21,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
@@ -44,8 +48,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var folderProgressText: TextView
     private lateinit var homeLayout: LinearLayout
     private var gameSurface: NativeGameSurface? = null
+    private var gameControls: NativeControlsOverlay? = null
     private var folderScanInProgress = false
     @Volatile private var latestScanLog: String? = null
+    private var pendingDiagnosticLog: String? = null
+    @Volatile private var latestFpsSample = Float.NaN
+    private val diagnosticEvents = java.util.ArrayDeque<String>()
     private var pendingPs2ResourceIndex = -1
     private var pendingPs2ResourceIso: Uri? = null
     private var pendingJadeResourceIndex = -1
@@ -92,6 +100,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportDiagnosticLog = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { destination ->
+        val snapshot = pendingDiagnosticLog
+        pendingDiagnosticLog = null
+        if (destination == null) {
+            recordDiagnosticEvent("Diagnostic log export cancelled")
+        } else if (snapshot == null) {
+            recordDiagnosticEvent("Diagnostic log export skipped: no snapshot")
+        } else {
+            scanExecutor.execute {
+                try {
+                    val stream = contentResolver.openOutputStream(destination, "wt")
+                        ?: throw IllegalStateException("Android could not create the selected text document")
+                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
+                    recordDiagnosticEvent("Diagnostic log exported (${snapshot.length} chars)")
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this, "Журнал сохранён", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not export diagnostic log", e)
+                    recordDiagnosticEvent("Diagnostic log export failed: ${e.javaClass.simpleName}")
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this, "Не удалось сохранить журнал", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
     private val pickGameFolder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -104,6 +142,7 @@ class MainActivity : ComponentActivity() {
             reportView.text = "Инвентаризирую PC-папку и читаю только ограниченные заголовки кандидатов… Ничего не скачивается, не запускается и не извлекается."
             setFolderProgress(null, "Идёт обход локальной папки…")
             Log.i(TAG, "SAF tree selected (URI redacted)")
+            recordDiagnosticEvent("Folder analysis started (SAF URI redacted)")
             scanExecutor.execute {
                 var failed = false
                 val output = try {
@@ -121,6 +160,7 @@ class MainActivity : ComponentActivity() {
                         latestScanLog = output.fullLog
                         exportLogButton.isEnabled = true
                         reportView.text = output.screenText
+                        recordDiagnosticEvent("Folder analysis finished: ${output.screenText.lineSequence().firstOrNull().orEmpty()}")
                         when {
                             failed || output.screenText.startsWith("Folder scan stopped safely") ->
                                 setFolderProgress(0, "Анализ завершился с ошибкой")
@@ -407,6 +447,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
+                    recordDiagnosticEvent("Asset import: ${result.lineSequence().firstOrNull().orEmpty()}")
                     reportView.text = result
                     if (result.startsWith("Loaded original PS2 GEO:") || result.startsWith("Loaded original mesh:"))
                         showOriginalMeshViewer()
@@ -685,6 +726,7 @@ class MainActivity : ComponentActivity() {
         }
 
         Log.i(TAG, "TMNT2007 native foundation: $version")
+        recordDiagnosticEvent("Application created; $version")
 
         reportView = TextView(this).apply {
             text = """
@@ -849,10 +891,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showOriginalMeshViewer() {
+        recordDiagnosticEvent("Native GLES viewer opened")
         nativeInputReset()
-        val surface = NativeGameSurface()
+        latestFpsSample = Float.NaN
+        val fpsOverlay = TextView(this).apply {
+            text = "FPS —"
+            setTextColor(Color.rgb(150, 255, 170))
+            textSize = 13f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setPadding(10, 5, 10, 5)
+            setBackgroundColor(0x99000000.toInt())
+            isClickable = false
+        }
+        val surface = NativeGameSurface { fps ->
+            runOnUiThread {
+                latestFpsSample = fps
+                if (fpsOverlay.isAttachedToWindow && !isFinishing && !isDestroyed) {
+                    fpsOverlay.text = "FPS ${String.format(Locale.US, "%.0f", fps)}"
+                    fpsOverlay.setTextColor(when {
+                        fps >= 50f -> Color.rgb(150, 255, 170)
+                        fps >= 30f -> Color.rgb(255, 225, 125)
+                        else -> Color.rgb(255, 145, 145)
+                    })
+                }
+            }
+        }
         gameSurface = surface
         val controls = NativeControlsOverlay()
+        gameControls = controls
+        var touchControlsVisible = true
+        val touchControlsButton = Button(this).apply {
+            text = "Сенсор: вкл."
+            setOnClickListener {
+                touchControlsVisible = !touchControlsVisible
+                controls.visibility = if (touchControlsVisible) View.VISIBLE else View.GONE
+                if (!touchControlsVisible) controls.clearActiveTouches()
+                text = if (touchControlsVisible) "Сенсор: вкл." else "Сенсор: выкл."
+                recordDiagnosticEvent("Touch controls ${if (touchControlsVisible) "shown" else "hidden"}")
+            }
+        }
+        val diagnosticsButton = Button(this).apply {
+            text = "Журнал"
+            setOnClickListener { showDiagnosticsDialog(touchControlsVisible) }
+        }
         val back = Button(this).apply {
             text = "← Меню"
             setOnClickListener { leaveNativePrototype(surface) }
@@ -928,11 +1009,32 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 topMargin = (8 * resources.displayMetrics.density).toInt()
             })
+            addView(fpsOverlay, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = (42 * resources.displayMetrics.density).toInt()
+            })
             addView(back, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.TOP or android.view.Gravity.START
             ))
+            addView(touchControlsButton, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.START
+            ).apply {
+                topMargin = (48 * resources.displayMetrics.density).toInt()
+            })
+            addView(diagnosticsButton, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.START
+            ).apply {
+                topMargin = (96 * resources.displayMetrics.density).toInt()
+            })
             addView(skeletonToggle, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -965,6 +1067,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leaveNativePrototype(surface: NativeGameSurface) {
+        recordDiagnosticEvent("Native viewer closed; last render FPS=${latestFpsSample}")
+        gameControls?.clearActiveTouches()
+        gameControls = null
         nativeGameSetSkeletonOverlay(false)
         nativeGameSetBindSkinning(false)
         nativeGameSetCandidateAnimation(false)
@@ -976,6 +1081,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        gameControls?.clearActiveTouches()
         nativeInputReset()
         heldMoveKeys.clear()
         gameSurface?.onPause()
@@ -987,7 +1093,11 @@ class MainActivity : ComponentActivity() {
         gameSurface?.onResume()
     }
 
-    private inner class NativeGameSurface : GLSurfaceView(this@MainActivity) {
+    private inner class NativeGameSurface(
+        private val onFpsSample: (Float) -> Unit,
+    ) : GLSurfaceView(this@MainActivity) {
+        private val fpsSampler = FrameRateSampler()
+
         init {
             setEGLContextClientVersion(2)
             preserveEGLContextOnPause = true
@@ -1000,10 +1110,21 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
                     nativeGameFrame()
+                    fpsSampler.onFrame(System.nanoTime())?.let(onFpsSample)
                 }
             })
             renderMode = RENDERMODE_CONTINUOUSLY
             keepScreenOn = true
+        }
+
+        override fun onPause() {
+            fpsSampler.reset()
+            super.onPause()
+        }
+
+        override fun onResume() {
+            fpsSampler.reset()
+            super.onResume()
         }
 
         override fun onGenericMotionEvent(event: MotionEvent): Boolean {
@@ -1044,6 +1165,12 @@ class MainActivity : ComponentActivity() {
             nativeInputSetScreen(w, h)
         }
 
+        fun clearActiveTouches() {
+            activePointers.clear()
+            nativeInputResetTouches()
+            invalidate()
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
@@ -1051,13 +1178,13 @@ class MainActivity : ComponentActivity() {
             val short = minOf(w, h)
             val leftR = short * 0.15f
             val rightR = short * 0.12f
-            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "MOVE")
-            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "LOOK")
-            drawAction(canvas, w * 0.87f, h * 0.78f, short * 0.095f, "ATK")
-            drawAction(canvas, w * 0.66f, h * 0.78f, short * 0.095f, "JUMP")
-            drawAction(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "DODGE")
-            drawAction(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "SPECIAL")
-            drawAction(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "PAUSE")
+            drawStick(canvas, w * 0.18f, h * 0.78f, leftR, "ХОД")
+            drawStick(canvas, w * 0.80f, h * 0.36f, rightR, "КАМЕРА")
+            drawAction(canvas, w * 0.87f, h * 0.78f, short * 0.095f, "УДАР")
+            drawAction(canvas, w * 0.66f, h * 0.78f, short * 0.095f, "ПРЫЖОК")
+            drawAction(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "УКЛОН")
+            drawAction(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "СУПЕР")
+            drawAction(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "ПАУЗА")
         }
 
         private fun drawAction(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
@@ -1699,6 +1826,81 @@ class MainActivity : ComponentActivity() {
 
     private fun appendReport(message: String) {
         reportView.text = reportView.text.toString() + "\n\n" + message
+        recordDiagnosticEvent(message)
+    }
+
+    private fun recordDiagnosticEvent(message: String) {
+        val safeMessage = message.replace(Regex("[\\r\\n]+"), " ").take(240)
+        val timestamp = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
+        val entry = "$timestamp $safeMessage"
+        synchronized(diagnosticEvents) {
+            diagnosticEvents.addLast(entry)
+            while (diagnosticEvents.size > MAX_DIAGNOSTIC_EVENTS) diagnosticEvents.removeFirst()
+        }
+        Log.i(TAG, "APP_EVENT $safeMessage")
+    }
+
+    private fun buildDiagnosticLog(touchControlsVisible: Boolean): String {
+        val events = synchronized(diagnosticEvents) { diagnosticEvents.toList() }
+        val scanSummary = latestScanLog.orEmpty().lineSequence()
+            .filter { line ->
+                line.startsWith("files=") || line.startsWith("entries_listed=") ||
+                    line.startsWith("wow_candidates_probed=") || line.startsWith("Candidate headers/")
+            }
+            .take(12)
+            .toList()
+        val fps = latestFpsSample
+        val fpsText = if (fps.isFinite()) String.format(Locale.US, "%.1f", fps) else "measuring"
+        val nativeVersion = runCatching { nativeGetVersion() }.getOrDefault("unavailable")
+        return buildString {
+            appendLine("TMNT Android diagnostics")
+            appendLine("app=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("device=${Build.MANUFACTURER} ${Build.MODEL}; Android API ${Build.VERSION.SDK_INT}")
+            appendLine("native=$nativeVersion")
+            appendLine("render_callback_fps=$fpsText")
+            appendLine("touch_controls=${if (touchControlsVisible) "visible" else "hidden"}")
+            appendLine("log_scope=recent app events and scan summary; not full Android logcat")
+            if (scanSummary.isNotEmpty()) {
+                appendLine()
+                appendLine("Last scan summary:")
+                scanSummary.forEach { appendLine(it) }
+            }
+            appendLine()
+            appendLine("Recent app events:")
+            if (events.isEmpty()) appendLine("(no events yet)") else events.forEach { appendLine(it) }
+        }
+    }
+
+    private fun showDiagnosticsDialog(touchControlsVisible: Boolean) {
+        val snapshot = buildDiagnosticLog(touchControlsVisible)
+        val logText = TextView(this).apply {
+            text = snapshot
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(20, 12, 20, 12)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(logText)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(240)
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Журнал и диагностика")
+            .setView(scroll)
+            .setNegativeButton("Закрыть", null)
+            .setNeutralButton("Копировать") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("TMNT diagnostics", snapshot))
+                Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setPositiveButton("Сохранить…") { _, _ ->
+                pendingDiagnosticLog = snapshot
+                exportDiagnosticLog.launch("tmnt-diagnostics-${System.currentTimeMillis()}.txt")
+            }
+            .show()
     }
 
     private fun formatBytes(value: Long): String {
@@ -1783,6 +1985,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TMNT2007"
+        private const val MAX_DIAGNOSTIC_EVENTS = 200
         private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_VISIBLE_ENTRIES = 2500
         private const val MAX_VISIBLE_FOLDER_ENTRIES = 500

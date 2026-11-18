@@ -68,7 +68,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Tests and APK workflow
 
-- Current app version is `0.9.7-folder-scan-guard` (versionCode 16). It disables the folder-analysis button while the SAF picker or scan is active, preventing accidental duplicate scans. Release `android-preview-44346190219` has the 15,676,032-byte APK and SHA sidecar; both `validate` and `apk` CI jobs succeeded, including Kotlin SAF scanner tests.
+- Current app source version is `0.9.8-native-controls-fps-log` (versionCode 17), with the ARM64 APK build pending. The existing GL viewer now samples render-callback FPS, offers touch-control show/hide for external gamepad use, localizes touch labels, and provides a bounded in-app event journal with copy/save actions. The journal explicitly is not full logcat; the FPS sample is not GPU timing or a performance guarantee. PC `.wow`/scene decoding remains unconfirmed, so this is not a playable game.
 - `.github/workflows/ci.yml` has a fast `validate` job and manual `workflow_dispatch` input `build_android_apk`; set it to `true` to build the ARM64 debug APK. A push commit message containing `[build-apk]` also requests the APK job.
 - Successful APK build runs `:app:assembleDebug` and `:app:testDebugUnitTest`, then publishes a prerelease `android-preview-${GITHUB_RUN_ID}` with the APK and SHA-256 file. Read the workflow logs/release notes and confirm the artifact is for the PC folder diagnostic build.
 - Current local checkout has no `gradlew`; CI generates Gradle wrapper 8.5. Host InstallShield test passed locally using available zlib headers/runtime, including ASan/UBSan. Python tests passed locally.
@@ -93,7 +93,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Next steps
 
-1. Folder analysis has visible indeterminate traversal status, then percentage progress for inventory/header stages and completed/warning/error states. The follow-up 0.9.7 duplicate-scan guard is in the working tree and needs Kotlin tests/APK CI; do not label the indicator as download progress (all selected files are local SAF inputs).
+1. Folder analysis has indeterminate SAF traversal status, percentage progress for bounded inventory/header phases, and a duplicate-scan guard. Version 0.9.8 adds the in-view FPS callback counter, touch-control toggle/Russian labels and copy/save diagnostic journal. Kotlin tests and ARM64 APK CI must pass before asking the user to test this build; FPS means GL render callbacks, not GPU timing. Do not label scan progress as download progress (files are local SAF inputs).
 2. For PC format research, use bounded local evidence to identify the actual world/model formats; the 24 tested `_wow` entries did not match the Jade WOW v3 hypothesis. Save future exported reports outside the game directory.
 3. Decode one confirmed original PC model/scene plus materials/textures and upload/render it in Android GLES. Only then claim a real asset-render milestone; subsequently connect gameplay and Android replacements for D3D9, XInput/DirectInput, DirectSound/EAX and Bink.
 4. Keep PS2 out of the active PC conversion path and never claim a playable port until original PC assets and behavior run on-device.
