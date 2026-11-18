@@ -35,6 +35,30 @@ size_t findFourByteSequence(const std::vector<uint8_t>& bytes, const std::array<
     const auto found = std::search(bytes.begin(), bytes.end(), needle.begin(), needle.end());
     return found == bytes.end() ? bytes.size() : static_cast<size_t>(found - bytes.begin());
 }
+uint16_t be16(const uint8_t* p) {
+    return (uint16_t(p[0]) << 8) | uint16_t(p[1]);
+}
+uint32_t be32(const uint8_t* p) {
+    return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+           (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+}
+bool validSfntDirectory(const std::vector<uint8_t>& bytes, size_t start, bool relativeOffsets) {
+    if (start > bytes.size() || bytes.size() - start < 12) return false;
+    const uint16_t tableCount = be16(bytes.data() + start + 4);
+    if (tableCount == 0 || tableCount > 128 ||
+        size_t(tableCount) > (bytes.size() - start - 12) / 16) return false;
+    const uint64_t base = relativeOffsets ? start : 0;
+    for (uint16_t table = 0; table < tableCount; ++table) {
+        const size_t record = start + 12 + size_t(table) * 16;
+        for (size_t ch = 0; ch < 4; ++ch) {
+            if (bytes[record + ch] < 0x20 || bytes[record + ch] > 0x7e) return false;
+        }
+        const uint64_t offset = uint64_t(be32(bytes.data() + record + 8)) + base;
+        const uint64_t length = be32(bytes.data() + record + 12);
+        if (offset > bytes.size() || length > bytes.size() - offset) return false;
+    }
+    return true;
+}
 std::string hexBytes(const std::vector<uint8_t>& bytes, size_t limit) {
     std::string result;
     for (size_t i = 0; i < std::min<size_t>(bytes.size(), limit); ++i) {
@@ -71,9 +95,10 @@ int main(int argc, char** argv) {
     std::array<std::map<uint32_t, uint32_t>, 32> dwords92{};
     uint32_t header92Candidates = 0, header92Readable = 0, header92Short = 0;
     uint32_t mgbMagic = 0, mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
+    uint32_t mftTtfMarkers = 0, mftValidSfnt = 0;
     std::map<uint32_t, uint32_t> mftHeaderWords, mftPayloadSizes;
     std::map<std::string, uint32_t> mftSfntSignatures;
-    std::vector<std::string> mftSfntExamples;
+    std::vector<std::string> mftSfntExamples, mftSfntValidationExamples;
     uint32_t wowCandidates = 0, wowParsed = 0, wowMagicMismatch = 0;
     uint32_t readErrors = 0;
     uint64_t payloadBytes = 0, largestPayload = 0;
@@ -142,6 +167,16 @@ int main(int argc, char** argv) {
                         ++mftSfntSignatures[label];
                         if (mftSfntExamples.size() < 12) {
                             mftSfntExamples.push_back(entry.path + ": " + label + " at byte " + std::to_string(offset));
+                        }
+                        if (std::string(label) == "TrueType 0x00010000") {
+                            ++mftTtfMarkers;
+                            if (validSfntDirectory(mftPayload, offset, true) ||
+                                validSfntDirectory(mftPayload, offset, false)) {
+                                ++mftValidSfnt;
+                            } else if (mftSfntValidationExamples.size() < 8) {
+                                mftSfntValidationExamples.push_back(entry.path + ": marker at byte " +
+                                    std::to_string(offset) + " fails basic SFNT directory/tag/range checks");
+                            }
                         }
                     }
                 }
@@ -251,10 +286,13 @@ int main(int argc, char** argv) {
     std::cout << "- MFT payload-size counts:\n";
     for (const auto& [size, count] : mftPayloadSizes) std::cout << "  - " << size << " bytes: " << count << "\n";
     std::cout << "- Complete MFT payloads scanned in memory (not written or decompressed): " << mftFullReads << "\n"
-              << "- Common SFNT font signatures found:\n";
+              << "- Common SFNT byte-signature occurrences (not format confirmations):\n";
     for (const auto& [label, count] : mftSfntSignatures) std::cout << "  - " << label << ": " << count << "\n";
     if (mftSfntExamples.empty()) std::cout << "  - none found\n";
     for (const auto& example : mftSfntExamples) std::cout << "  - " << example << "\n";
+    std::cout << "- MFT payloads with a TrueType marker: " << mftTtfMarkers << "\n"
+              << "- Markers passing basic SFNT directory/tag/range checks (relative or absolute table offsets): " << mftValidSfnt << "\n";
+    for (const auto& example : mftSfntValidationExamples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mftDumpSamples) {
         std::cout << "\n### MFT 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
         for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
