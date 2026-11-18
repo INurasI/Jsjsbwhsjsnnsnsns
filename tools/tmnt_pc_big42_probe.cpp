@@ -72,8 +72,11 @@ int main(int argc, char** argv) {
     uint64_t payloadBytes = 0, largestPayload = 0;
     struct Interesting { uint32_t index; uint32_t key; uint32_t size; std::string path; std::string prefix; std::string result; };
     struct PairCandidate { uint32_t key; uint32_t size; std::string path; };
+    struct PrefixDump { uint32_t key; uint32_t size; std::string path; std::vector<uint8_t> bytes; };
     std::map<uint32_t, std::vector<PairCandidate>> prefix92ByKeySuffix, wowByKeySuffix;
     std::map<uint32_t, uint32_t> prefix92Sizes;
+    std::vector<PrefixDump> prefix92DumpSamples;
+    bool sampledOffset4Variant = false, sampledOffset8Variant = false;
     std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
 
@@ -112,6 +115,18 @@ int main(int argc, char** argv) {
                     ++header92Readable;
                     for (size_t word = 0; word < dwords92.size(); ++word) {
                         ++dwords92[word][le32(boundedPrefix.data() + word * 4)];
+                    }
+                    const uint32_t word4 = le32(boundedPrefix.data() + 4);
+                    const uint32_t word8 = le32(boundedPrefix.data() + 8);
+                    if (prefix92DumpSamples.empty()) {
+                        prefix92DumpSamples.push_back({entry.key, entry.payloadSize, entry.path, boundedPrefix});
+                        sampledOffset4Variant = word4 != 0x51;
+                        sampledOffset8Variant = word8 != 0xd;
+                    } else if ((!sampledOffset4Variant && word4 != 0x51) ||
+                               (!sampledOffset8Variant && word8 != 0xd)) {
+                        prefix92DumpSamples.push_back({entry.key, entry.payloadSize, entry.path, boundedPrefix});
+                        sampledOffset4Variant = sampledOffset4Variant || word4 != 0x51;
+                        sampledOffset8Variant = sampledOffset8Variant || word8 != 0xd;
                     }
                 } else {
                     ++readErrors;
@@ -225,6 +240,20 @@ int main(int argc, char** argv) {
             std::cout << '|' << (word * 4) << "|0x" << std::hex << ranked[i].first << std::dec
                       << '|' << ranked[i].second << "|\n";
         }
+    }
+    std::cout << "\n### Representative bounded prefix dumps\n\n"
+              << "One initial 0x5c candidate and the first candidates deviating from the common words at offsets 4 or 8; 128 bytes each.\n\n";
+    for (const auto& sample : prefix92DumpSamples) {
+        std::cout << "- Key `0x" << std::hex << sample.key << std::dec << "`, " << sample.size
+                  << " bytes, `" << sample.path << "`\n\n```text\n";
+        for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
+            std::cout << std::hex << std::setw(4) << std::setfill('0') << offset << ":";
+            for (size_t i = offset; i < std::min(offset + 16, sample.bytes.size()); ++i) {
+                std::cout << ' ' << std::setw(2) << unsigned(sample.bytes[i]);
+            }
+            std::cout << std::dec << std::setfill(' ') << '\n';
+        }
+        std::cout << "```\n\n";
     }
 
     std::cout << "\n## First four payload-byte frequencies\n\n| Bytes | Count |\n|---|---:|\n";
