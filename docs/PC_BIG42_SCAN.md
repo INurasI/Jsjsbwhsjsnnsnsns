@@ -124,6 +124,23 @@ The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.
     - ROOT/ENG_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
     - ROOT/FRE_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
     - ROOT/SPA_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+- Path runs with immediately preceding LE32 equal to ASCII byte length:
+  - .mft: 80/80
+    - preceding 0x12: 16
+    - preceding 0x19: 16
+    - preceding 0x1e: 16
+    - preceding 0x1f: 16
+    - preceding 0x20: 16
+  - .mgb: 6568/6568
+    - preceding 0xa: 4624
+    - preceding 0xb: 1840
+    - preceding 0xd: 104
+  - .tga: 2512/2512
+    - preceding 0x4d: 376
+    - preceding 0x4e: 224
+    - preceding 0x51: 216
+    - preceding 0x50: 192
+    - preceding 0x4a: 152
 - Basename correlations for embedded resource references (locale prefixes stripped):
   - .mft: 5/5 distinct names matched; 80 occurrences
   - .mgb: 4/4 distinct names matched; 6568 occurrences
