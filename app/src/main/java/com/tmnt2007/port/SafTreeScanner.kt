@@ -82,7 +82,7 @@ object SafTreeScanner {
 
     private data class Pending(val node: SafTreeNode, val relativePath: String, val depth: Int)
 
-    fun scan(root: SafTreeNode?): SafScanResult {
+    fun scan(root: SafTreeNode?, onProgress: ((filesFound: Int, directoriesVisited: Int) -> Unit)? = null): SafScanResult {
         val files = ArrayList<SafFileEntry>()
         val issues = ArrayList<SafScanIssue>()
         val visitedDirectories = HashSet<String>()
@@ -144,7 +144,8 @@ object SafTreeScanner {
                     continue
                 }
                 // Reverse insertion preserves provider order when using a LIFO stack.
-                for (child in children.asReversed()) {
+                for ((childIndex, child) in children.asReversed().withIndex()) {
+                    if (childIndex % 64 == 0) onProgress?.invoke(files.size, directoryCount)
                     val childName = try { child.name } catch (e: Exception) {
                         issue(displayPath, "name", exceptionText(e)); continue
                     }
@@ -208,6 +209,7 @@ object SafTreeScanner {
                         issue(childPath, "type", "document is neither a directory nor a regular file")
                     }
                 }
+                onProgress?.invoke(files.size, directoryCount)
             } else if (regularFile) {
                 // The supplied root itself may be a file (malformed picker/provider result).
                 val name = try { node.name } catch (e: Exception) {

@@ -85,13 +85,13 @@ Last updated: 2026-11-15 (UTC)
 
 - The user's 0.9.4 report validates the candidate BIG v42 index on the actual `turtles.bf`: 1,855/1,855 records listed and 1,855/1,855 resource size-prefix ranges valid. Sample names/keys look like plausible Jade resources; offsets are 0x800-aligned and record sizes match block prefixes. This is strong validation of the index reader on this archive.
 - Added `TmntBig42Reader::readPayloadPrefix` (hard cap 1 MiB) and `TmntPcWorldReader`, which parses a candidate PC `.wow` v3 world header from exactly 184 bytes. JNI probes at most 24 indexed resources whose names contain `_wow` and reports parsed world names plus grid/object-group keys. It still does not extract or decode geometry.
-- The `.wow` structure is cross-game Jade PC reference material from JadeView/BGE, so its use in TMNT remains conditional on the fresh 0.9.5 report returning `.wow` magic/version 3 and plausible keys. Synthetic tests do not prove retail compatibility.
+- The `.wow` structure is cross-game Jade PC reference material from JadeView/BGE, but the user's 0.9.5 report returned `WOW magic mismatch` for all 24 candidates (`pc_wow_v3_headers=0`). This format hypothesis is not confirmed for TMNT; do not treat those entries as PC Jade WOW v3 without new evidence.
 - Host tests before the latest Android build: BIG v42 parser 6/6, WOW header parser 5/5 (both ASan/UBSan), old BF reader 6/6, Python 50/50 and all gameplay translation units pass syntax checks. Re-run CI build to verify the latest JNI wiring.
-- Still not playable. Next needs are parse linked PC world/geometry resources, decode one model/scene plus materials/textures, upload them to GLES and then implement campaign/gameplay. Keep PS2 out of the PC conversion path.
+- Still not playable. Next needs are identify the actual PC world/model format from bounded local evidence, decode one model/scene plus materials/textures, upload them to GLES and then implement campaign/gameplay. Keep PS2 out of the PC conversion path.
 
 ## Next steps
 
-1. Ask the user to install `0.9.5-pc-world-header-probe`, select `turtles.bf` in the BF inspector or rescan the folder, and share the emitted `WOW` lines. Save the report outside the game directory.
-2. If the `.wow` header candidate is confirmed, follow its world-grid/object-group keys to indexed resources and implement a bounded reader for one PC GEO/GAO/model payload.
-3. Upload/render that original PC asset in Android GLES. Only then claim a real asset-render milestone; subsequently connect gameplay and Android replacements for D3D9, XInput/DirectInput, DirectSound/EAX and Bink.
+1. The immediate UI request is implemented in the working tree: folder analysis now has visible indeterminate traversal status, then percentage progress for inventory/header stages, plus completed/error states. Run Kotlin tests and an APK build; do not label this as download progress (all selected files are local SAF inputs).
+2. For PC format research, use bounded local evidence to identify the actual world/model formats; the 24 tested `_wow` entries did not match the Jade WOW v3 hypothesis. Save future exported reports outside the game directory.
+3. Decode one confirmed original PC model/scene plus materials/textures and upload/render it in Android GLES. Only then claim a real asset-render milestone; subsequently connect gameplay and Android replacements for D3D9, XInput/DirectInput, DirectSound/EAX and Bink.
 4. Keep PS2 out of the active PC conversion path and never claim a playable port until original PC assets and behavior run on-device.

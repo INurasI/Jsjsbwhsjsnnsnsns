@@ -88,6 +88,19 @@ class SafTreeScannerTest {
         assertEquals(3, result.directoryCount)
     }
 
+    @Test fun reportsInventoryProgressAsFilesAndDirectoriesAreDiscovered() {
+        val first = FakeNode("content://tree/first", "one.big", false)
+        val second = FakeNode("content://tree/second", "two.bf", false)
+        val root = FakeNode("content://tree/root", "root", true) { listOf(first, second) }
+        val updates = mutableListOf<Pair<Int, Int>>()
+
+        val result = SafTreeScanner.scan(root) { files, directories -> updates += files to directories }
+
+        assertEquals(2, result.files.size)
+        assertTrue(updates.isNotEmpty())
+        assertEquals(2 to 1, updates.last())
+    }
+
     @Test fun exportedLogContainsEveryMetadataFieldAndErrorsWithoutTreeUris() {
         val result = SafScanResult(
             files = listOf(SafFileEntry("Sound/sound.big", "sound.big", 1024, "big", "content://private/tree/item")),

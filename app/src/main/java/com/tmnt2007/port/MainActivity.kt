@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -38,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var reportView: TextView
     private lateinit var exportLogButton: Button
     private lateinit var fullPs2ScanButton: Button
+    private lateinit var folderProgressBar: ProgressBar
+    private lateinit var folderProgressText: TextView
     private lateinit var homeLayout: LinearLayout
     private var gameSurface: NativeGameSurface? = null
     @Volatile private var latestScanLog: String? = null
@@ -94,12 +97,15 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "SAF folder picker cancelled")
             appendReport("Выбор папки отменён.")
         } else {
-            reportView.text = "Инвентаризирую PC-папку и читаю только ограниченные заголовки кандидатов… Ничего не запускается и не извлекается."
+            reportView.text = "Инвентаризирую PC-папку и читаю только ограниченные заголовки кандидатов… Ничего не скачивается, не запускается и не извлекается."
+            setFolderProgress(null, "Идёт обход локальной папки…")
             Log.i(TAG, "SAF tree selected (URI redacted)")
             scanExecutor.execute {
+                var failed = false
                 val output = try {
                     scanGameFolder(uri)
                 } catch (e: Exception) {
+                    failed = true
                     Log.e(TAG, "SAF scan failed unexpectedly", e)
                     val message = "Folder scan stopped safely: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                     FolderScanOutput(message, "TMNT folder scan failed\n${e.stackTraceToString()}\n")
@@ -109,6 +115,15 @@ class MainActivity : ComponentActivity() {
                         latestScanLog = output.fullLog
                         exportLogButton.isEnabled = true
                         reportView.text = output.screenText
+                        when {
+                            failed || output.screenText.startsWith("Folder scan stopped safely") ->
+                                setFolderProgress(0, "Анализ завершился с ошибкой")
+                            output.screenText.contains("Item errors=") ||
+                                output.screenText.contains("Traversal limits reached") ||
+                                output.screenText.contains("SAF root was unavailable") ->
+                                setFolderProgress(100, "Завершено с предупреждениями")
+                            else -> setFolderProgress(100, "Анализ завершён")
+                        }
                     }
                 }
             }
@@ -782,6 +797,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        folderProgressText = TextView(this).apply {
+            text = "Анализ папки ещё не запускался"
+            textSize = 13f
+            setPadding(8, 8, 8, 4)
+        }
+        folderProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            isIndeterminate = false
+            visibility = View.GONE
+        }
         val scroll = ScrollView(this).apply {
             addView(reportView)
         }
@@ -789,6 +815,10 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
             addView(folderButton)
+            addView(folderProgressText)
+            addView(folderProgressBar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
             addView(cabButton)
             addView(bfButton)
             addView(rarButton)
@@ -1479,6 +1509,16 @@ class MainActivity : ComponentActivity() {
             document.listFiles().map { child -> DocumentFileNode(child) }
     }
 
+    private fun setFolderProgress(percent: Int?, message: String) {
+        runOnUiThread {
+            if (!::folderProgressBar.isInitialized || isFinishing || isDestroyed) return@runOnUiThread
+            folderProgressBar.visibility = View.VISIBLE
+            folderProgressBar.isIndeterminate = percent == null
+            if (percent != null) folderProgressBar.progress = percent.coerceIn(0, 100)
+            folderProgressText.text = if (percent == null) message else "$percent% — $message"
+        }
+    }
+
     /** Traverse the user-selected PC game folder and perform bounded, read-only asset/header probes. */
     private fun scanGameFolder(uri: Uri): FolderScanOutput {
         try {
@@ -1498,7 +1538,17 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "Cannot create SAF root document", e)
             null
         }
-        val scan = SafTreeScanner.scan(root?.let { DocumentFileNode(it) })
+        var lastProgressFiles = -1
+        var lastProgressDirectories = -1
+        val scan = SafTreeScanner.scan(root?.let { DocumentFileNode(it) }) { filesFound, directoriesVisited ->
+            if (lastProgressFiles < 0 || filesFound - lastProgressFiles >= 128 ||
+                directoriesVisited - lastProgressDirectories >= 16) {
+                lastProgressFiles = filesFound
+                lastProgressDirectories = directoriesVisited
+                setFolderProgress(null, "Обход папки: $filesFound файлов, $directoriesVisited папок…")
+            }
+        }
+        setFolderProgress(35, "Инвентарь готов: ${scan.files.size} файлов; анализ заголовков…")
 
         for (issue in scan.issues) {
             Log.e(TAG, "SAF_SCAN_ERROR operation=${issue.operation} path=${issue.path} message=${issue.message}")
@@ -1513,7 +1563,8 @@ class MainActivity : ComponentActivity() {
                 "extension=${entry.extension.ifEmpty { "<none>" }} kind=${folderEntryKind(entry)}")
         }
         val nativeReports = ArrayList<String>()
-        scan.files.chunked(NATIVE_SCAN_BATCH_SIZE).forEachIndexed { batchIndex, batch ->
+        val nativeBatches = scan.files.chunked(NATIVE_SCAN_BATCH_SIZE)
+        nativeBatches.forEachIndexed { batchIndex, batch ->
             val payload = batch.joinToString("\n") { "${it.path}|${it.sizeBytes}" }
             try {
                 nativeReports += nativeScanFolderEntries(payload)
@@ -1522,8 +1573,15 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Log.e(TAG, "SAF JNI batch $batchIndex failed; continuing", e)
             }
+            val percent = 35 + ((batchIndex + 1) * 30 / nativeBatches.size.coerceAtLeast(1))
+            setFolderProgress(percent, "Индексирование файлов: ${batchIndex + 1}/${nativeBatches.size} пакетов…")
         }
-        nativeReports += probePcFolderCandidates(scan.files)
+        nativeReports += probePcFolderCandidates(scan.files) { completed, total ->
+            if (completed % 8 == 0 || completed == total) {
+                val percent = 65 + (completed * 34 / total.coerceAtLeast(1))
+                setFolderProgress(percent, "Проверка ограниченных заголовков: $completed/$total кандидатов…")
+            }
+        }
 
         val categoryCounts = scan.files.groupingBy { PcAssetAnalyzer.category(it.path).label }.eachCount().toSortedMap()
         val output = ArrayList<String>()
@@ -1552,15 +1610,19 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun probePcFolderCandidates(entries: List<SafFileEntry>): List<String> {
+    private fun probePcFolderCandidates(
+        entries: List<SafFileEntry>,
+        onProgress: (completed: Int, total: Int) -> Unit,
+    ): List<String> {
         val reports = ArrayList<String>()
         var bytesRead = 0L
         var probes = 0
         var indexedArchives = 0
         val candidates = entries.filter { PcAssetAnalyzer.isProbeCandidate(it.path) }
             .sortedWith(compareBy<SafFileEntry>({ PcAssetAnalyzer.probePriority(it.path) }, { it.path.lowercase(Locale.ROOT) }))
-        for (entry in candidates) {
+        for ((candidateIndex, entry) in candidates.withIndex()) {
             if (probes >= MAX_FOLDER_PROBES || bytesRead >= MAX_FOLDER_PROBE_BYTES) break
+            onProgress(candidateIndex + 1, candidates.size)
             val maxPrefix = when (PcAssetAnalyzer.category(entry.path)) {
                 PcAssetAnalyzer.Category.CODE -> if (entry.name.equals("TMNTGame.exe", true)) MAX_PRIMARY_PE_PREFIX_BYTES else MAX_PE_PREFIX_BYTES
                 PcAssetAnalyzer.Category.SCRIPT -> MAX_TEXT_PREFIX_BYTES
