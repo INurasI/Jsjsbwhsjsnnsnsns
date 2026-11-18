@@ -94,7 +94,7 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - 124924 bytes: 8
   - 133116 bytes: 8
 
-The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.tga` references) and candidate UTF-16LE UI text; many candidate strings have a preceding 32-bit value matching their code-unit count. This supports the presence of internal resource references and length-associated text, but does not reveal record boundaries, pointer semantics, compression, or the complete MGB layout. The heuristics are not used by the runtime reader.
+The scan found embedded asset-path runs (`.mft`, `.mgb`, `.tga`); every detected run has an immediately preceding LE32 equal to its ASCII byte length. It also finds candidate UTF-16LE UI text, many runs of which have a preceding 32-bit value matching their code-unit count. These are strong length-prefix observations, not a complete record grammar: record boundaries, pointer semantics, compression, and the complete MGB layout remain unknown. The heuristics are not used by the runtime reader.
 
 - Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): 104
   - .mft: 80 strings
@@ -131,16 +131,22 @@ The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.
     - preceding 0x1e: 16
     - preceding 0x1f: 16
     - preceding 0x20: 16
+    - byte immediately after run: 0x0=64 0x3=16
+    - run start offsets modulo four: 0=40 2=40
   - .mgb: 6568/6568
     - preceding 0xa: 4624
     - preceding 0xb: 1840
     - preceding 0xd: 104
+    - byte immediately after run: 0x0=3416 0x1=3152
+    - run start offsets modulo four: 0=1378 1=1962 2=1430 3=1798
   - .tga: 2512/2512
     - preceding 0x4d: 376
     - preceding 0x4e: 224
     - preceding 0x51: 216
     - preceding 0x50: 192
     - preceding 0x4a: 152
+    - byte immediately after run: 0x0=2512
+    - run start offsets modulo four: 0=672 1=600 2=696 3=544
 - Basename correlations for embedded resource references (locale prefixes stripped):
   - .mft: 5/5 distinct names matched; 80 occurrences
   - .mgb: 4/4 distinct names matched; 6568 occurrences
