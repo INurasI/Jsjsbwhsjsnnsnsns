@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads the index and four-byte payload prefixes only; it does not extract files, decompress payloads, or execute game code.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
 
 ## Index validation
 
@@ -23,6 +23,130 @@ This report reads the index and four-byte payload prefixes only; it does not ext
 |.ico|1|
 |.mft|40|
 |.mgb|104|
+
+- `.mgb` entries with `MAGM` signature: 104/104
+- `.mft` entries with `Magma Font` signature: 40/40
+
+## Little-endian header-word frequency snapshots
+
+### All resources
+
+| Little-endian word offset | Value | Count |
+|---:|---:|---:|
+|0|0x5c|748|
+|0|0x20000|481|
+|0|0x111|171|
+|0|0x4d47414d|104|
+|0|0x6d67614d|40|
+|0|0x124|31|
+|0|0x104|24|
+|0|0xfc|22|
+|0|0x114|20|
+|0|0x10c|19|
+|4|0x51|744|
+|4|0xcd41|104|
+|4|0x6f462061|40|
+|4|0x83|26|
+|4|0x86|15|
+|4|0x87|15|
+|4|0x85|14|
+|4|0x9b|14|
+|4|0x82|13|
+|4|0xc8|13|
+|8|0xd|747|
+|8|0xb40f|516|
+|8|0xb00f|230|
+|8|0x16ab|104|
+|8|0x9600746e|40|
+|8|0x1180400|31|
+|8|0xf80400|24|
+|8|0xf00400|20|
+|8|0x1080400|20|
+|8|0x1000400|19|
+|12|0xffc09900|1496|
+|12|0xc0990000|206|
+|12|0x60000|48|
+|12|0x80000|24|
+|12|0x40000|8|
+|12|0x50000|8|
+|12|0xa0000|8|
+|12|0xe0000|8|
+|12|0x7abcd00|8|
+|12|0xeabcd00|8|
+
+### `.bin` resources
+
+| Little-endian word offset | Value | Count |
+|---:|---:|---:|
+|0|0x5c|748|
+|0|0x20000|481|
+|0|0x111|171|
+|0|0x124|31|
+|0|0x104|24|
+|0|0xfc|22|
+|0|0x114|20|
+|0|0x10c|19|
+|0|0x11c|16|
+|0|0xd4|14|
+|4|0x51|744|
+|4|0x83|26|
+|4|0x86|15|
+|4|0x87|15|
+|4|0x85|14|
+|4|0x9b|14|
+|4|0x82|13|
+|4|0xc8|13|
+|4|0x7c|12|
+|4|0x7e|12|
+|8|0xd|747|
+|8|0xb40f|516|
+|8|0xb00f|230|
+|8|0x1180400|31|
+|8|0xf80400|24|
+|8|0xf00400|20|
+|8|0x1080400|20|
+|8|0x1000400|19|
+|8|0x1100400|16|
+|8|0xc80400|14|
+|12|0xffc09900|1496|
+|12|0xc0990000|206|
+|12|0xff000000|2|
+|12|0x0|1|
+|12|0x400152c|1|
+|12|0x72755400|1|
+|12|0x746e6f43|1|
+|12|0xcaefbead|1|
+
+### Names containing `_wow`
+
+| Little-endian word offset | Value | Count |
+|---:|---:|---:|
+|0|0x20000|481|
+|0|0x111|171|
+|0|0xfc|2|
+|0|0xb6f|2|
+|0|0x10fa|2|
+|0|0xca82|2|
+|0|0x100|1|
+|0|0x2dc|1|
+|0|0x57a|1|
+|0|0xb6a|1|
+|4|0x83|26|
+|4|0x86|15|
+|4|0x87|15|
+|4|0x85|14|
+|4|0x82|13|
+|4|0x7c|12|
+|4|0x7e|12|
+|4|0x89|12|
+|4|0x81|9|
+|4|0x84|9|
+|8|0xb40f|516|
+|8|0xb00f|230|
+|8|0xb40c|1|
+|8|0xb00300|1|
+|12|0xffc09900|747|
+|12|0xc0990000|1|
 
 ## First four payload-byte frequencies
 
