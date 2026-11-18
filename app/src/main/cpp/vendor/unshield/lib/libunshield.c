@@ -126,14 +126,43 @@ static bool unshield_create_filename_pattern(Unshield* unshield, const char* fil
 
 static bool unshield_get_common_header(Header* header)
 {
-  uint8_t* p = header->data;
+  uint8_t* p;
+  if (!header || !header->data || header->size < 0x14)
+  {
+    unshield_error("Header is too small for the common InstallShield header");
+    return false;
+  }
+  p = header->data;
   return unshield_read_common_header(&p, &header->common);
+}
+
+static bool unshield_range_within_header(const Header* header, uint64_t offset, uint64_t size)
+{
+  return offset <= header->size && size <= (uint64_t)header->size - offset;
+}
+
+static bool unshield_descriptor_range_valid(const Header* header, uint64_t offset, uint64_t size)
+{
+  const uint64_t descriptor_start = header->common.cab_descriptor_offset;
+  const uint64_t descriptor_size = header->common.cab_descriptor_size;
+  return offset <= descriptor_size && size <= descriptor_size - offset &&
+      unshield_range_within_header(header, descriptor_start + offset, size);
 }
 
 static bool unshield_get_cab_descriptor(Header* header)
 {
   if (header->common.cab_descriptor_size)
   {
+    const uint64_t descriptor_minimum = 0x3e +
+        (uint64_t)(MAX_FILE_GROUP_COUNT + MAX_COMPONENT_COUNT) * sizeof(uint32_t);
+    if (!unshield_range_within_header(header,
+            header->common.cab_descriptor_offset,
+            header->common.cab_descriptor_size) ||
+        header->common.cab_descriptor_size < descriptor_minimum)
+    {
+      unshield_error("CAB descriptor is truncated or outside the header");
+      return false;
+    }
     uint8_t* p = header->data + header->common.cab_descriptor_offset;
     int i;
 
@@ -199,7 +228,17 @@ static bool unshield_get_file_table(Header* header)
     return false;
   }
 
-  if (start > header->size || bytes > (uint64_t)header->size - start)
+  if (header->major_version >= 6 && header->cab.file_count > 0 &&
+      !unshield_descriptor_range_valid(header,
+          (uint64_t)header->cab.file_table_offset + header->cab.file_table_offset2,
+          (uint64_t)header->cab.file_count * 0x57))
+  {
+    unshield_error("File descriptor table is out of bounds or too large");
+    return false;
+  }
+
+  if (!unshield_descriptor_range_valid(header, header->cab.file_table_offset, bytes) ||
+      start > header->size || bytes > (uint64_t)header->size - start)
   {
     unshield_error("File table (offset %lu, %lu bytes) is out of bounds "
         "for header of %lu bytes",
@@ -342,12 +381,17 @@ static bool unshield_read_headers(Unshield* unshield, int version)/*{{{*/
       Header* header = NEW1(Header);
       header->index = i;
 
-      header->size = FSIZE(unshield, file);
-      if (header->size < 4)
       {
-        unshield_error("Header file %i too small", i);
-        FCLOSE(unshield, file);
-        goto error;
+        const long long file_size = FSIZE(unshield, file);
+        /* Android inventory is intentionally limited to a modest metadata header;
+         * never let a hostile .hdr request an unbounded allocation. */
+        if (file_size < 4 || file_size > 64LL * 1024LL * 1024LL)
+        {
+          unshield_error("Header file %i has unsupported size %lld", i, file_size);
+          FCLOSE(unshield, file);
+          goto error;
+        }
+        header->size = (size_t)file_size;
       }
 
       header->data = malloc(header->size);

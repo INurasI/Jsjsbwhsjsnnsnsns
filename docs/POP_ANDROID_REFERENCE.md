@@ -51,13 +51,13 @@ These two *are* directly relevant:
 
 ## 3. Fastest credible route for TMNT (decision)
 
-The fastest route depends on which original build is actually available, but neither PoP Android project is a drop-in TMNT port:
+**Current target: Windows PC release only. PS2 is out of scope.** Neither PoP Android project is a drop-in TMNT port. The active work sequence is: safely index the user's own PC InstallShield set; confirm the local executable and resource formats; then choose a native Android implementation path based on actual evidence. Do not infer support from the presence of old PS2 experiments in this repository.
 
-1. **Keep the target build fixed for each spike.** The current branch and device evidence are PS2-only. Do not mix PC/Xbox/PS2 asset assumptions. For the build already in hand, the shortest path to a playable result is a native vertical slice: one correctly placed level section, one controllable turtle with a checked animation, then a small set of traversal/combat actions. Fix the current level geometry/placement gate first; the static GEO viewer is only infrastructure.
-2. **Run a bounded PC-Jade compatibility check only if TMNT PC files are available.** Compare archive headers, compression, one GAO, one GEO and one material against OpenJade's documented/implemented readers. If those match without title-specific rewrites, then consider sharing format-reading ideas in a clean-room native implementation. If they do not, stop this branch quickly and stay on the PS2 vertical slice. This check should not silently change the active PS2 target.
-3. **Do not base the plan on rePOP code transfer.** rePOP/reSOT's proven Android route statically recompiles a particular original-Xbox PoP executable and replaces Xbox services. TMNT's PC executable or PS2 image is a different binary, platform ABI and rendering/resource path. The method is a reference, not a shortcut that directly produces TMNT.
+1. Keep executable and asset research read-only; never launch the installer or Windows game binary.
+2. Validate Jade/archive compatibility against actual user-owned PC files before considering any format reuse.
+3. Treat PoP projects as architectural references only. TMNT's PC executable, ABI, rendering and asset pipeline need independent analysis.
 
-The Android APK proves that a Jade-related PoP game can be made to run natively on Android. It does not prove that OpenJade's engine implementation supports TMNT or that the APK's source is available for lawful reuse. DarkArshyn/OpenJade is GPL-3.0-or-later; `dekamaru/openjade` has no GitHub license metadata, so code reuse from either project requires an explicit license/compatibility review. The low-risk, fast action is therefore **format compatibility testing against user-owned TMNT PC files if available**, while continuing the already-in-progress PS2 vertical slice until that test proves a better route.
+The Android APK proves that a Jade-related PoP game can be made to run natively on Android. It does not prove that OpenJade supports TMNT or that its code is available for lawful reuse. DarkArshyn/OpenJade is GPL-3.0-or-later; `dekamaru/openjade` has no GitHub license metadata, so code reuse requires an explicit license/compatibility review.
 
 ## 4. Bounded reuse
 

@@ -157,6 +157,8 @@ long long unshield_fsize(Unshield* unshield, FILE* file)
 bool unshield_read_common_header(uint8_t** buffer, CommonHeader* common)
 {
   uint8_t* p = *buffer;
+  /* Callers must provide a complete 20-byte common header. The parser has no
+   * length parameter here, so validate this at the owning Header boundary. */
   common->signature              = READ_UINT32(p); p += 4;
 
   if (CAB_SIGNATURE != common->signature)

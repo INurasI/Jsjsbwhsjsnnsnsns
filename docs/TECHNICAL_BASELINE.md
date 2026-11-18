@@ -1,6 +1,6 @@
-# Technical baseline — TMNT (2007) Windows PC (deferred)
+# Technical baseline — TMNT (2007) Windows PC
 
-> **Scope notice (2026-11-16):** Current port work targets the PS2 version only. This PC baseline is retained as historical reference; none of its PC files, formats, or milestones are prerequisites for active PS2 work.
+> **Active scope:** Native Android port of the Windows PC release. PS2 is out of scope. This baseline records PC evidence and hypotheses; local game files must validate format assumptions before implementation.
 
 **Status:** initial research, 2026-11-14  
 **Target:** native ARM64 Android; no emulator/Wine/Winlator  

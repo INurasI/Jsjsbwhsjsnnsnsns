@@ -1,55 +1,48 @@
 # TMNT (2007) — Native Android Port
 
-Research and development toward a native ARM64 Android port of TMNT (2007). **Active scope is PS2 only**; PC-version work is deferred. The app does not use a PS2 emulator; it can decode and render a verified original GEO mesh from a user-selected ISO, but the original game is not yet playable.
+Research and development toward a **native ARM64 Android port of the Windows PC release** of TMNT (2007). **PC is the active target; the PS2 version is out of scope.** This is not a playable port yet. The immediate gate is safe, read-only indexing of the user's own PC InstallShield set, followed by evidence-driven study of the PC executable and game assets.
 
 ## Project constraints
 
-- Native Android application targeting ARM64.
-- No Windows emulator, Wine, or Winlator.
-- Game files are supplied by the user from their own installation; proprietary game assets and executables are not committed here.
-- Performance, memory use, graphics quality, and touch controls are evaluated on real Android hardware.
-- Reverse-engineering observations must be marked as verified, probable, or unknown.
+- Native Android application targeting ARM64; no Windows emulator, Wine, Winlator, or PS2 emulation.
+- Game files are selected from the user's own installation. Do not commit proprietary executables, assets, or extracted game data.
+- Never execute the installer or game executable as part of inventory/format research.
+- Keep indexing read-only and bounded: no CAB payload extraction during the current InstallShield diagnostic stage.
+- Distinguish measured local-file evidence from public-source claims, hypotheses, and unknowns. Do not claim gameplay or format support without validation against the PC files.
 
 ## Current status
 
-**Current status: original-asset rendering milestone, not a complete game port.** The native GLES view can decode the observed PS2 GEO DMA/VIF/VU staging subset directly—including the skinned Black Gator and five tested unskinned sibling meshes—or import a user-supplied OBJ, then render recovered triangles with orbit/zoom controls; game-derived files are not bundled. For the known Black Gator GEO key, the ISO loader now also reconstructs the matching 33-bone GAO parent hierarchy and local bind matrices from the same decoded resource, cross-checking their composition against GEO inverse-bind matrices. GEO bone influences are retained in the native mesh stream, and a separate CPU linear-blend skinning kernel passes host tests; the Android renderer still displays static bind-pose geometry with generated normals and a neutral material. This does not execute PS2 VU code or yet play the recovered animation tracks. Original textures, animation playback, levels, combat and campaign logic are not yet implemented. There is no synthetic turtle/arena presented as game content.
+**Current milestone: one-tap, read-only Windows PC folder inventory with bounded header/signature probes.** The supplied installer metadata identifies Ubisoft's InstallShield 12 package (`TMNT`, engine `12.0.0.58849`, five languages). The user's `data1.hdr` is 34,288 bytes and reports `ISc(`, version `0x020004b0`, CAB descriptor offset 512, and descriptor size 15,068. The Android folder scanner can inventory every selected file within traversal limits, classify code, archives, models/animation, textures, audio, video, scripts/config and other data, and read only bounded prefixes. It also tries the existing metadata-only BF/Virtus candidate index probe on a small capped number of files. This does not decode all game assets.
+
+The vendored Unshield reader bounds the common header, caps header allocation at 64 MiB, checks the CAB descriptor span, and validates referenced file-table ranges; synthetic regression cases cover truncated, out-of-range, and oversized inputs. Full CAB indexing is **not enabled**: linked descriptor records, strings, directory/file entries and all parser paths still need complete bounds review. No crash root cause is claimed. Model/audio/script payload decoding, full PC archive support and game execution are not provided; the tool reports evidence and unknowns instead of guessing.
 
 | Area | Status |
 |---|---|
-| Android ARM64 shell, SAF folder scan and report export | Implemented; selected InstallShield set can be indexed read-only |
-| Original mesh rendering | Bounded native PS2 GEO subset + OBJ import and GLES2 render path; GEO bone influences preserved, separate CPU skinning kernel host-tested, Android pose remains static |
-| Black Gator skeleton extraction | Known ISO/GEO key path reconstructs 33 GAO parent links/local binds and validates against GEO inverse binds; optional cyan bind-pose bone overlay is in the latest preview, runtime animation still absent |
-| Animation research/runtime data path | Native selected-ISO loader parses candidate Black Gator ACT/EVE data into 33 in-memory clips (31 unique lists, 1,207 tracks, 11,455 keys); user confirmed parsing/report counts on device. Experimental local-pose evaluator passes host sweeps, but uses unverified TRS/gizmo assumptions and is not called by the Android renderer |
-| Native GLES mesh viewer | User confirmed original GEO rendered from ISO on an Android phone (1,669 vertices / 1,181 strip triangles) and showed two orbit views; static geometry only, device model/GPU not recorded |
-| PS2 ISO/resource inspection | Native ISO9660 reader opens a user-selected `.iso` directly through SAF; reports `SOUNDPS2.FAT` and all 1,847 BF records, including block ranges, metadata hashes and 16-byte prefixes; no ISO extraction |
-| Original PS2 gameplay | Not implemented. MIPS ELF is not executed; resource decoding and a native replacement engine remain |
-| Original game content | User has a full local PS2 ISO with `TURTLES.BF`, `SOUNDPS2.BIG/.FAT`, `MODULES`, and `VIDEO`; assets are not uploaded to this repository |
-| PC-version work | Deferred by current scope; retain existing PC inventory research, but do not make PC assets or formats a dependency for PS2 milestones |
-| PS2 sound/video | `SOUNDPS2.BIG/.FAT` are identified by metadata; decoding/playback is not integrated |
-| Testing | ARM64 preview APK built by GitHub Actions and verified for direct-ISO GEO rendering plus ACT/EVE catalog parsing on the user's phone; broader device testing and animation playback remain pending |
+| PC InstallShield header | User-provided metadata recorded; bounded prefix read only |
+| InstallShield/CAB index | Under hardening; full Unshield parsing remains disabled in the UI |
+| PC executable and asset inventory | App can inventory the user-selected SAF folder; no folder report has been returned to this workspace yet |
+| PC formats / Jade runtime | Research notes exist; hypotheses require validation against PC files |
+| Native gameplay, rendering and controls for the PC release | Not implemented; no playable game claim |
+| Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
+| Tests | Synthetic Unshield range tests pass on the host (using the sandbox's bundled zlib headers/runtime); Android Gradle checks were unavailable because this checkout has no `gradlew` wrapper |
 
-## Active PS2 milestones
+## Active PC milestones
 
-1. Resolve animation track/gizmo mapping and transform composition against a PS2 reference; keep experimental pose evaluation disconnected until validated.
-2. Expand the tested PS2 resource set beyond the current GEO sample, documenting each format and confidence level.
-3. Add textures/materials and scene-level loading to the Android viewer only after their PS2 data paths are validated.
-4. Implement PS2 character, camera, collision, and level behavior in native Android code against observed game behavior.
-5. Integrate PS2 audio/video and user controls, then test the assembled game loop on-device.
-
-PC-specific EXE/CAB/Direct3D research in the linked PC documents is **historical and deferred**. Do not treat its inventory or format assumptions as prerequisites for the PS2 port. The Jade-engine research remains useful as general context, but PS2 formats and behavior must be validated independently. See [PS2 research](docs/PS2_RESEARCH.md); deferred PC notes are kept in [research findings](docs/RESEARCH_FINDINGS.md) and [technical baseline](docs/TECHNICAL_BASELINE.md).
+1. Complete bounds validation for InstallShield header fields, descriptor-linked records, offsets, counts, and strings; keep CAB payload data unopened.
+2. Enable read-only indexing only after synthetic malformed-header/table tests and CI pass; report candidate filenames and metadata without extraction.
+3. Inspect the user's PC executable and assets using bounded metadata probes; verify architecture, archive signatures and format claims from those actual files.
+4. Design native Android resource-loading/rendering/gameplay work from confirmed PC evidence. Keep unsupported formats and unknown gameplay behavior explicitly marked.
 
 ## Documentation
 
-- [PS2 ISO/asset/animation research](docs/PS2_RESEARCH.md)
-- [Deferred PC technical baseline](docs/TECHNICAL_BASELINE.md)
-- [Deferred PC research findings](docs/RESEARCH_FINDINGS.md)
-- [Deferred PC architecture analysis](docs/ARCHITECTURE.md)
-- [PoP Android reference](docs/POP_ANDROID_REFERENCE.md)
-- [Build guide — foundation APK](docs/BUILD_GUIDE.md)
+- [PC technical baseline](docs/TECHNICAL_BASELINE.md)
+- [PC research findings](docs/RESEARCH_FINDINGS.md)
+- [PC architecture analysis](docs/ARCHITECTURE.md)
+- [Local inventory tools](tools/tmnt_inventory.py) and [BF inspector](tools/tmnt_bf_inspect.py)
+- [Build guide](docs/BUILD_GUIDE.md)
 - [Testing](docs/TESTING.md)
-- [Local installation inventory](docs/LOCAL_INVENTORY.md)
-- [Inventory script](tools/tmnt_inventory.py) + [BF inspector](tools/tmnt_bf_inspect.py)
+- [Agent continuity notes](agent.md)
 
 ## Legal and licensing
 
-This repository must not contain the original game's executable, proprietary assets, extracted game data, or copyrighted source material. Keep third-party code separate and review its license before copying or adapting it. This is an independent fan research project and is not affiliated with Ubisoft or the TMNT rights holders.
+This is an independent fan research project, not affiliated with Ubisoft or the TMNT rights holders. Review third-party licenses before adapting code. Do not add original game executables, proprietary assets, extracted data, or copyrighted source material to this repository.

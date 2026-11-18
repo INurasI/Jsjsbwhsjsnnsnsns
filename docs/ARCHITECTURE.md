@@ -1,6 +1,6 @@
-# Architecture decision — TMNT (2007) PC → Android ARM64 (deferred)
+# Architecture decision — TMNT (2007) PC → Android ARM64
 
-> **Scope notice (2026-11-16):** The current target is PS2 only. This PC-specific architecture analysis is historical and does not define the active PS2 implementation plan. Reuse only platform-neutral conclusions; validate all PS2 formats and behavior against PS2 evidence.
+> **Active scope:** The target is the Windows PC release. PS2 is out of scope. This PC architecture analysis is provisional; validate file formats and runtime behavior against the user's PC files before implementation.
 
 **Date:** 2026-11-14  
 **Status:** Direction locked and implemented — all 13 stages complete, 13/13 host smoke tests pass. On-device build pending Android SDK/NDK.  

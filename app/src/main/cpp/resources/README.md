@@ -1,6 +1,8 @@
-# resources — Stage 5 (BF reader, folder scanner)
+# Resource-code notes — active target: Windows PC
 
-**Status:** 5.0 + 5.1 + 5.2 + scanner implemented. JNI-wired.
+**Scope:** The Android port targets the Windows PC release; PS2 is out of scope. Existing PS2 readers/viewers listed below are legacy code and are not PC-port evidence or active milestones.
+
+**Status:** Existing readers and scanners are implemented; their stated support is format-specific and is not proof of complete PC gameplay compatibility.
 
 ## Modules
 

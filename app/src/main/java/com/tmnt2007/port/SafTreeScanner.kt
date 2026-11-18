@@ -18,6 +18,8 @@ data class SafFileEntry(
     val name: String,
     val sizeBytes: Long,
     val extension: String,
+    /** Private SAF handle used only for bounded reads; never included in reports. */
+    val documentUri: String = "",
 )
 
 data class SafScanIssue(val path: String, val operation: String, val message: String)
@@ -42,19 +44,29 @@ object SafTreeScanner {
     const val MAX_PATH_CHARS = 2048
     private const val MAX_ISSUES = 500
 
-    /** Full metadata-only text export, without exposing the private content:// tree URI. */
+    /** Bounded metadata and signature-probe export; private content:// URIs are never included. */
     fun formatLog(result: SafScanResult, nativeReports: List<String> = emptyList()): String {
         val out = StringBuilder()
-        out.appendLine("TMNT 2007 folder scan — metadata only")
+        out.appendLine("TMNT 2007 Windows PC folder analysis — bounded/read-only")
         out.appendLine("files=${result.files.size} folders=${result.directoryCount} duplicates_skipped=${result.duplicateCount} truncated=${result.truncated}")
-        out.appendLine("No file contents were opened or extracted.")
+        out.appendLine("No file was executed or extracted. Candidate contents are read only up to explicit prefix limits.")
+        val counts = result.files.groupingBy { PcAssetAnalyzer.category(it.path).label }.eachCount().toSortedMap()
+        out.appendLine("category_counts=" + counts.entries.joinToString(",") { "${it.key}:${it.value}" })
         out.appendLine()
-        out.appendLine("PATH\tNAME\tSIZE_BYTES\tEXTENSION")
-        for (file in result.files) {
-            out.append(file.path).append('\t')
-                .append(file.name).append('\t')
-                .append(file.sizeBytes).append('\t')
-                .append(file.extension).appendLine()
+        out.appendLine("PATH\tNAME\tSIZE_BYTES\tEXTENSION\tCATEGORY")
+        var omittedRows = 0
+        result.files.forEachIndexed { index, file ->
+            val row = "${file.path}\t${file.name}\t${file.sizeBytes}\t${file.extension}\t${PcAssetAnalyzer.category(file.path).label}\n"
+            if (out.length + row.length > MAX_EXPORT_CHARS) omittedRows = result.files.size - index
+            else if (omittedRows == 0) out.append(row)
+        }
+        if (omittedRows > 0) out.appendLine("… $omittedRows inventory rows omitted by the ${MAX_EXPORT_CHARS}-character report limit")
+        out.appendLine()
+        out.appendLine("BOUNDED CONTENT PROBES")
+        if (nativeReports.isEmpty()) out.appendLine("No native archive index probe was run.")
+        nativeReports.forEach { report ->
+            if (out.length + report.length + 1 <= MAX_EXPORT_CHARS) out.appendLine(report)
+            else out.appendLine("Further probe output omitted by report size limit.")
         }
         out.appendLine()
         out.appendLine("ERRORS (${result.issues.size + result.suppressedIssueCount})")
@@ -63,13 +75,10 @@ object SafTreeScanner {
                 .append(issue.message.replace('\n', ' ').replace('\r', ' ')).appendLine()
         }
         if (result.suppressedIssueCount > 0) out.appendLine("suppressed\t${result.suppressedIssueCount} additional issues")
-        if (nativeReports.isNotEmpty()) {
-            out.appendLine()
-            out.appendLine("NATIVE VALIDATION")
-            nativeReports.forEach(out::appendLine)
-        }
-        return out.toString()
+        return out.toString().take(MAX_EXPORT_CHARS)
     }
+
+    const val MAX_EXPORT_CHARS = 8 * 1024 * 1024
 
     private data class Pending(val node: SafTreeNode, val relativePath: String, val depth: Int)
 
@@ -194,7 +203,7 @@ object SafTreeScanner {
                         val baseName = childPath.substringAfterLast('/')
                         val extension = baseName.substringAfterLast('.', "")
                             .lowercase(Locale.ROOT)
-                        files += SafFileEntry(childPath, baseName, length, extension)
+                        files += SafFileEntry(childPath, baseName, length, extension, childUri)
                     } else {
                         issue(childPath, "type", "document is neither a directory nor a regular file")
                     }
@@ -221,7 +230,7 @@ object SafTreeScanner {
                     issue(safeName, "size", exceptionText(e)); -1L
                 }
                 val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                files += SafFileEntry(safeName, safeName, length, extension)
+                files += SafFileEntry(safeName, safeName, length, extension, uri)
             } else {
                 issue(displayPath, "type", "document is not a regular file or directory")
             }

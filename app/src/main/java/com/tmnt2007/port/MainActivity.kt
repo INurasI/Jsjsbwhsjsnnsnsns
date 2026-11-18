@@ -31,7 +31,7 @@ import java.util.concurrent.Executors
 /**
  * Native Android foundation + user-provided asset inspection tools.
  * Game assets stay outside the APK. RAR inspection remains metadata-only; the
- * PS2 tools can inspect one selected BF entry and export one raw child FileEntry; they never execute it.
+ * Legacy PS2-only tools (not the active PC port target) can inspect one BF entry and export one raw child FileEntry; they never execute it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "SAF folder picker cancelled")
             appendReport("Выбор папки отменён.")
         } else {
-            reportView.text = "Сканирую имена и размеры файлов… Большие CAB-файлы не открываются."
+            reportView.text = "Инвентаризирую PC-папку и читаю только ограниченные заголовки кандидатов… Ничего не запускается и не извлекается."
             Log.i(TAG, "SAF tree selected (URI redacted)")
             scanExecutor.execute {
                 val output = try {
@@ -667,23 +667,19 @@ class MainActivity : ComponentActivity() {
 
         reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — нативный порт, исследовательский этап Android
-                Импортёр оригинальной GEO-геометрии подключён к GLES; игру целиком портом пока не считать.
+                TMNT (2007) — нативный Android-порт Windows PC-релиза
+                Активная цель — PC; PS2 не входит в scope. Играбельного PC-порта пока нет.
 
                 $version
 
-                Выберите ISO PS2: приложение построит подробный каталог 1 847 ресурсов TURTLES.BF,
-                проверит диапазоны, строки метаданных TURTLES.BF и первые 16 байт блоков, а также SOUNDPS2.FAT.
-                ISO открывается прямо с телефона без распаковки и полной загрузки в память.
-                Полный PS2 анализ теперь обходит каждый ресурс TURTLES.BF за один запуск: LZO/FileEntry, все ключи,
-                имена .gao, ссылки и проверяемые type-1 GEO. Приложение сохраняет полный каталог одним текстовым отчётом.
-                Есть быстрый запуск кандидата первой карты Training Grounds (ресурс 1245) с Turtle GEO
-                (ресурс 35, ключ 0x890008d1). После загрузки левый стик перемещает персонажа,
-                правый управляет камерой, доступны прыжок и уклонение; атака/AI и оригинальные игровые
-                скрипты пока не восстановлены. Сцена и коллизия пола — реконструкция из распознанных GEO/GAO,
-                поэтому полнота первого уровня ещё не подтверждена. Отдельно доступны просмотр GEO,
-                candidate-анимация и диагностические отчёты. ELF PS2 не запускается; игровые ресурсы
-                читаются из собственной ISO и не встраиваются в APK.
+                Кнопка анализа папки строит полный в пределах лимитов список файлов, группирует code/archive/model/audio/video/script,
+                читает ограниченные заголовки и пробует безопасный индекс только для поддерживаемых BF/Virtus кандидатов.
+                CAB не извлекается, installer и игровые executable не запускаются. Это не полная декодировка моделей,
+                музыки или сценариев. Полный InstallShield индекс пока отключён до проверки всех границ Unshield.
+                Публичные сведения об EXE, Jade и архивах — гипотезы до проверки на локальных PC-файлах.
+
+                Кнопки старых PS2-инструментов скрыты: их код и результаты не являются доказательством
+                совместимости с PC-версией или текущими milestone. Пользовательские файлы не встраиваются в APK.
             """.trimIndent()
             textSize = 13f
             setTextIsSelectable(true)
@@ -741,7 +737,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val folderButton = Button(this).apply {
-            text = "Проверить извлечённую папку PS2 (необязательно)"
+            text = "Полный анализ папки Windows PC (инвентарь + заголовки)"
             setOnClickListener { pickGameFolder.launch(null) }
         }
 
@@ -758,7 +754,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val cabButton = Button(this).apply {
-            text = "Проверить заголовок установщика ПК"
+            text = "Проверить набор установщика PC (только заголовок)"
             setOnClickListener { pickInstallerFolder.launch(null) }
         }
 
@@ -792,22 +788,11 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
-            addView(firstMapButton)
-            addView(isoButton)
-            addView(fullPs2ScanButton)
-            addView(extractResourceButton)
-            addView(analyzeResourceButton)
-            addView(extractGameObjectButton)
-            addView(originalPs2LevelButton)
-            addView(originalPs2IsoGeoButton)
-            addView(originalGeoButton)
-            addView(originalMeshButton)
             addView(folderButton)
-            addView(exportLogButton)
             addView(cabButton)
-            addView(ps2Button)
-            addView(rarButton)
             addView(bfButton)
+            addView(rarButton)
+            addView(exportLogButton)
             addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ))
@@ -1300,7 +1285,7 @@ class MainActivity : ComponentActivity() {
             ((bytes[offset + 3].toLong() and 0xff) shl 24)
     }
 
-    /** Safely records only the fixed InstallShield header prefix; the native parser stays disabled during crash triage. */
+    /** Bounded InstallShield prefix diagnostic. CAB payloads remain unopened until the native indexer passes full bounds review. */
     private fun inspectInstallShieldFolder(uri: Uri): String {
         try {
             try {
@@ -1382,7 +1367,7 @@ class MainActivity : ComponentActivity() {
                 appendLine("Смещение описателя CAB: ${readLe32(12) ?: "данных недостаточно"}")
                 appendLine("Размер описателя CAB: ${readLe32(16) ?: "данных недостаточно"}")
                 appendLine("Начальные байты (hex): $hex")
-                appendLine("Данные CAB не открывались. Полный разбор Unshield отключён во время диагностики сбоя.")
+                appendLine("Данные CAB не открывались. Полный индекс Unshield пока отключён до завершения проверки границ и регрессионных тестов.")
             }
         } catch (e: Exception) {
             Log.e(TAG, "InstallShield header check failed", e)
@@ -1494,7 +1479,7 @@ class MainActivity : ComponentActivity() {
             document.listFiles().map { child -> DocumentFileNode(child) }
     }
 
-    /** Traverse SAF nodes off the UI thread; only names, relative paths, sizes and extensions cross JNI. */
+    /** Traverse the user-selected PC game folder and perform bounded, read-only asset/header probes. */
     private fun scanGameFolder(uri: Uri): FolderScanOutput {
         try {
             contentResolver.takePersistableUriPermission(
@@ -1522,7 +1507,7 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "SAF_SCAN_ERROR ${scan.suppressedIssueCount} further item errors suppressed")
         }
 
-        // Full details go to Logcat; only small batches cross JNI, and no document bytes are opened.
+        // Metadata goes to Logcat; content probes are bounded and only cover candidate file headers.
         for (entry in scan.files) {
             Log.i(TAG, "SAF_FILE path=${entry.path} name=${entry.name} size=${entry.sizeBytes} " +
                 "extension=${entry.extension.ifEmpty { "<none>" }} kind=${folderEntryKind(entry)}")
@@ -1538,25 +1523,28 @@ class MainActivity : ComponentActivity() {
                 Log.e(TAG, "SAF JNI batch $batchIndex failed; continuing", e)
             }
         }
+        nativeReports += probePcFolderCandidates(scan.files)
 
+        val categoryCounts = scan.files.groupingBy { PcAssetAnalyzer.category(it.path).label }.eachCount().toSortedMap()
         val output = ArrayList<String>()
-        output += "Folder scan complete — metadata only"
+        output += "PC game folder analysis complete — read-only; no executable launched and no archive extracted"
         output += "Files=${scan.files.size}, folders=${scan.directoryCount}, duplicate URIs skipped=${scan.duplicateCount}"
-        output += "Installer items=${scan.files.count { it.extension in INSTALLER_EXTENSIONS || folderEntryKind(it).startsWith("installer") }}"
-        output += "No CAB or other file contents were read."
-        if (scan.truncated) output += "Scan limits reached; remaining items were not visited."
-        if (scan.issues.isNotEmpty()) output += "Item errors=${scan.issues.size + scan.suppressedIssueCount}; see Logcat tag $TAG."
+        output += "Categories: ${categoryCounts.entries.joinToString(" | ") { "${it.key}=${it.value}" }}"
+        output += "Candidate headers/signatures probed=${nativeReports.count { it.startsWith("PROBE\t") }}; native archive indexes=${nativeReports.count { it.startsWith("INDEX\t") }}"
+        output += "Per-file prefix reads are capped; full model/audio/script payload decoding is not claimed."
+        if (scan.truncated) output += "Traversal limits reached; remaining items were not visited."
+        if (scan.issues.isNotEmpty()) output += "Item errors=${scan.issues.size + scan.suppressedIssueCount}; see exported report/Logcat $TAG."
         if (scan.files.isEmpty()) output += "No files listed (empty, inaccessible, or unsupported folder)."
 
         scan.files.take(MAX_VISIBLE_FOLDER_ENTRIES).forEach { entry ->
             output += "[${folderEntryKind(entry)}] ${entry.path} — ${formatBytes(entry.sizeBytes)} — .${entry.extension.ifEmpty { "?" }}"
         }
         if (scan.files.size > MAX_VISIBLE_FOLDER_ENTRIES) {
-            output += "… ${scan.files.size - MAX_VISIBLE_FOLDER_ENTRIES} more files logged in Logcat."
+            output += "… ${scan.files.size - MAX_VISIBLE_FOLDER_ENTRIES} more inventory rows are in the exported report."
         }
-        if (nativeReports.isNotEmpty()) {
-            output += "Native metadata validation: ${nativeReports.size} batch(es); details in Logcat."
-        }
+        nativeReports.filter { it.startsWith("PROBE\t") || it.startsWith("INDEX\t") }
+            .take(MAX_VISIBLE_PROBES).forEach(output::add)
+        if (nativeReports.size > MAX_VISIBLE_PROBES) output += "… more bounded probe results are in the exported report."
         if (root == null) output += "SAF root was unavailable; check the selected folder permission."
         return FolderScanOutput(
             screenText = output.joinToString("\n"),
@@ -1564,18 +1552,71 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun folderEntryKind(entry: SafFileEntry): String = when (entry.extension) {
-        "cab" -> "installer CAB (not opened)"
-        "hdr", "inx", "isn", "ini" -> "installer metadata"
-        "exe" -> if (entry.name.equals("setup.exe", true) || entry.name.equals("launch.exe", true))
-            "installer executable" else "executable candidate"
-        "dll" -> if (entry.name.equals("setup.dll", true) || entry.name.equals("issetup.dll", true))
-            "installer component" else "library candidate"
-        "bf" -> "BF candidate"
-        "big" -> "BIG candidate"
-        "fat" -> "FAT candidate"
-        "virtus" -> "Virtus candidate"
-        else -> "other file"
+    private fun probePcFolderCandidates(entries: List<SafFileEntry>): List<String> {
+        val reports = ArrayList<String>()
+        var bytesRead = 0L
+        var probes = 0
+        var indexedArchives = 0
+        val candidates = entries.filter { PcAssetAnalyzer.isProbeCandidate(it.path) }
+            .sortedBy { it.path.lowercase(Locale.ROOT) }
+        for (entry in candidates) {
+            if (probes >= MAX_FOLDER_PROBES || bytesRead >= MAX_FOLDER_PROBE_BYTES) break
+            val maxPrefix = when (PcAssetAnalyzer.category(entry.path)) {
+                PcAssetAnalyzer.Category.CODE -> MAX_PE_PREFIX_BYTES
+                PcAssetAnalyzer.Category.SCRIPT -> MAX_TEXT_PREFIX_BYTES
+                else -> MAX_ASSET_PREFIX_BYTES
+            }
+            val allowed = minOf(maxPrefix.toLong(), MAX_FOLDER_PROBE_BYTES - bytesRead).toInt()
+            if (allowed <= 0 || entry.documentUri.isBlank()) continue
+            try {
+                val prefix = contentResolver.openInputStream(Uri.parse(entry.documentUri))?.use { readPrefix(it, allowed) }
+                    ?: throw IllegalStateException("provider did not open document")
+                bytesRead += prefix.size
+                probes++
+                val probe = PcAssetAnalyzer.inspect(entry.path, prefix, entry.sizeBytes, entry.sizeBytes < 0 || entry.sizeBytes > prefix.size)
+                reports += "PROBE\t${entry.path}\t${probe.oneLine()}"
+
+                if ((entry.extension == "bf" || entry.extension == "virtus") && indexedArchives < MAX_ARCHIVE_INDEX_PROBES) {
+                    indexedArchives++
+                    val index = contentResolver.openFileDescriptor(Uri.parse(entry.documentUri), "r")?.use { pfd ->
+                        nativeInspectBfFd(pfd.fd, pfd.statSize)
+                    } ?: "archive index unavailable: SAF descriptor could not be opened"
+                    reports += "INDEX\t${entry.path}\n${index.replace("\r", " ")}"
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "PC candidate probe failed path=${entry.path}: ${e.javaClass.simpleName}: ${e.message}")
+                reports += "PROBE\t${entry.path}\tprobe_error=${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+            }
+        }
+        if (probes >= MAX_FOLDER_PROBES) reports += "PROBE_LIMIT\tmaximum candidate count reached: $MAX_FOLDER_PROBES"
+        if (bytesRead >= MAX_FOLDER_PROBE_BYTES) reports += "PROBE_LIMIT\tmaximum aggregate prefix reads reached: ${MAX_FOLDER_PROBE_BYTES} bytes"
+        return reports
+    }
+
+    private fun readPrefix(input: java.io.InputStream, limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(limit, 8192))
+        val buffer = ByteArray(minOf(limit, 8192).coerceAtLeast(1))
+        while (out.size() < limit) {
+            val wanted = minOf(buffer.size, limit - out.size())
+            val n = input.read(buffer, 0, wanted)
+            if (n < 0) break
+            if (n == 0) {
+                val one = input.read()
+                if (one < 0) break
+                out.write(one)
+            } else out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun folderEntryKind(entry: SafFileEntry): String {
+        val category = PcAssetAnalyzer.category(entry.path).label
+        return when {
+            entry.extension == "cab" -> "installer cabinet (header probe only)"
+            entry.extension == "hdr" -> "installer header"
+            entry.extension == "exe" && (entry.name.equals("setup.exe", true) || entry.name.equals("launch.exe", true)) -> "installer executable candidate (not run)"
+            else -> category
+        }
     }
 
     override fun onDestroy() {
@@ -1680,6 +1721,13 @@ class MainActivity : ComponentActivity() {
         private const val MAX_INSTALLSHIELD_HEADER_BYTES = 64L * 1024L * 1024L
         private val INSTALLSHIELD_CAB_NAME = Regex("data\\d+\\.cab", RegexOption.IGNORE_CASE)
         private const val NATIVE_SCAN_BATCH_SIZE = 128
+        private const val MAX_FOLDER_PROBES = 1024
+        private const val MAX_FOLDER_PROBE_BYTES = 16L * 1024L * 1024L
+        private const val MAX_PE_PREFIX_BYTES = 1024 * 1024
+        private const val MAX_TEXT_PREFIX_BYTES = 8 * 1024
+        private const val MAX_ASSET_PREFIX_BYTES = 4 * 1024
+        private const val MAX_ARCHIVE_INDEX_PROBES = 8
+        private const val MAX_VISIBLE_PROBES = 80
         private val INSTALLER_EXTENSIONS = setOf("cab", "hdr", "inx", "isn", "ini", "bin")
 
         init {

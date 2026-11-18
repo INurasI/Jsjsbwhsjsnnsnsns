@@ -1,6 +1,10 @@
 # Testing
 
-**Status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
+> **Scope correction:** PC Windows release is the active Android-port target; PS2 is out of scope. The historical PS2 tests and device observations below are retained as records only and are not acceptance evidence for the PC port.
+
+**Current PC status:** The app's one-tap SAF folder action inventories files and groups executable/code, archive, model/animation, texture, audio, video, script/config and opaque-data candidates. It reads bounded prefixes (1 MiB for PE candidates, 8 KiB text, 4 KiB other candidates; 16 MiB aggregate), reports fixed signatures and limited PE facts, and tries at most eight safe BF/Virtus metadata index probes. It does not decode complete models, audio, videos or scripts, and does not execute or extract files. The user-provided InstallShield 12 header has only been read as a bounded prefix; full CAB indexing remains disabled pending complete parser bounds validation. Kotlin unit tests cover classification/signature behavior; host Unshield malformed-header tests pass. Do not interpret legacy PS2 green builds as PC gameplay validation.
+
+**Historical PS2 status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
 Latest APK: [TMNT Android debug preview 127](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43818591962).
 

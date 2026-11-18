@@ -29,6 +29,7 @@ class SafTreeScannerTest {
         assertEquals(setOf("Sound/data1.cab", "setup.exe"), result.files.map { it.path }.toSet())
         assertEquals("cab", result.files.first { it.name == "data1.cab" }.extension)
         assertEquals(650_000_000L, result.files.first { it.name == "data1.cab" }.sizeBytes)
+        assertEquals("content://tree/cab", result.files.first { it.name == "data1.cab" }.documentUri)
         assertFalse(result.truncated)
     }
 
@@ -89,7 +90,7 @@ class SafTreeScannerTest {
 
     @Test fun exportedLogContainsEveryMetadataFieldAndErrorsWithoutTreeUris() {
         val result = SafScanResult(
-            files = listOf(SafFileEntry("Sound/sound.big", "sound.big", 1024, "big")),
+            files = listOf(SafFileEntry("Sound/sound.big", "sound.big", 1024, "big", "content://private/tree/item")),
             issues = listOf(SafScanIssue("Support", "listFiles", "Permission denied")),
             directoryCount = 3,
             duplicateCount = 1,
