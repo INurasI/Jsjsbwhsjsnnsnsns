@@ -95,10 +95,12 @@ int main(int argc, char** argv) {
     std::array<std::map<uint32_t, uint32_t>, 32> dwords92{};
     uint32_t header92Candidates = 0, header92Readable = 0, header92Short = 0;
     uint32_t mgbMagic = 0, mgbMagic5 = 0, mgbHeaderRead = 0, mgbSentinelMatches = 0;
-    uint32_t mgbPreambleParsed = 0, mgbReservedZeros = 0, mgbNamePathMatches = 0, mgbPlausibleDimensions = 0;
+    uint32_t mgbPreambleParsed = 0, mgbReservedZeros = 0, mgbNamePathMatches = 0;
+    uint32_t mgbNameLengthMatches = 0, mgbPlausibleDimensions = 0;
     uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
+    std::map<uint32_t, uint32_t> mgbNameOffsets;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> mgbDimensions;
     std::vector<std::string> mgbPreambleExamples;
     std::map<uint32_t, uint32_t> mftHeaderWords, mftPayloadSizes;
@@ -160,29 +162,36 @@ int main(int argc, char** argv) {
                     ++mgbNameLengths[nameLength];
                     ++mgbFlags[mgbPrefix[13]];
                     if (mgbPrefix[15] == 0 && mgbPrefix[16] == 0) ++mgbReservedZeros;
-                    const size_t dimensionsOffset = 17 + nameLength;
-                    if (dimensionsOffset + 4 <= mgbPrefix.size()) {
-                        const std::string internalName(reinterpret_cast<const char*>(mgbPrefix.data() + 17), nameLength);
-                        const uint32_t width = uint32_t(mgbPrefix[dimensionsOffset]) |
-                                               (uint32_t(mgbPrefix[dimensionsOffset + 1]) << 8);
-                        const uint32_t height = uint32_t(mgbPrefix[dimensionsOffset + 2]) |
-                                                (uint32_t(mgbPrefix[dimensionsOffset + 3]) << 8);
-                        ++mgbPreambleParsed;
-                        ++mgbDimensions[{width, height}];
-                        if (width > 0 && height > 0 && width <= 4096 && height <= 4096) ++mgbPlausibleDimensions;
-                        std::string expectedName = entry.name;
-                        const size_t dot = expectedName.find_last_of('.');
-                        if (dot != std::string::npos) expectedName.resize(dot);
-                        const size_t underscore = expectedName.find('_');
-                        if (underscore != std::string::npos) {
-                            expectedName = expectedName.substr(underscore + 1);
-                            if (expectedName.compare(0, 3, "EU_") == 0) expectedName.erase(0, 3);
-                            if (expectedName == internalName) ++mgbNamePathMatches;
-                        }
-                        if (mgbPreambleExamples.size() < 24) {
-                            mgbPreambleExamples.push_back(entry.path + ": internal=`" + internalName + "`, " +
-                                std::to_string(width) + "x" + std::to_string(height) +
-                                (expectedName == internalName ? ", name/path match" : ", name/path differs"));
+                    std::string expectedName = entry.name;
+                    const size_t dot = expectedName.find_last_of('.');
+                    if (dot != std::string::npos) expectedName.resize(dot);
+                    const size_t underscore = expectedName.find('_');
+                    if (underscore != std::string::npos) {
+                        expectedName = expectedName.substr(underscore + 1);
+                        if (expectedName.compare(0, 3, "EU_") == 0) expectedName.erase(0, 3);
+                    }
+                    const std::vector<uint8_t> nameBytes(expectedName.begin(), expectedName.end());
+                    const auto nameFound = std::search(mgbPrefix.begin(), mgbPrefix.end(), nameBytes.begin(), nameBytes.end());
+                    if (!expectedName.empty() && nameFound != mgbPrefix.end()) {
+                        const size_t nameOffset = static_cast<size_t>(nameFound - mgbPrefix.begin());
+                        ++mgbNamePathMatches;
+                        ++mgbNameOffsets[static_cast<uint32_t>(nameOffset)];
+                        if (nameLength == expectedName.size()) ++mgbNameLengthMatches;
+                        const size_t dimensionsOffset = nameOffset + expectedName.size();
+                        if (dimensionsOffset + 4 <= mgbPrefix.size()) {
+                            const uint32_t width = uint32_t(mgbPrefix[dimensionsOffset]) |
+                                                   (uint32_t(mgbPrefix[dimensionsOffset + 1]) << 8);
+                            const uint32_t height = uint32_t(mgbPrefix[dimensionsOffset + 2]) |
+                                                    (uint32_t(mgbPrefix[dimensionsOffset + 3]) << 8);
+                            ++mgbPreambleParsed;
+                            ++mgbDimensions[{width, height}];
+                            if (width > 0 && height > 0 && width <= 4096 && height <= 4096) ++mgbPlausibleDimensions;
+                            if (mgbPreambleExamples.size() < 24) {
+                                mgbPreambleExamples.push_back(entry.path + ": name=`" + expectedName + "` at +" +
+                                    std::to_string(nameOffset) + ", " + std::to_string(width) + "x" +
+                                    std::to_string(height) + (nameLength == expectedName.size() ?
+                                        ", byte +14 matches name length" : ", byte +14 differs from name length"));
+                            }
                         }
                     }
                     const bool sizeSampleExists = std::any_of(mgbDumpSamples.begin(), mgbDumpSamples.end(),
@@ -332,7 +341,7 @@ int main(int argc, char** argv) {
               << "- `.mgb` entries with five-byte `MAGMA` prefix: " << mgbMagic5 << '/' << extensions[".mgb"] << "\n"
               << "- `.mft` entries with `Magma Font` signature: " << mftMagic << '/' << extensions[".mft"] << "\n";
     std::cout << "\n## MGB observed preamble (not a complete format decoder)\n\n"
-              << "A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5, but describes a different build/version and a type-table count at +14. Here +14 is tested instead as an internal-name length, +15/+16 as zero bytes, the name at +17, and two following little-endian 16-bit dimensions. This is only a corpus-validated preamble hypothesis, not a full MGB decoder. "
+              << "A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5, but describes a different build/version and a type-table count at +14. For TMNT, this probe correlates byte +14 with the internal-name length, bytes +15/+16 with zeros, locates the name by matching the locale-stripped archive basename, and checks the two following little-endian 16-bit values as dimensions. This is only a corpus-validated preamble hypothesis, not a full MGB decoder. "
               << "[Reference](https://github.com/jbebe/farcry-sdk/blob/8cc0d69850aa8506c35e4cbe35236ae16a8892f8/docs/docs/file-formats/mgb.md).\n\n"
               << "- MGB entries with 128-byte prefixes read: " << mgbHeaderRead << '/' << extensions[".mgb"] << "\n"
               << "- Sentinel bytes `CD 00 00 AB` at +5: " << mgbSentinelMatches << "\n"
@@ -343,8 +352,11 @@ int main(int argc, char** argv) {
     std::cout << "- Byte values at +14 (candidate internal-name lengths):\n";
     for (const auto& [value, count] : mgbNameLengths) std::cout << "  - " << value << ": " << count << "\n";
     std::cout << "- Entries with zero bytes at +15 and +16: " << mgbReservedZeros << "\n"
-              << "- Bounded name/dimension preambles parsed: " << mgbPreambleParsed << "\n"
-              << "- Internal names matching locale-stripped archive basenames: " << mgbNamePathMatches << "\n"
+              << "- Embedded name text matching locale-stripped archive basenames: " << mgbNamePathMatches << "\n"
+              << "- Byte +14 equaling matched name length: " << mgbNameLengthMatches << "\n"
+              << "- Matched name offsets:\n";
+    for (const auto& [offset, count] : mgbNameOffsets) std::cout << "  - +" << offset << ": " << count << "\n";
+    std::cout << "- Bounded name/dimension preambles parsed: " << mgbPreambleParsed << "\n"
               << "- Dimensions in range 1..4096 on both axes: " << mgbPlausibleDimensions << "\n"
               << "- Dimension pairs:\n";
     for (const auto& [dimensions, count] : mgbDimensions) {
