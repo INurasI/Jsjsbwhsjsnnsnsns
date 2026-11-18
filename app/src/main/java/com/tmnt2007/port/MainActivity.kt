@@ -1558,7 +1558,7 @@ class MainActivity : ComponentActivity() {
         var probes = 0
         var indexedArchives = 0
         val candidates = entries.filter { PcAssetAnalyzer.isProbeCandidate(it.path) }
-            .sortedBy { it.path.lowercase(Locale.ROOT) }
+            .sortedWith(compareBy<SafFileEntry>({ PcAssetAnalyzer.probePriority(it.path) }, { it.path.lowercase(Locale.ROOT) }))
         for (entry in candidates) {
             if (probes >= MAX_FOLDER_PROBES || bytesRead >= MAX_FOLDER_PROBE_BYTES) break
             val maxPrefix = when (PcAssetAnalyzer.category(entry.path)) {

@@ -14,6 +14,8 @@ class PcAssetAnalyzerTest {
         assertEquals(PcAssetAnalyzer.Category.DATA, PcAssetAnalyzer.category("unknown.qx"))
         assertTrue(PcAssetAnalyzer.isProbeCandidate("Data/level.dat"))
         assertTrue(!PcAssetAnalyzer.isProbeCandidate("misc/unknown.qx"))
+        assertTrue(PcAssetAnalyzer.probePriority("turtles.bf") < PcAssetAnalyzer.probePriority("TMNTGame.exe"))
+        assertTrue(PcAssetAnalyzer.probePriority("Sound/sound.big") < PcAssetAnalyzer.probePriority("d3dx9_32.dll"))
     }
 
     @Test fun recognizesInstallShieldAndReportsOnlyBoundedHeaderFields() {
@@ -32,19 +34,28 @@ class PcAssetAnalyzerTest {
     }
 
     @Test fun readsPeMachineAndOptionalKindWithoutExecuting() {
-        val bytes = ByteArray(0x100)
+        val bytes = ByteArray(0x300)
         bytes[0] = 'M'.code.toByte(); bytes[1] = 'Z'.code.toByte()
         put32(bytes, 0x3c, 0x80)
         bytes[0x80] = 'P'.code.toByte(); bytes[0x81] = 'E'.code.toByte()
         bytes[0x84] = 0x4c; bytes[0x85] = 0x01 // IMAGE_FILE_MACHINE_I386
-        bytes[0x86] = 3
+        bytes[0x86] = 1
         bytes[0x94] = 0xe0.toByte() // optional header size
         bytes[0x98] = 0x0b; bytes[0x99] = 0x01 // PE32
+        put32(bytes, 0xf4, 16) // number of data directories
+        put32(bytes, 0x100, 0x1000) // import table RVA
+        put32(bytes, 0x104, 40)
+        put32(bytes, 0x180, 0x100) // section virtual size
+        put32(bytes, 0x184, 0x1000) // section RVA
+        put32(bytes, 0x188, 0x100) // section raw size
+        put32(bytes, 0x18c, 0x200) // section raw offset
+        put32(bytes, 0x20c, 0x1040) // import DLL name RVA
+        "D3D9.dll".toByteArray().copyInto(bytes, 0x240)
 
         val probe = PcAssetAnalyzer.inspect("TMNT.exe", bytes, 100_000, true)
 
         assertEquals("MZ executable", probe.signature)
-        assertTrue(probe.details.any { it.contains("x86 PE32 sections=3") })
+        assertTrue(probe.details.any { it.contains("x86 PE32 sections=1") && it.contains("imports=D3D9.dll") })
         assertTrue(probe.details.contains("probe_limited=true"))
     }
 

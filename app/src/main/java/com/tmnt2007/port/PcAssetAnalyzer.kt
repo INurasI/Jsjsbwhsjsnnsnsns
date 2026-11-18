@@ -33,13 +33,31 @@ object PcAssetAnalyzer {
     private val opaqueBinaryExt = setOf("dat", "bin", "pak", "res", "pck", "bundle", "rsc", "map")
 
     fun isProbeCandidate(path: String): Boolean {
-        val name = path.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
+        val name = basename(path).lowercase(Locale.ROOT)
         val ext = name.substringAfterLast('.', "")
         return category(path) != Category.DATA || ext in opaqueBinaryExt
     }
 
+    /** Probe order reserves the byte budget for game archives and primary executable first. */
+    fun probePriority(path: String): Int {
+        val name = basename(path).lowercase(Locale.ROOT)
+        val ext = name.substringAfterLast('.', "")
+        return when {
+            ext == "bf" || ext == "virtus" -> 0
+            name == "tmntgame.exe" || name == "tmnt.exe" -> 1
+            ext in setOf("big", "fat", "hdr", "cab") -> 2
+            category(path) == Category.MODEL || category(path) == Category.TEXTURE -> 3
+            ext in opaqueBinaryExt -> 4
+            category(path) == Category.AUDIO -> 5
+            category(path) == Category.SCRIPT -> 6
+            category(path) == Category.VIDEO -> 7
+            category(path) == Category.CODE -> 8
+            else -> 9
+        }
+    }
+
     fun category(path: String): Category {
-        val name = path.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
+        val name = basename(path).lowercase(Locale.ROOT)
         val ext = name.substringAfterLast('.', "")
         return when {
             (ext == "big" || ext == "fat") && path.contains("sound", true) -> Category.AUDIO
@@ -54,7 +72,7 @@ object PcAssetAnalyzer {
         }
     }
 
-    /** Identify only fixed signatures and bounded header metadata supplied by the caller. */
+    /** Identify fixed signatures and bounded header metadata supplied by the caller. */
     fun inspect(path: String, bytes: ByteArray, totalSize: Long, wasTruncated: Boolean): Probe {
         val category = category(path)
         val signature = signature(bytes)
@@ -74,6 +92,8 @@ object PcAssetAnalyzer {
         if (wasTruncated) details += "probe_limited=true"
         return Probe(category, signature, details)
     }
+
+    private fun basename(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
 
     private fun signature(b: ByteArray): String {
         fun starts(vararg values: Int): Boolean = b.size >= values.size && values.indices.all { (b[it].toInt() and 0xff) == values[it] }
@@ -100,18 +120,19 @@ object PcAssetAnalyzer {
 
     private fun inspectPe(b: ByteArray, wasTruncated: Boolean): String {
         if (b.size < 64) return "PE header unavailable: short DOS header"
-        val peOffset = le32(b, 0x3c)
-        if (peOffset < 64 || peOffset > b.size - 24) {
-            return if (wasTruncated) "PE header lies beyond bounded prefix" else "invalid/truncated PE offset=$peOffset"
+        val peOffsetLong = le32(b, 0x3c)
+        if (peOffsetLong < 64 || peOffsetLong > b.size - 24L) {
+            return if (wasTruncated) "PE header lies beyond bounded prefix" else "invalid/truncated PE offset=$peOffsetLong"
         }
-        val p = peOffset.toInt()
-        if (b[p] != 'P'.code.toByte() || b[p + 1] != 'E'.code.toByte() || b[p + 2] != 0.toByte() || b[p + 3] != 0.toByte()) {
+        val pe = peOffsetLong.toInt()
+        if (b[pe] != 'P'.code.toByte() || b[pe + 1] != 'E'.code.toByte() || b[pe + 2] != 0.toByte() || b[pe + 3] != 0.toByte()) {
             return "MZ signature present, PE signature missing"
         }
-        val machine = le16(b, p + 4)
-        val sections = le16(b, p + 6)
-        val optionalSize = le16(b, p + 20)
-        val optionalMagic = if (optionalSize >= 2 && b.size >= p + 26) le16(b, p + 24) else -1
+        val machine = le16(b, pe + 4)
+        val sectionCount = le16(b, pe + 6)
+        val optionalSize = le16(b, pe + 20)
+        val optional = pe + 24
+        val optionalMagic = if (optionalSize >= 2 && optional <= b.size - 2) le16(b, optional) else -1
         val arch = when (machine) {
             0x014c -> "x86"
             0x8664 -> "x86-64"
@@ -124,7 +145,68 @@ object PcAssetAnalyzer {
             0x20b -> "PE32+"
             else -> "PE optional-header unknown"
         }
-        return "$arch $kind sections=$sections (metadata only; not executed)"
+        val imports = readImportNames(b, optional, optionalSize, optionalMagic, sectionCount)
+        return "$arch $kind sections=$sectionCount $imports (metadata only; not executed)"
+    }
+
+    private data class PeSection(val virtualAddress: Long, val virtualSize: Long, val rawOffset: Long, val rawSize: Long)
+
+    private fun readImportNames(b: ByteArray, optional: Int, optionalSize: Int, magic: Int, sectionCount: Int): String {
+        val isPe32 = magic == 0x10b
+        val isPe64 = magic == 0x20b
+        if (!isPe32 && !isPe64) return "imports=unavailable (unknown optional header)"
+        val directoryOffset = if (isPe32) 96 else 112
+        val countOffset = if (isPe32) 92 else 108
+        if (optionalSize < directoryOffset + 16 || optional > b.size - directoryOffset - 16) {
+            return "imports=outside bounded optional header"
+        }
+        if (optional > b.size - countOffset - 4 || le32(b, optional + countOffset) < 2) {
+            return "imports=not declared"
+        }
+        val importRva = le32(b, optional + directoryOffset + 8)
+        if (importRva == 0L) return "imports=none"
+        if (sectionCount !in 1..96) return "imports=section count unsupported ($sectionCount)"
+        val sectionTable = optional + optionalSize
+        if (sectionTable > b.size || sectionCount > (b.size - sectionTable) / 40) {
+            return "imports=section table outside bounded prefix"
+        }
+        val sections = ArrayList<PeSection>(sectionCount)
+        repeat(sectionCount) { i ->
+            val at = sectionTable + i * 40
+            sections += PeSection(le32(b, at + 12), le32(b, at + 8), le32(b, at + 20), le32(b, at + 16))
+        }
+        fun mapRva(rva: Long): Int? {
+            for (section in sections) {
+                val span = maxOf(section.virtualSize, section.rawSize)
+                if (rva >= section.virtualAddress && rva - section.virtualAddress < span) {
+                    val delta = rva - section.virtualAddress
+                    if (delta >= section.rawSize) return null
+                    val offset = section.rawOffset + delta
+                    return offset.takeIf { it >= 0 && it <= b.size - 1L }?.toInt()
+                }
+            }
+            return rva.takeIf { it < b.size }?.toInt()
+        }
+        val importOffset = mapRva(importRva) ?: return "imports=outside bounded file prefix"
+        val names = sortedSetOf<String>(String.CASE_INSENSITIVE_ORDER)
+        var foundTerminator = false
+        for (i in 0 until 64) {
+            val descriptor = importOffset + i * 20
+            if (descriptor > b.size - 20) break
+            val nameRva = le32(b, descriptor + 12)
+            val allZero = (0 until 20).all { b[descriptor + it] == 0.toByte() }
+            if (allZero) { foundTerminator = true; break }
+            val nameOffset = mapRva(nameRva) ?: continue
+            val end = (nameOffset until minOf(b.size, nameOffset + 128)).firstOrNull { b[it] == 0.toByte() } ?: continue
+            if (end == nameOffset) continue
+            val name = String(b, nameOffset, end - nameOffset, Charsets.ISO_8859_1)
+            if (name.all { it.code in 0x20..0x7e }) names += name
+        }
+        return when {
+            names.isNotEmpty() -> "imports=${names.joinToString(",")}" + if (!foundTerminator) " (bounded list)" else ""
+            foundTerminator -> "imports=empty"
+            else -> "imports=not found within bounded prefix"
+        }
     }
 
     private fun inspectText(b: ByteArray, wasTruncated: Boolean): String {
