@@ -66,7 +66,8 @@ int main(int argc, char** argv) {
     std::array<std::map<uint32_t, uint32_t>, 4> dwordsAll{}, dwordsBin{}, dwordsWow{};
     std::array<std::map<uint32_t, uint32_t>, 32> dwords92{};
     uint32_t header92Candidates = 0, header92Readable = 0, header92Short = 0;
-    uint32_t mgbMagic = 0, mftMagic = 0;
+    uint32_t mgbMagic = 0, mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0;
+    std::map<uint32_t, uint32_t> mftHeaderWords, mftPayloadSizes;
     uint32_t wowCandidates = 0, wowParsed = 0, wowMagicMismatch = 0;
     uint32_t readErrors = 0;
     uint64_t payloadBytes = 0, largestPayload = 0;
@@ -75,7 +76,7 @@ int main(int argc, char** argv) {
     struct PrefixDump { uint32_t key; uint32_t size; std::string path; std::vector<uint8_t> bytes; };
     std::map<uint32_t, std::vector<PairCandidate>> prefix92ByKeySuffix, wowByKeySuffix;
     std::map<uint32_t, uint32_t> prefix92Sizes;
-    std::vector<PrefixDump> prefix92DumpSamples;
+    std::vector<PrefixDump> prefix92DumpSamples, mftDumpSamples;
     bool sampledOffset4Variant = false, sampledOffset8Variant = false;
     std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
@@ -101,7 +102,26 @@ int main(int argc, char** argv) {
             }
         }
         if (ext == ".mgb" && prefix.size() >= 4 && std::memcmp(prefix.data(), "MAGM", 4) == 0) ++mgbMagic;
-        if (ext == ".mft" && prefix.size() >= 10 && std::memcmp(prefix.data(), "Magma Font", 10) == 0) ++mftMagic;
+        if (ext == ".mft") {
+            if (prefix.size() >= 10 && std::memcmp(prefix.data(), "Magma Font", 10) == 0) ++mftMagic;
+            ++mftPayloadSizes[entry.payloadSize];
+            if (entry.payloadSize >= 128) {
+                std::vector<uint8_t> mftPrefix;
+                if (reader.readPayloadPrefix(entry, 128, mftPrefix, error) && mftPrefix.size() == 128) {
+                    ++mftHeaderRead;
+                    const uint32_t headerWord = le32(mftPrefix.data() + 11);
+                    ++mftHeaderWords[headerWord];
+                    if (headerWord == 110) ++mftHeaderWord110;
+                    const bool sizeSampleExists = std::any_of(mftDumpSamples.begin(), mftDumpSamples.end(),
+                        [&](const PrefixDump& sample) { return sample.size == entry.payloadSize; });
+                    if (!sizeSampleExists && mftDumpSamples.size() < 8) {
+                        mftDumpSamples.push_back({entry.key, entry.payloadSize, entry.path, mftPrefix});
+                    }
+                } else {
+                    ++readErrors;
+                }
+            }
+        }
         const bool has92Prefix = prefix.size() >= 4 && le32(prefix.data()) == 0x5c;
         if (has92Prefix) {
             ++header92Candidates;
@@ -176,7 +196,7 @@ int main(int argc, char** argv) {
 
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
               << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
-                 "128 bytes for entries beginning with LE32 0x5c, and 184 bytes for named WOW candidates); "
+                 "128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates); "
                  "it does not extract files, decompress payloads, or execute game code.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
@@ -192,6 +212,28 @@ int main(int argc, char** argv) {
     for (const auto& [ext, count] : extensions) std::cout << '|' << ext << '|' << count << "|\n";
     std::cout << "\n- `.mgb` entries with `MAGM` signature: " << mgbMagic << '/' << extensions[".mgb"] << "\n"
               << "- `.mft` entries with `Magma Font` signature: " << mftMagic << '/' << extensions[".mft"] << "\n";
+    std::cout << "\n## MFT bounded header comparison\n\n"
+              << "An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly marks its MFT layout partial and not general. This section tests that one field only; it does not assume TMNT uses that layout. "
+              << "[Reference](https://github.com/DarkArshyn/OpenJade/blob/3ae325df70f597e0ba9b997384eee7a99cd191f9/docs/formats/MFT.md).\n\n"
+              << "- MFT entries with at least 128 bytes read: " << mftHeaderRead << '/' << extensions[".mft"] << "\n"
+              << "- Entries with LE32 at +11 equal to 110: " << mftHeaderWord110 << "\n"
+              << "- LE32 values at +11:\n";
+    for (const auto& [word, count] : mftHeaderWords) {
+        std::cout << "  - 0x" << std::hex << word << std::dec << ": " << count << "\n";
+    }
+    std::cout << "- MFT payload-size counts:\n";
+    for (const auto& [size, count] : mftPayloadSizes) std::cout << "  - " << size << " bytes: " << count << "\n";
+    for (const auto& sample : mftDumpSamples) {
+        std::cout << "\n### MFT 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
+        for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
+            std::cout << std::hex << std::setw(4) << std::setfill('0') << offset << ":";
+            for (size_t i = offset; i < std::min(offset + 16, sample.bytes.size()); ++i) {
+                std::cout << ' ' << std::setw(2) << unsigned(sample.bytes[i]);
+            }
+            std::cout << std::dec << std::setfill(' ') << '\n';
+        }
+        std::cout << "```\n";
+    }
 
     auto printWordStats = [](const char* title, const std::array<std::map<uint32_t, uint32_t>, 4>& stats) {
         std::cout << "\n### " << title << "\n\n| Little-endian word offset | Value | Count |\n|---:|---:|---:|\n";
