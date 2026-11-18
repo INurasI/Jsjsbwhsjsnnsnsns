@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for entries beginning with LE32 0x5c, and 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
 
 ## Index validation
 
@@ -148,6 +148,94 @@ This report reads index metadata and bounded payload prefixes (16 bytes per entr
 |12|0xffc09900|747|
 |12|0xc0990000|1|
 
+## Bounded 128-byte prefix statistics for LE32 0x5c candidates
+
+These are byte-pattern observations only; 0x5c is not asserted to be a header-size field.
+
+- Entries with first little-endian word 0x5c: 748
+- Candidates with at least 128 payload bytes read: 748
+- Candidates shorter than 128 bytes: 0
+
+| Offset | Little-endian value | Count |
+|---:|---:|---:|
+|0|0x5c|748|
+|4|0x51|744|
+|4|0x50|3|
+|4|0x52|1|
+|8|0xd|747|
+|8|0xe|1|
+|12|0xffc09900|748|
+|16|0x14dee|2|
+|16|0x7d0ee|2|
+|16|0x1452ee|2|
+|16|0x4ee|1|
+|16|0x30ee|1|
+|20|0x102e|195|
+|20|0x10a8|109|
+|20|0x102b|60|
+|20|0x1028|55|
+|20|0x1049|38|
+|24|0x16c00|745|
+|24|0x18c00|2|
+|24|0x14c9900|1|
+|28|0x103|745|
+|28|0x2|2|
+|28|0x10300|1|
+|32|0x387a00|745|
+|32|0x8300387a|2|
+|32|0x387a0000|1|
+|36|0x78742e83|745|
+|36|0x6d78742e|2|
+|36|0x742e8300|1|
+|40|0x32dc6d|745|
+|40|0x830032dc|2|
+|40|0x32dc6d78|1|
+|44|0x72622e83|745|
+|44|0x6172622e|2|
+|44|0x622e8300|1|
+|48|0x3cc0e61|745|
+|48|0x7c03cc0e|2|
+|48|0xcc0e6172|1|
+|52|0x60b027c|744|
+|52|0x60b02|2|
+|52|0x607027c|1|
+|52|0xb027c03|1|
+|56|0x43000000|745|
+|56|0x6f430000|2|
+|56|0x6|1|
+|60|0x6f6d6d6f|745|
+|60|0x6e6f6d6d|2|
+|60|0x6d6d6f43|1|
+|64|0x5f6e|744|
+|64|0x5f|2|
+|64|0x6556e|1|
+|64|0x5f6e6f|1|
+|68|0x6403e400|744|
+|68|0x56403e4|3|
+|68|0x3e40000|1|
+|72|0x7036405|744|
+|72|0x54070364|3|
+|72|0x3640564|1|
+|76|0x5f435254|744|
+|76|0x505f4352|3|
+|76|0x43525407|1|
+|80|0x154350|744|
+|80|0x1543|3|
+|80|0x1543505f|1|
+|84|0x110000|744|
+|84|0x1100|3|
+|84|0x11000000|1|
+|88|0x0|748|
+|92|0x0|748|
+|96|0x0|748|
+|100|0x0|748|
+|104|0x0|748|
+|108|0x0|748|
+|112|0x0|748|
+|116|0x0|748|
+|120|0x0|748|
+|124|0x0|748|
+
 ## First four payload-byte frequencies
 
 | Bytes | Count |
@@ -281,30 +369,50 @@ This report reads index metadata and bounded payload prefixes (16 bytes per entr
 - Expected `.wow` v3 headers parsed: 0
 - WOW magic mismatches: 748
 
-## Named geometry, material, and world candidates (first 16 payload bytes only)
+## Named geometry, material, and world candidates plus 0x5c-prefix samples (first 16 payload bytes only)
 
 | Entry | Key | Bytes | Path | First 16 bytes | Probe |
 |---:|---:|---:|---|---|---|
 |7|0xff04152c|22524|ROOT/NinjaBond_Manager_wow_ff04152c.bin|2d cd 01 00 b3 56 00 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|8|0xfd14152b|2044|ROOT/_fd14152b.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |9|0xff0417cd|69628|ROOT/Weapons_wow_ff0417cd.bin|00 00 02 00 2a 08 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|10|0xfd1417cc|2044|ROOT/_fd1417cc.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |11|0xff04814f|1519612|ROOT/Enemy_PDragon_wow_ff04814f.bin|00 00 02 00 33 20 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|12|0xfd14814e|2044|ROOT/_fd14814e.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |13|0xff048bb2|761852|ROOT/Enemy_BlackGator_wow_ff048bb2.bin|00 00 02 00 97 28 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|14|0xfd148bb1|2044|ROOT/_fd148bb1.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |15|0xff048c30|1120252|ROOT/Enemy_JungleMilitia_wow_ff048c30.bin|00 00 02 00 1e 3d 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|16|0xfd148c2f|2044|ROOT/_fd148c2f.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |17|0xff044036|980988|ROOT/Enemy_Shredder_wow_ff044036.bin|00 00 02 00 07 27 01 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|18|0xfd144034|2044|ROOT/_fd144034.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |19|0xff044fe3|131068|ROOT/CH_VincentOuellet_wow_ff044fe3.bin|00 00 02 00 c6 ac 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|20|0xfd144fe1|2044|ROOT/_fd144fe1.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |21|0xff057f12|16380|ROOT/Enemies_Manager_wow_ff057f12.bin|ab fc 00 00 d5 3e 00 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|22|0xfd157f11|2044|ROOT/_fd157f11.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |23|0xff0583c2|698364|ROOT/Boss_Bigfoot_wow_ff0583c2.bin|00 00 02 00 cc d6 00 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|24|0xfd1583c1|2044|ROOT/_fd1583c1.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |25|0xff05973d|38908|ROOT/0999_Yeti_GFX_wow_ff05973d.bin|48 bc 00 00 31 90 00 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|26|0xfd15973c|2044|ROOT/_fd15973c.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |27|0xff05a7e5|1173500|ROOT/Boss_Mono_wow_ff05a7e5.bin|00 00 02 00 56 4e 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|28|0xfd15a7e4|2044|ROOT/_fd15a7e4.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |29|0xff05b726|2078716|ROOT/2108_FinalBattle_wow_ff05b726.bin|00 00 02 00 fc 70 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|30|0xfd15b725|2044|ROOT/_fd15b725.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |31|0xff05f478|208892|ROOT/CH_JPHDavidR_wow_ff05f478.bin|00 00 02 00 e6 b5 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|32|0xfd15f476|2044|ROOT/_fd15f476.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |33|0xff0527d8|4092|ROOT/Visual_Manager_wow_ff0527d8.bin|c6 31 00 00 ab 0c 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|34|0xfd1527d6|2044|ROOT/_fd1527d6.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |35|0xff0737ef|747516|ROOT/Ccarl_wow_ff0737ef.bin|00 00 02 00 e9 3b 01 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|36|0xfd1737ee|2044|ROOT/_fd1737ee.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |37|0xff073dca|126972|ROOT/CH_FogOfWar_wow_ff073dca.bin|00 00 02 00 eb bc 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|38|0xfd173dc8|2044|ROOT/_fd173dc8.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |39|0xff096ad5|126972|ROOT/GameInterface_Manager_wow_ff096ad5.bin|00 00 02 00 e6 7c 00 00 0f b0 00 00 00 99 c0 ff|WOW magic mismatch|
+|40|0xfd196ad4|2044|ROOT/_fd196ad4.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |41|0xff0b47f6|243708|ROOT/CH_DropDownFrenzy_wow_ff0b47f6.bin|00 00 02 00 3e 6f 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|42|0xfd1b47f4|2044|ROOT/_fd1b47f4.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |43|0xff0fe2d4|2430972|ROOT/StartMenu_wow_ff0fe2d4.bin|00 00 02 00 64 6e 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|44|0xfd1fe2d3|2044|ROOT/_fd1fe2d3.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |45|0xff000be7|1171452|ROOT/0708_Jungle_wow_ff000be7.bin|00 00 02 00 0b ae 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
+|46|0xfd100be6|2044|ROOT/_fd100be6.bin|5c 00 00 00 51 00 00 00 0d 00 00 00 00 99 c0 ff|LE32-at-zero-is-0x5c; bounded-prefix-stats|
 |47|0xff000bed|1118204|ROOT/0709_Jungle_wow_ff000bed.bin|00 00 02 00 00 b5 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
 |49|0xff000bf3|854012|ROOT/0710_Jungle_wow_ff000bf3.bin|00 00 02 00 e3 a1 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
 |51|0xff000bff|1116156|ROOT/0707_Jungle_wow_ff000bff.bin|00 00 02 00 f9 bb 00 00 0f b4 00 00 00 99 c0 ff|WOW magic mismatch|
