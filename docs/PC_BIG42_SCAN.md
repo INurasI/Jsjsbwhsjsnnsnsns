@@ -129,39 +129,158 @@ A Far Cry 2 Magma UI note shares the five-byte `MAGMA` magic and sentinel at +5,
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-- Printable UTF-16LE string runs (heuristic): 11222
-  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/ENG_EU_H_Tutorial_400.mgb @ 569: I]cw
+- Printable UTF-16LE string runs (heuristic): 7570
+- MGB files with at least one candidate text run: 70
+  - ROOT/ENG_Common.mgb: 84 runs
+  - ROOT/ENG_EU_Common.mgb: 84 runs
+  - ROOT/ENG_EU_F_Big.mgb: 64 runs
+  - ROOT/ENG_EU_H_Messag.mgb: 24 runs
+  - ROOT/ENG_EU_H_Tutorial.mgb: 16 runs
+  - ROOT/ENG_EU_H_Tutorial_400.mgb: 1 runs
+  - ROOT/ENG_EU_TRC_PC.mgb: 15 runs
+  - ROOT/ENG_EU__Credits.mgb: 664 runs
+  - ROOT/ENG_EU__Menus.mgb: 66 runs
+  - ROOT/ENG_EU__Pause.mgb: 4 runs
+  - ROOT/ENG_F_Big.mgb: 64 runs
+  - ROOT/ENG_H_Messag.mgb: 25 runs
+  - ROOT/ENG_H_Tutorial.mgb: 16 runs
+  - ROOT/ENG_H_Tutorial_400.mgb: 1 runs
+  - ROOT/ENG_TRC_PC.mgb: 15 runs
+  - ROOT/ENG__Credits.mgb: 664 runs
+  - ROOT/ENG__Menus.mgb: 66 runs
+  - ROOT/ENG__Pause.mgb: 5 runs
+  - ROOT/FRE_Common.mgb: 106 runs
+  - ROOT/FRE_EU_Common.mgb: 106 runs
+  - ROOT/FRE_EU_F_Big.mgb: 72 runs
+  - ROOT/FRE_EU_H_Messag.mgb: 29 runs
+  - ROOT/FRE_EU_H_Tutorial.mgb: 20 runs
+  - ROOT/FRE_EU_H_Tutorial_400.mgb: 1 runs
+  - ROOT/FRE_EU_TRC_PC.mgb: 45 runs
+  - ROOT/FRE_EU__Credits.mgb: 702 runs
+  - ROOT/FRE_EU__Menus.mgb: 76 runs
+  - ROOT/FRE_EU__Pause.mgb: 6 runs
+  - ROOT/FRE_F_Big.mgb: 72 runs
+  - ROOT/FRE_H_Messag.mgb: 29 runs
+  - ROOT/FRE_H_Tutorial.mgb: 20 runs
+  - ROOT/FRE_H_Tutorial_400.mgb: 1 runs
+  - ROOT/FRE_TRC_PC.mgb: 45 runs
+  - ROOT/FRE__Credits.mgb: 702 runs
+  - ROOT/FRE__Menus.mgb: 76 runs
+  - ROOT/FRE__Pause.mgb: 6 runs
+  - ROOT/GER_Common.mgb: 99 runs
+  - ROOT/GER_F_Big.mgb: 68 runs
+  - ROOT/GER_H_Messag.mgb: 26 runs
+  - ROOT/GER_H_Tutorial.mgb: 20 runs
+  - ROOT/GER_H_Tutorial_400.mgb: 1 runs
+  - ROOT/GER_TRC_PC.mgb: 33 runs
+  - ROOT/GER__Credits.mgb: 678 runs
+  - ROOT/GER__Menus.mgb: 67 runs
+  - ROOT/GER__Pause.mgb: 4 runs
+  - ROOT/ITA_F_Big.mgb: 30 runs
+  - ROOT/ITA_H_Messag.mgb: 13 runs
+  - ROOT/ITA__Credits.mgb: 476 runs
+  - ROOT/ITA__Menus.mgb: 19 runs
+  - ROOT/ITA__Pause.mgb: 1 runs
+  - ROOT/SPA_Common.mgb: 93 runs
+  - ROOT/SPA_EU_Common.mgb: 93 runs
+  - ROOT/SPA_EU_F_Big.mgb: 75 runs
+  - ROOT/SPA_EU_H_Main.mgb: 1 runs
+  - ROOT/SPA_EU_H_Messag.mgb: 27 runs
+  - ROOT/SPA_EU_H_Tutorial.mgb: 16 runs
+  - ROOT/SPA_EU_H_Tutorial_400.mgb: 1 runs
+  - ROOT/SPA_EU_TRC_PC.mgb: 26 runs
+  - ROOT/SPA_EU__Credits.mgb: 706 runs
+  - ROOT/SPA_EU__Menus.mgb: 73 runs
+  - ROOT/SPA_EU__Pause.mgb: 4 runs
+  - ROOT/SPA_F_Big.mgb: 75 runs
+  - ROOT/SPA_H_Main.mgb: 1 runs
+  - ROOT/SPA_H_Messag.mgb: 27 runs
+  - ROOT/SPA_H_Tutorial.mgb: 16 runs
+  - ROOT/SPA_H_Tutorial_400.mgb: 1 runs
+  - ROOT/SPA_TRC_PC.mgb: 26 runs
+  - ROOT/SPA__Credits.mgb: 706 runs
+  - ROOT/SPA__Menus.mgb: 72 runs
+  - ROOT/SPA__Pause.mgb: 4 runs
   - ROOT/ENG_EU_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/FRE_EU_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/FRE_EU_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/SPA_EU_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/SPA_EU_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/ITA_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/ITA_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/ITA_H_Tutorial_400.mgb @ 569: I]cw
-  - ROOT/GER_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/GER_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/GER_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/GER_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/ENG_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/ENG_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/ENG_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/ENG_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/FRE_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/FRE_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/FRE_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/FRE_H_Tutorial_400.mgb @ 1609: Cornering
-  - ROOT/SPA_H_Tutorial_400.mgb @ 465: I]cw
-  - ROOT/SPA_H_Tutorial_400.mgb @ 517: I]cw
-  - ROOT/SPA_H_Tutorial_400.mgb @ 569: I]cw
   - ROOT/SPA_H_Tutorial_400.mgb @ 1609: Cornering
   - ROOT/ENG_EU_TRC_PC.mgb @ 309: Controller unplugged. Please insert a controller in port 1 and press start to continue
+  - ROOT/ENG_EU_TRC_PC.mgb @ 489: Do you want to save?
+  - ROOT/ENG_EU_TRC_PC.mgb @ 537: Insufficient free space on your hard drive. TMNT requires 276 KB of free space to save data.
+  - ROOT/ENG_EU_TRC_PC.mgb @ 865: Saved data error!
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1013: Autosave has been disabled. You can re-enable it manually through the OPTIONS menu.
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1483: Are you sure you wish to save to this game file?
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1587: Do you wish to continue without saving?
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1673: This TMNT game file already exists. Do you want to overwrite it?
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1809: Save failed!
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1841: Save successful
+  - ROOT/ENG_EU_TRC_PC.mgb @ 1979: Are you sure you wish to load this game file?
+  - ROOT/ENG_EU_TRC_PC.mgb @ 2077: This TMNT game file could not be found on your hard drive.
+  - ROOT/ENG_EU_TRC_PC.mgb @ 2201: Load failed! The data on this TMNT game file may be corrupted.
+  - ROOT/ENG_EU_TRC_PC.mgb @ 2333: Load successful
+  - ROOT/ENG_EU_TRC_PC.mgb @ 2371: Load failed!
+  - ROOT/FRE_EU_TRC_PC.mgb @ 309: La manette a 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 347: branch
+  - ROOT/FRE_EU_TRC_PC.mgb @ 361: e. Veuillez brancher la manette dans le port 1 et appuyer sur start pour continuer.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 535: Voulez-vous vraiment sauvegarder?
+  - ROOT/FRE_EU_TRC_PC.mgb @ 609: Espace disque insuffisant. TMNT requiert 276 KB d'espace libre pour sauvegarde les donn
+  - ROOT/FRE_EU_TRC_PC.mgb @ 803: rification des donn
+  - ROOT/FRE_EU_TRC_PC.mgb @ 843: es sauvegard
+  - ROOT/FRE_EU_TRC_PC.mgb @ 869: es, ne pas r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 895: initialiser ou 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 927: teindre le PC.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 963: Erreur de sauvegarde!
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1013: Auto-sauvegarde en cours. Ne pas r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1083: initialiser ou 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1115: teindre le PC.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1151: L'Auto-sauvegarde a 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1203: sactiv
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1217: e. Il est possible de r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1265: activer manuellement l'Auto-sauvegarde depuis le menu OPTIONS.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1397: La sauvegarde automatique a 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1459:  activ
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1485: teignez pas le PC quand l'icone en forme de disque appara
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1613: Sauvegarde en cours. Ne pas r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1673: initialiser ou 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1705: teindre le PC.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1741: Voulez-vous vraiment sauvegarder sur ce fichier?
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1845: Continuer sans sauvegarder?
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1907: Ce fichier de jeu TMNT existe d
+  - ROOT/FRE_EU_TRC_PC.mgb @ 1981: craser le fichier?
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2027: chec de la sauvegarde!
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2079: Sauvegarde r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2123: Chargement des donn
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2163: es. Ne pas r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2189: initialiser ou 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2221: teindre le PC.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2257: Voulez-vous vraiment charger cette partie?
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2349: Impossible de trouver le fichier de sauvegarde TMNT sur le disque dur.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2499: chec du chargement! Les donn
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2557: es de ce fichier TMNT sont peut-
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2623: tre corrompues.
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2661: Chargement r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2703: Le chargement a 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2757: Chargement des donn
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2797: es. Ne pas r
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2823: initialiser ou 
+  - ROOT/FRE_EU_TRC_PC.mgb @ 2855: teindre le PC.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 309: Mando desconectado. Inserta un mando en el puerto 1 y pulsa Start para continuar.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 481: Quieres guardar?
+  - ROOT/SPA_EU_TRC_PC.mgb @ 521: No hay suficiente espacio libre en tu disco duro. TMNT necesita 276 KB de espacio libre para guardar datos.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 743: Comprobando coherencia de datos guardados, no reinicies ni apagues tu PC.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 899: Error en datos guardados!
+  - ROOT/SPA_EU_TRC_PC.mgb @ 957: Autoguardando datos. No reinicies ni apagues tu PC.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1067: Se ha desactivado el autoguardado. Si quieres volver a activarlo deber
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1209: s hacerlo manualmente desde el men
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1279:  de opciones.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1313: Se ha activado el guardado autom
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1379: tico. No reinicies ni apagues tu PC mientras el icono de bloc y bol
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1515: grafo aparezca.
+  - ROOT/SPA_EU_TRC_PC.mgb @ 1553: Guardando datos. No reinicies ni apagues tu PC.
 
 ### MGB 128-byte prefix sample: `ROOT/ENG_EU_H_Tutorial_400.mgb` (4092 bytes)
 
