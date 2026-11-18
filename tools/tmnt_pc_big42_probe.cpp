@@ -120,7 +120,8 @@ int main(int argc, char** argv) {
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes;
     std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
-    std::vector<std::string> mgbPathExamples, mgbUtf16Examples;
+    std::map<std::string, std::vector<std::string>> mgbPathExamples;
+    std::vector<std::string> mgbUtf16Examples;
     uint32_t mgbUtf16Runs = 0, mgbUtf16LengthPrefixed = 0;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> mgbDimensions;
@@ -241,7 +242,9 @@ int main(int argc, char** argv) {
                                 loweredRun.compare(loweredRun.size() - extensionLength, extensionLength, extension) == 0) {
                                 ++mgbPathExtensions[extension];
                                 mgbReferencedNames[{extension, logicalResourceName(asciiRun)}]++;
-                                if (mgbPathExamples.size() < 32) mgbPathExamples.push_back(entry.path + ": " + asciiRun);
+                                if (mgbPathExamples[extension].size() < 8) {
+                                    mgbPathExamples[extension].push_back(entry.path + ": " + asciiRun);
+                                }
                                 break;
                             }
                         }
@@ -480,9 +483,11 @@ int main(int argc, char** argv) {
     for (const auto& [size, count] : mgbPayloadSizes) std::cout << "  - " << size << " bytes: " << count << '\n';
     std::cout << "\nThe payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.tga` references) and candidate UTF-16LE UI text; many candidate strings have a preceding 32-bit value matching their code-unit count. This supports the presence of internal resource references and length-associated text, but does not reveal record boundaries, pointer semantics, compression, or the complete MGB layout. The heuristics are not used by the runtime reader.\n\n"
               << "- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): " << mgbFullReads << "\n";
-    for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
-    if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
-    for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
+    for (const auto& [extension, count] : mgbPathExtensions) {
+        std::cout << "  - " << extension << ": " << count << " strings\n";
+        for (const auto& example : mgbPathExamples[extension]) std::cout << "    - " << example << "\n";
+    }
+    if (mgbPathExtensions.empty()) std::cout << "  - no matching path-like strings found\n";
     std::cout << "- Basename correlations for embedded resource references (locale prefixes stripped):\n";
     for (const auto& [extension, distinctNames] : referenceNameCounts) {
         std::cout << "  - " << extension << ": " << matchedNameCounts[extension] << '/' << distinctNames
