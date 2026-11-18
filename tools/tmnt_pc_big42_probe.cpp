@@ -94,8 +94,10 @@ int main(int argc, char** argv) {
     std::array<std::map<uint32_t, uint32_t>, 4> dwordsAll{}, dwordsBin{}, dwordsWow{};
     std::array<std::map<uint32_t, uint32_t>, 32> dwords92{};
     uint32_t header92Candidates = 0, header92Readable = 0, header92Short = 0;
-    uint32_t mgbMagic = 0, mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
+    uint32_t mgbMagic = 0, mgbMagic5 = 0, mgbHeaderRead = 0, mgbSentinelMatches = 0, mgbTableSpans = 0;
+    uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0;
+    std::map<uint32_t, uint32_t> mgbVersions, mgbTypeCounts, mgbPayloadSizes, mgbFlags;
     std::map<uint32_t, uint32_t> mftHeaderWords, mftPayloadSizes;
     std::map<std::string, uint32_t> mftSfntSignatures;
     std::vector<std::string> mftSfntExamples, mftSfntValidationExamples;
@@ -107,7 +109,7 @@ int main(int argc, char** argv) {
     struct PrefixDump { uint32_t key; uint32_t size; std::string path; std::vector<uint8_t> bytes; };
     std::map<uint32_t, std::vector<PairCandidate>> prefix92ByKeySuffix, wowByKeySuffix;
     std::map<uint32_t, uint32_t> prefix92Sizes;
-    std::vector<PrefixDump> prefix92DumpSamples, mftDumpSamples;
+    std::vector<PrefixDump> prefix92DumpSamples, mftDumpSamples, mgbDumpSamples;
     bool sampledOffset4Variant = false, sampledOffset8Variant = false;
     std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
@@ -138,7 +140,35 @@ int main(int argc, char** argv) {
                 if (isWowName) ++dwordsWow[word][value];
             }
         }
-        if (ext == ".mgb" && prefix.size() >= 4 && std::memcmp(prefix.data(), "MAGM", 4) == 0) ++mgbMagic;
+        if (ext == ".mgb") {
+            ++mgbPayloadSizes[entry.payloadSize];
+            if (prefix.size() >= 4 && std::memcmp(prefix.data(), "MAGM", 4) == 0) ++mgbMagic;
+            if (prefix.size() >= 5 && std::memcmp(prefix.data(), "MAGMA", 5) == 0) ++mgbMagic5;
+            if (entry.payloadSize >= 128) {
+                std::vector<uint8_t> mgbPrefix;
+                if (reader.readPayloadPrefix(entry, 128, mgbPrefix, error) && mgbPrefix.size() == 128) {
+                    ++mgbHeaderRead;
+                    if (mgbPrefix[5] == 0xcd && mgbPrefix[6] == 0 && mgbPrefix[7] == 0 && mgbPrefix[8] == 0xab) {
+                        ++mgbSentinelMatches;
+                    }
+                    const uint32_t version = le32(mgbPrefix.data() + 9);
+                    const uint32_t typeCount = mgbPrefix[14];
+                    ++mgbVersions[version];
+                    ++mgbTypeCounts[typeCount];
+                    ++mgbFlags[mgbPrefix[13]];
+                    if (typeCount > 0 && uint64_t(15) + uint64_t(typeCount - 1) * 4 <= entry.payloadSize) {
+                        ++mgbTableSpans;
+                    }
+                    const bool sizeSampleExists = std::any_of(mgbDumpSamples.begin(), mgbDumpSamples.end(),
+                        [&](const PrefixDump& sample) { return sample.size == entry.payloadSize; });
+                    if (!sizeSampleExists && mgbDumpSamples.size() < 8) {
+                        mgbDumpSamples.push_back({entry.key, entry.payloadSize, entry.path, mgbPrefix});
+                    }
+                } else {
+                    ++readErrors;
+                }
+            }
+        }
         if (ext == ".mft") {
             if (prefix.size() >= 10 && std::memcmp(prefix.data(), "Magma Font", 10) == 0) ++mftMagic;
             ++mftPayloadSizes[entry.payloadSize];
@@ -258,7 +288,7 @@ int main(int argc, char** argv) {
 
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
               << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
-                 "128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates). "
+                 "128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). "
                  "Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
@@ -272,8 +302,34 @@ int main(int argc, char** argv) {
               << "- Prefix/range read errors: " << readErrors << "\n\n"
               << "## File extension counts\n\n| Extension | Entries |\n|---|---:|\n";
     for (const auto& [ext, count] : extensions) std::cout << '|' << ext << '|' << count << "|\n";
-    std::cout << "\n- `.mgb` entries with `MAGM` signature: " << mgbMagic << '/' << extensions[".mgb"] << "\n"
+    std::cout << "\n- `.mgb` entries with `MAGM` prefix: " << mgbMagic << '/' << extensions[".mgb"] << "\n"
+              << "- `.mgb` entries with five-byte `MAGMA` prefix: " << mgbMagic5 << '/' << extensions[".mgb"] << "\n"
               << "- `.mft` entries with `Magma Font` signature: " << mftMagic << '/' << extensions[".mft"] << "\n";
+    std::cout << "\n## MGB header-offset comparison (candidate only)\n\n"
+              << "A Far Cry 2 Magma UI reverse-engineering note describes `MAGMA`, a 4-byte sentinel at +5, a build/version word at +9, a flag at +13, and a type-table count at +14. TMNT data may be a different generation; this probe only checks those offsets and a conservative type-table span. "
+              << "[Reference](https://github.com/jbebe/farcry-sdk/blob/8cc0d69850aa8506c35e4cbe35236ae16a8892f8/docs/docs/file-formats/mgb.md).\n\n"
+              << "- MGB entries with 128-byte prefixes read: " << mgbHeaderRead << '/' << extensions[".mgb"] << "\n"
+              << "- Sentinel bytes `CD 00 00 AB` at +5: " << mgbSentinelMatches << "\n"
+              << "- LE32 values at +9:\n";
+    for (const auto& [value, count] : mgbVersions) std::cout << "  - 0x" << std::hex << value << std::dec << ": " << count << "\n";
+    std::cout << "- Byte values at +13:\n";
+    for (const auto& [value, count] : mgbFlags) std::cout << "  - 0x" << std::hex << value << std::dec << ": " << count << "\n";
+    std::cout << "- Byte counts at +14:\n";
+    for (const auto& [value, count] : mgbTypeCounts) std::cout << "  - " << value << ": " << count << "\n";
+    std::cout << "- Candidate type-table spans contained in resource payload: " << mgbTableSpans << '\n'
+              << "- MGB payload-size counts:\n";
+    for (const auto& [size, count] : mgbPayloadSizes) std::cout << "  - " << size << " bytes: " << count << '\n';
+    for (const auto& sample : mgbDumpSamples) {
+        std::cout << "\n### MGB 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
+        for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
+            std::cout << std::hex << std::setw(4) << std::setfill('0') << offset << ":";
+            for (size_t i = offset; i < std::min(offset + 16, sample.bytes.size()); ++i) {
+                std::cout << ' ' << std::setw(2) << unsigned(sample.bytes[i]);
+            }
+            std::cout << std::dec << std::setfill(' ') << '\n';
+        }
+        std::cout << "```\n";
+    }
     std::cout << "\n## MFT bounded header comparison\n\n"
               << "An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly marks its MFT layout partial and not general. This section tests that one field only; it does not assume TMNT uses that layout. "
               << "[Reference](https://github.com/DarkArshyn/OpenJade/blob/3ae325df70f597e0ba9b997384eee7a99cd191f9/docs/formats/MFT.md).\n\n"
