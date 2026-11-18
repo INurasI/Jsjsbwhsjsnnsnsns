@@ -49,6 +49,23 @@ std::string logicalResourceName(const std::string& path) {
     }
     return name;
 }
+bool isUtf16TextUnit(uint16_t unit) {
+    if ((unit >= 'A' && unit <= 'Z') || (unit >= 'a' && unit <= 'z') ||
+        (unit >= '0' && unit <= '9')) return true;
+    if (unit == ' ' || unit == '.' || unit == ',' || unit == '!' || unit == '?' ||
+        unit == ':' || unit == ';' || unit == 0x27 || unit == '-' || unit == '(' || unit == ')') return true;
+    if ((unit >= 0x00c0 && unit <= 0x00d6) || (unit >= 0x00d8 && unit <= 0x00f6) ||
+        (unit >= 0x00f8 && unit <= 0x00ff)) return true;
+    return unit == 0x00a0 || unit == 0x00a1 || unit == 0x00a7 || unit == 0x00ab ||
+           unit == 0x00bb || unit == 0x00bf;
+}
+void appendUtf8(std::string& output, uint16_t codepoint) {
+    if (codepoint < 0x80) output.push_back(static_cast<char>(codepoint));
+    else {
+        output.push_back(static_cast<char>(0xc0 | (codepoint >> 6)));
+        output.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    }
+}
 size_t findFourByteSequence(const std::vector<uint8_t>& bytes, const std::array<uint8_t, 4>& needle) {
     const auto found = std::search(bytes.begin(), bytes.end(), needle.begin(), needle.end());
     return found == bytes.end() ? bytes.size() : static_cast<size_t>(found - bytes.begin());
@@ -280,32 +297,35 @@ int main(int argc, char** argv) {
                 }
                 recordPathRun();
                 for (size_t offset = 0; offset + 1 < mgbPayload.size();) {
-                    if (mgbPayload[offset + 1] != 0 || mgbPayload[offset] < 0x20 || mgbPayload[offset] > 0x7e) {
+                    const uint16_t firstUnit = uint16_t(mgbPayload[offset]) |
+                                               (uint16_t(mgbPayload[offset + 1]) << 8);
+                    if (!isUtf16TextUnit(firstUnit)) {
                         ++offset;
                         continue;
                     }
                     const size_t start = offset;
+                    size_t unitCount = 0, letters = 0;
                     std::string text;
-                    while (offset + 1 < mgbPayload.size() && mgbPayload[offset + 1] == 0 &&
-                           mgbPayload[offset] >= 0x20 && mgbPayload[offset] <= 0x7e) {
-                        text.push_back(static_cast<char>(mgbPayload[offset]));
+                    while (offset + 1 < mgbPayload.size()) {
+                        const uint16_t unit = uint16_t(mgbPayload[offset]) |
+                                              (uint16_t(mgbPayload[offset + 1]) << 8);
+                        if (!isUtf16TextUnit(unit)) break;
+                        appendUtf8(text, unit);
+                        if ((unit >= 'A' && unit <= 'Z') || (unit >= 'a' && unit <= 'z') ||
+                            (unit >= 0x00c0 && unit <= 0x00d6) || (unit >= 0x00d8 && unit <= 0x00f6) ||
+                            (unit >= 0x00f8 && unit <= 0x00ff)) ++letters;
+                        ++unitCount;
                         offset += 2;
                     }
-                    const size_t letters = static_cast<size_t>(std::count_if(text.begin(), text.end(),
-                        [](unsigned char c) { return std::isalpha(c) != 0; }));
-                    const bool mostlyText = std::all_of(text.begin(), text.end(), [](unsigned char c) {
-                        return std::isalnum(c) != 0 || c == ' ' || c == '.' || c == ',' || c == '!' ||
-                               c == '?' || c == ':' || c == ';' || c == 0x27 || c == '-' || c == '(' || c == ')';
-                    });
-                    if (text.size() >= 6 && letters >= 5 && mostlyText) {
+                    if (unitCount >= 6 && letters >= 5) {
                         ++mgbUtf16Runs;
                         if (start >= 4) {
                             const uint32_t storedLength = le32(mgbPayload.data() + start - 4);
                             std::string mode;
-                            if (storedLength == text.size()) mode = "UTF-16 code-unit count";
-                            else if (storedLength == text.size() * 2) mode = "byte count";
-                            else if (storedLength == text.size() + 1) mode = "code-unit count plus terminator";
-                            else if (storedLength == text.size() * 2 + 2) mode = "byte count plus UTF-16 terminator";
+                            if (storedLength == unitCount) mode = "UTF-16 code-unit count";
+                            else if (storedLength == unitCount * 2) mode = "byte count";
+                            else if (storedLength == unitCount + 1) mode = "code-unit count plus terminator";
+                            else if (storedLength == unitCount * 2 + 2) mode = "byte count plus UTF-16 terminator";
                             if (!mode.empty()) {
                                 ++mgbUtf16LengthPrefixed;
                                 ++mgbUtf16ByFile[entry.path];
