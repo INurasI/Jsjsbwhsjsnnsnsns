@@ -71,6 +71,10 @@ int main(int argc, char** argv) {
     uint32_t readErrors = 0;
     uint64_t payloadBytes = 0, largestPayload = 0;
     struct Interesting { uint32_t index; uint32_t key; uint32_t size; std::string path; std::string prefix; std::string result; };
+    struct PairCandidate { uint32_t key; uint32_t size; std::string path; };
+    std::map<uint32_t, std::vector<PairCandidate>> prefix92ByKeySuffix, wowByKeySuffix;
+    std::map<uint32_t, uint32_t> prefix92Sizes;
+    std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
 
     for (const auto& entry : index.entries) {
@@ -98,6 +102,8 @@ int main(int argc, char** argv) {
         const bool has92Prefix = prefix.size() >= 4 && le32(prefix.data()) == 0x5c;
         if (has92Prefix) {
             ++header92Candidates;
+            prefix92ByKeySuffix[entry.key & 0x00ffffffu].push_back({entry.key, entry.payloadSize, entry.path});
+            ++prefix92Sizes[entry.payloadSize];
             if (entry.payloadSize < 128) {
                 ++header92Short;
             } else {
@@ -123,6 +129,7 @@ int main(int argc, char** argv) {
         }
         if (isWowName) {
             ++wowCandidates;
+            wowByKeySuffix[entry.key & 0x00ffffffu].push_back({entry.key, entry.payloadSize, entry.path});
             std::vector<uint8_t> wowPrefix;
             if (!reader.readPayloadPrefix(entry, tmnt::resources::TmntPcWorldReader::kHeaderBytes,
                                           wowPrefix, error)) {
@@ -143,6 +150,12 @@ int main(int argc, char** argv) {
                     interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
                                            hexBytes(wowPrefix, 16), worldError});
             }
+        }
+    }
+    for (const auto& [suffix, descriptors] : prefix92ByKeySuffix) {
+        const auto wow = wowByKeySuffix.find(suffix);
+        if (descriptors.size() == 1 && wow != wowByKeySuffix.end() && wow->second.size() == 1) {
+            keySuffixMatches.emplace_back(descriptors.front(), wow->second.front());
         }
     }
 
@@ -182,6 +195,20 @@ int main(int argc, char** argv) {
     printWordStats("All resources", dwordsAll);
     printWordStats("`.bin` resources", dwordsBin);
     printWordStats("Names containing `_wow`", dwordsWow);
+
+    std::cout << "\n## Low-24-bit key-suffix correlations (not a decoded relationship)\n\n"
+              << "The following counts are exact suffix matches between unique LE32 0x5c candidates and unique `_wow`-named entries; this correlation alone does not establish a resource link.\n\n"
+              << "- Unique one-to-one suffix matches: " << keySuffixMatches.size() << "\n"
+              << "- LE32 0x5c candidate payload-size counts:\n";
+    for (const auto& [size, count] : prefix92Sizes) std::cout << "  - " << size << " bytes: " << count << "\n";
+    std::cout << "\n| Low 24 key bits | Candidate key | Candidate path | Candidate bytes | `_wow` key | `_wow` path | `_wow` bytes |\n"
+              << "|---:|---:|---|---:|---:|---|---:|\n";
+    for (size_t i = 0; i < std::min<size_t>(keySuffixMatches.size(), 24); ++i) {
+        const auto& [candidate, wow] = keySuffixMatches[i];
+        std::cout << "|0x" << std::hex << (candidate.key & 0x00ffffffu) << "|0x" << candidate.key
+                  << "|" << candidate.path << "|" << std::dec << candidate.size << "|0x"
+                  << std::hex << wow.key << std::dec << "|" << wow.path << "|" << wow.size << "|\n";
+    }
 
     std::cout << "\n## Bounded 128-byte prefix statistics for LE32 0x5c candidates\n\n"
               << "These are byte-pattern observations only; 0x5c is not asserted to be a header-size field.\n\n"
