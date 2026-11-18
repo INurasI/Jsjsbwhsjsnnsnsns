@@ -143,17 +143,12 @@ jobs:
             "$RUNNER_TEMP/turtles.bf" "$RUNNER_TEMP/tmnt-parts/turtles.bf.part-"
           test "$(find "$RUNNER_TEMP/tmnt-parts" -type f | wc -l)" -eq 8
           sha256sum "$RUNNER_TEMP/turtles.bf" | tee "$RUNNER_TEMP/tmnt-parts/SHA256SUMS.txt"
-          printf 'Archive: %s bytes; 8 binary parts <=95 MiB; not extracted.\\n' \\
-            "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Archive: %s bytes; 8 binary parts <=95 MiB; not extracted.\n' "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload pieces to a temporary private release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "temporary-drive-split-${GITHUB_RUN_ID}" \\
-            "$RUNNER_TEMP"/tmnt-parts/* \\
-            --repo "$GITHUB_REPOSITORY" --prerelease \\
-            --title "Temporary private turtles.bf split ${GITHUB_RUN_ID}" \\
-            --notes "Short-lived binary parts for read-only analysis. Do not redistribute; delete after retrieval."
+          gh release create "temporary-drive-split-${GITHUB_RUN_ID}" "$RUNNER_TEMP"/tmnt-parts/* --repo "$GITHUB_REPOSITORY" --prerelease --title "Temporary private turtles.bf split ${GITHUB_RUN_ID}" --notes "Short-lived binary parts for read-only analysis. Do not redistribute; delete after retrieval."
           echo "Temporary release tag: temporary-drive-split-${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
 
   validate:
