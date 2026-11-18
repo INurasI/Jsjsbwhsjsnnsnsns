@@ -74,8 +74,7 @@ int main(int argc, char** argv) {
         const std::string ext = extensionOf(entry.path);
         const std::string loweredName = lower(entry.name);
         const bool candidate = ext == ".wow" || ext == ".geo" || ext == ".gao" ||
-                               ext == ".obj" || ext == ".dds" || ext == ".mft" ||
-                               ext == ".mgb" || loweredName.find("_wow") != std::string::npos;
+                               ext == ".obj" || ext == ".dds" || ext == ".mft" || ext == ".mgb";
         if (candidate && interesting.size() < 1000) {
             interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
                                    hexBytes(prefix, 16), "prefix-only"});
