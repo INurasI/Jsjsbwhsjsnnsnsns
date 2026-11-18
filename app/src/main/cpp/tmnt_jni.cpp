@@ -29,6 +29,7 @@
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
 #include "resources/tmnt_big42_reader.h"
+#include "resources/tmnt_pc_world_reader.h"
 #include "resources/virtus_reader.h"
 #include "resources/installshield_reader.h"
 #include "resources/ps2_fat_reader.h"
@@ -1443,6 +1444,7 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
                          << " dir_records=0x" << pcIndex.directoryRecordsOffset << std::dec
                          << "\nentries_listed=" << pcIndex.entries.size()
                          << " valid_data_ranges=" << pcIndex.validDataRanges
+                         << " size_prefix_matches=" << pcIndex.recordedSizeMatches
                          << " complete=" << (pcIndex.entriesComplete ? "yes" : "no") << "\n";
                 for (const auto& note : pcIndex.warnings) pcReport << "note: " << note << "\n";
                 const size_t displayCount = std::min<size_t>(pcIndex.entries.size(), 80);
@@ -1455,6 +1457,37 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
                     if (!entry.dataRangeValid) pcReport << " invalid=" << entry.diagnostic;
                     pcReport << "\n";
                 }
+                size_t wowProbes = 0;
+                size_t parsedWowHeaders = 0;
+                for (const auto& entry : pcIndex.entries) {
+                    if (wowProbes >= 24) break;
+                    if (!entry.dataRangeValid || entry.name.find("_wow") == std::string::npos) continue;
+                    ++wowProbes;
+                    std::vector<uint8_t> prefix;
+                    std::string prefixError;
+                    if (!pcCandidate.readPayloadPrefix(entry, tmnt::resources::TmntPcWorldReader::kHeaderBytes,
+                                                       prefix, prefixError)) {
+                        pcReport << "WOW candidate [" << entry.index << "] read_failed=" << prefixError << "\n";
+                        continue;
+                    }
+                    tmnt::resources::TmntPcWowHeader world{};
+                    std::string worldError;
+                    if (tmnt::resources::TmntPcWorldReader::parseWowHeader(prefix.data(), prefix.size(),
+                                                                           world, worldError)) {
+                        ++parsedWowHeaders;
+                        pcReport << "WOW [" << entry.index << "] key=0x" << std::hex << entry.key << std::dec
+                                 << " file=" << entry.name << " name=" << world.name
+                                 << " version=" << world.version
+                                 << " grid1=0x" << std::hex << world.worldGrid1Key
+                                 << " grid2=0x" << world.worldGrid2Key
+                                 << " object_group=0x" << world.gameObjectGroupKey << std::dec << "\n";
+                    } else {
+                        pcReport << "WOW candidate [" << entry.index << "] file=" << entry.name
+                                 << " header_parse=" << worldError << "\n";
+                    }
+                }
+                pcReport << "wow_candidates_probed=" << wowProbes
+                         << " pc_wow_v3_headers=" << parsedWowHeaders << "\n";
                 return env->NewStringUTF(pcReport.str().c_str());
             }
             if (pcIndex.version == 42) {

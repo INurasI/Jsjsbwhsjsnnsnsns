@@ -11,7 +11,8 @@
 | `bf_reader.h/.cpp` | 5.0/5.1 | BIG v37 + BGEBF parser, 84-byte metadata names, diagnostics |
 | `virtus_reader.h/.cpp` | 5.x | `data.virtus` probe-only reader — size, magic scan, signature candidates, RE diagnostics (layout unknown until real file) |
 | `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
-| `tmnt_big42_reader.h/.cpp` | PC bootstrap | Bounded BIG v42 candidate index: one descriptor, 8-byte listing records, 0x7c metadata records, folder chains, and four-byte resource size prefixes; no payload extraction/decoding |
+| `tmnt_big42_reader.h/.cpp` | PC bootstrap | Bounded BIG v42 candidate index: one descriptor, 8-byte listing records, 0x7c metadata records, folder chains, size-prefix validation and capped resource prefixes |
+| `tmnt_pc_world_reader.h/.cpp` | PC resource probe | Parses candidate PC Jade `.wow` v3 world header fields from a bounded 184-byte prefix; no scene geometry decoded |
 
 ## BF reader
 
@@ -34,10 +35,18 @@ https://github.com/RetingencyPlan/le_quickbms_script_compendium/blob/master/sall
 
 The reader validates repeated counts, the single-index descriptor, calculated
 listing/file/folder table ranges and directory parent chains before listing up to
-4,096 records. It reads only 4-byte resource-size prefixes to bounds-check offsets;
-resource bytes are not extracted or decoded. The app should be used to confirm
-whether the candidate yields plausible names, resource ranges and counts on the
-user's own `turtles.bf` before this layout is considered verified.
+4,096 records. It reads only 4-byte resource-size prefixes for bounds checks.
+
+The newest user report lists all 1,855 candidate entries and validates all 1,855
+resource ranges; sample names and 0x800-aligned offsets are plausible, which is
+strong evidence the index interpretation matches this archive, though keep it
+labeled a candidate until the user confirms the current build's fresh report.
+
+For candidate files whose indexed name contains `_wow`, JNI reads at most 184
+payload bytes and attempts a PC `.wow` v3 header parse. This layout is cross-game
+Jade PC evidence (JadeView documents it for BGE PC), not yet proof for TMNT:
+https://github.com/karozero/jadeview . No geometry, textures or other payload
+bytes are decoded or extracted.
 
 ## Virtus reader (data.virtus)
 

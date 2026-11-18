@@ -253,6 +253,7 @@ bool TmntBig42Reader::readIndex(TmntBig42Index& out, std::string& error, size_t 
             if (rangeFits(uint64_t(entry.dataOffset) + 4, entry.payloadSize, fileSize_)) {
                 entry.dataRangeValid = true;
                 ++out.validDataRanges;
+                if (entry.recordedSize == entry.payloadSize) ++out.recordedSizeMatches;
             } else {
                 entry.diagnostic = "resource size prefix extends beyond archive";
             }
@@ -270,7 +271,33 @@ bool TmntBig42Reader::readIndex(TmntBig42Index& out, std::string& error, size_t 
         out.warnings.emplace_back(std::to_string(out.entries.size() - out.validDataRanges) +
                                   " resource data prefixes failed bounds validation");
     }
+    if (out.recordedSizeMatches != out.entries.size()) {
+        out.warnings.emplace_back(std::to_string(out.entries.size() - out.recordedSizeMatches) +
+                                  " recorded sizes differ from resource block prefixes");
+    }
     out.warnings.emplace_back("BIG v42 candidate index decoded; verify names and offsets against the user's retail archive");
+    return true;
+}
+
+bool TmntBig42Reader::readPayloadPrefix(const TmntBig42Entry& entry, size_t maxBytes,
+                                        std::vector<uint8_t>& out, std::string& error) const {
+    out.clear();
+    constexpr size_t kMaxPrefixBytes = 1024 * 1024;
+    if (!opened_) { error = "archive is not open"; return false; }
+    if (!entry.dataRangeValid) { error = "resource data range was not validated"; return false; }
+    if (maxBytes > kMaxPrefixBytes) { error = "resource prefix request exceeds 1 MiB safety cap"; return false; }
+    const size_t length = std::min<size_t>(maxBytes, entry.payloadSize);
+    const uint64_t payloadOffset = uint64_t(entry.dataOffset) + 4;
+    if (!rangeFits(entry.dataOffset, 4, fileSize_) ||
+        !rangeFits(payloadOffset, entry.payloadSize, fileSize_) ||
+        !rangeFits(payloadOffset, length, fileSize_)) {
+        error = "resource prefix extends beyond archive";
+        return false;
+    }
+    out.resize(length);
+    if (length != 0 && !readAt(payloadOffset, out.data(), length)) {
+        out.clear(); error = "resource prefix read failed"; return false;
+    }
     return true;
 }
 

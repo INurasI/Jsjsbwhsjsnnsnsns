@@ -57,7 +57,7 @@ static fs::path makeFile(const fs::path& dir, const std::string& name,
     put32(b, fileTable, 12);
     put32(b, fileTable + 12, 0);
     putName(b, fileTable + 20, "Leonardo.geo");
-    put32(b, fileTable + recordSize, 20);
+    put32(b, fileTable + recordSize, 8);
     put32(b, fileTable + recordSize + 12, 0);
     putName(b, fileTable + recordSize + 20, "Level01.gao");
 
@@ -97,11 +97,24 @@ int main() {
         assert(index.version == 42 && index.fileCount == 2 && index.directoryCount == 1);
         assert(index.headerConsistent && index.entriesComplete && index.entries.size() == 2);
         assert(index.fileRecordsOffset == 100 && index.directoryRecordsOffset == 596);
-        assert(index.validDataRanges == 2);
+        assert(index.validDataRanges == 2 && index.recordedSizeMatches == 2);
         assert(index.entries[0].key == 0x1001 && index.entries[0].recordedSize == 12);
         assert(index.entries[0].payloadSize == 12 && index.entries[0].dataRangeValid);
         assert(index.entries[0].path == "Models/Leonardo.geo");
         assert(index.entries[1].path == "Models/Level01.gao");
+        const fs::path path = dir / "synthetic-v42.bf";
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        assert(fd >= 0);
+        TmntBig42Reader reader;
+        assert(reader.openFd(fd, UINT64_MAX, error));
+        ::close(fd);
+        TmntBig42Index reread;
+        assert(reader.readIndex(reread, error));
+        std::vector<uint8_t> prefix;
+        assert(reader.readPayloadPrefix(reread.entries[0], 16, prefix, error));
+        assert(prefix.size() == 12);
+        assert(!reader.readPayloadPrefix(reread.entries[0], 1024 * 1024 + 1, prefix, error));
+        assert(error.find("1 MiB") != std::string::npos);
     }
     {
         TmntBig42Index index;

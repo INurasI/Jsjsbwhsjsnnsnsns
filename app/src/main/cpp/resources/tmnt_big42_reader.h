@@ -32,6 +32,7 @@ struct TmntBig42Index {
     uint64_t fileRecordsOffset = 0;
     uint64_t directoryRecordsOffset = 0;
     uint32_t validDataRanges = 0;
+    uint32_t recordedSizeMatches = 0;
     bool headerConsistent = false;
     bool entriesComplete = false;
     std::vector<TmntBig42Entry> entries;
@@ -57,6 +58,8 @@ public:
     bool openFd(int sourceFd, uint64_t sizeHint, std::string& error);
     bool readIndex(TmntBig42Index& out, std::string& error,
                    size_t maxEntries = kDefaultMaxEntries);
+    bool readPayloadPrefix(const TmntBig42Entry& entry, size_t maxBytes,
+                           std::vector<uint8_t>& out, std::string& error) const;
 
 private:
     bool readAt(uint64_t offset, void* destination, size_t length) const;
