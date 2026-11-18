@@ -118,7 +118,8 @@ int main(int argc, char** argv) {
     uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
-    std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes;
+    std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes, mgbPathLengthMatches;
+    std::map<std::string, std::map<uint32_t, uint32_t>> mgbPathPrecedingWords;
     std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
     std::map<std::string, std::map<std::pair<std::string, std::string>, uint32_t>> mgbReferencesByOwner;
     std::map<std::string, std::vector<std::string>> mgbPathExamples;
@@ -234,6 +235,7 @@ int main(int argc, char** argv) {
             if (reader.readPayload(entry, mgbPayload, error)) {
                 ++mgbFullReads;
                 std::string asciiRun;
+                size_t asciiRunStart = 0;
                 auto recordPathRun = [&]() {
                     if (asciiRun.find('/') != std::string::npos || asciiRun.find('\\') != std::string::npos) {
                         const std::string loweredRun = lower(asciiRun);
@@ -242,6 +244,11 @@ int main(int argc, char** argv) {
                             if (loweredRun.size() >= extensionLength &&
                                 loweredRun.compare(loweredRun.size() - extensionLength, extensionLength, extension) == 0) {
                                 ++mgbPathExtensions[extension];
+                                if (asciiRunStart >= 4) {
+                                    const uint32_t precedingWord = le32(mgbPayload.data() + asciiRunStart - 4);
+                                    ++mgbPathPrecedingWords[extension][precedingWord];
+                                    if (precedingWord == asciiRun.size()) ++mgbPathLengthMatches[extension];
+                                }
                                 const std::pair<std::string, std::string> reference{extension, logicalResourceName(asciiRun)};
                                 ++mgbReferencedNames[reference];
                                 ++mgbReferencesByOwner[entry.path][reference];
@@ -254,9 +261,14 @@ int main(int argc, char** argv) {
                     }
                     asciiRun.clear();
                 };
-                for (uint8_t byte : mgbPayload) {
-                    if (byte >= 0x20 && byte <= 0x7e) asciiRun.push_back(static_cast<char>(byte));
-                    else recordPathRun();
+                for (size_t offset = 0; offset < mgbPayload.size(); ++offset) {
+                    const uint8_t byte = mgbPayload[offset];
+                    if (byte >= 0x20 && byte <= 0x7e) {
+                        if (asciiRun.empty()) asciiRunStart = offset;
+                        asciiRun.push_back(static_cast<char>(byte));
+                    } else {
+                        recordPathRun();
+                    }
                 }
                 recordPathRun();
                 for (size_t offset = 0; offset + 1 < mgbPayload.size();) {
@@ -491,6 +503,18 @@ int main(int argc, char** argv) {
         for (const auto& example : mgbPathExamples[extension]) std::cout << "    - " << example << "\n";
     }
     if (mgbPathExtensions.empty()) std::cout << "  - no matching path-like strings found\n";
+    std::cout << "- Path runs with immediately preceding LE32 equal to ASCII byte length:\n";
+    for (const auto& [extension, count] : mgbPathExtensions) {
+        std::cout << "  - " << extension << ": " << mgbPathLengthMatches[extension] << '/' << count << "\n";
+        std::vector<std::pair<uint32_t, uint32_t>> ranked(mgbPathPrecedingWords[extension].begin(),
+                                                          mgbPathPrecedingWords[extension].end());
+        std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
+        for (size_t i = 0; i < std::min<size_t>(ranked.size(), 5); ++i) {
+            std::cout << "    - preceding 0x" << std::hex << ranked[i].first << std::dec << ": " << ranked[i].second << "\n";
+        }
+    }
     std::cout << "- Basename correlations for embedded resource references (locale prefixes stripped):\n";
     for (const auto& [extension, distinctNames] : referenceNameCounts) {
         std::cout << "  - " << extension << ": " << matchedNameCounts[extension] << '/' << distinctNames
