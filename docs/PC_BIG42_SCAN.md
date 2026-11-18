@@ -1,0 +1,953 @@
+# Read-only PC BIG v42 archive probe
+
+This report reads the index and four-byte payload prefixes only; it does not extract files, decompress payloads, or execute game code.
+
+## Index validation
+
+- Archive bytes: 757573632
+- Version: 42
+- Entries listed: 1855 / 1855
+- Complete index: yes
+- Valid payload ranges: 1855
+- Recorded sizes matching block prefixes: 1855
+- Sum of stored payload lengths (not archive footprint): 714179332
+- Largest stored payload: 10031100 bytes
+- Prefix/range read errors: 0
+
+## File extension counts
+
+| Extension | Entries |
+|---|---:|
+|.bin|1709|
+|.grs|1|
+|.ico|1|
+|.mft|40|
+|.mgb|104|
+
+## First four payload-byte frequencies
+
+| Bytes | Count |
+|---|---:|
+|00 00 00 fc|1|
+|00 00 00 ff|2|
+|00 00 01 00|1|
+|00 00 02 00|481|
+|00 01 00 00|1|
+|01 01 01 01|1|
+|03 52 00 00|1|
+|04 01 00 00|24|
+|04 7a 00 00|1|
+|06 ae 00 00|1|
+|07 be 01 00|1|
+|0c 01 00 00|19|
+|11 01 00 00|171|
+|12 34 56 78|1|
+|14 01 00 00|20|
+|14 15 00 00|1|
+|16 69 00 00|1|
+|18 00 01 00|1|
+|1c 01 00 00|16|
+|1e 2e 00 00|1|
+|21 cc 01 00|1|
+|24 01 00 00|31|
+|2a a7 00 00|1|
+|2c 01 00 00|11|
+|2d cd 01 00|1|
+|34 01 00 00|3|
+|34 52 00 00|1|
+|37 42 00 00|1|
+|38 8b 01 00|1|
+|39 ca 00 00|1|
+|3b 67 00 00|1|
+|3b 75 00 00|1|
+|3c 01 00 00|9|
+|3d ab 00 00|1|
+|3f 97 00 00|1|
+|44 01 00 00|1|
+|48 bc 00 00|1|
+|4b 60 00 00|1|
+|4d 41 47 4d|104|
+|4d 61 67 6d|40|
+|4e ff 01 00|1|
+|4f 1b 00 00|1|
+|51 1e 00 00|1|
+|54 1a 01 00|1|
+|55 7f 00 00|1|
+|56 51 00 00|1|
+|59 b1 01 00|1|
+|5b 63 00 00|1|
+|5c 00 00 00|748|
+|5f 64 00 00|1|
+|61 80 01 00|1|
+|63 cc 00 00|1|
+|64 5c 00 00|1|
+|68 2f 00 00|1|
+|6a 0b 00 00|1|
+|6c 01 00 00|1|
+|6d 09 01 00|1|
+|6f 0b 00 00|2|
+|70 12 01 00|1|
+|70 dd 01 00|1|
+|71 5f 00 00|1|
+|72 b7 00 00|1|
+|73 18 00 00|1|
+|73 50 00 00|1|
+|74 1d 00 00|1|
+|78 27 00 00|1|
+|7a 05 00 00|1|
+|82 79 00 00|1|
+|82 ca 00 00|2|
+|83 15 00 00|1|
+|83 3f 00 00|1|
+|8a 13 00 00|1|
+|8d 1d 00 00|1|
+|93 a2 00 00|1|
+|95 5d 00 00|1|
+|97 39 00 00|1|
+|9a 0f 00 00|1|
+|9b 0f 00 00|1|
+|a3 8c 00 00|1|
+|a5 41 00 00|1|
+|a6 13 01 00|1|
+|a6 40 00 00|1|
+|a7 e3 00 00|1|
+|ab 4b 00 00|1|
+|ab 86 00 00|1|
+|ab 96 01 00|1|
+|ab fc 00 00|1|
+|ba 69 00 00|1|
+|bd 77 01 00|1|
+|c2 66 00 00|1|
+|c4 00 00 00|1|
+|c4 32 00 00|1|
+|c6 31 00 00|1|
+|c6 da 01 00|1|
+|c7 1d 00 00|1|
+|c9 09 01 00|1|
+|cb 0c 01 00|1|
+|cc 00 00 00|1|
+|d0 7d 00 00|1|
+|d2 0c 00 00|1|
+|d2 58 00 00|1|
+|d3 8b 01 00|1|
+|d4 00 00 00|14|
+|d6 37 00 00|1|
+|db 3f 00 00|1|
+|dc 00 00 00|10|
+|dc 02 00 00|1|
+|dd 94 01 00|1|
+|e0 10 00 00|1|
+|e4 00 00 00|4|
+|e7 48 00 00|1|
+|ec 00 00 00|7|
+|ee 81 01 00|1|
+|f0 2e 00 00|1|
+|f4 00 00 00|14|
+|f6 14 00 00|1|
+|f9 46 00 00|1|
+|fa 10 00 00|2|
+|fc 00 00 00|22|
+|fd 10 00 00|1|
+|fe 56 00 00|1|
+|ff ff ff ff|1|
+
+## WOW candidate probe
+
+- `_wow` names checked: 748
+- Expected `.wow` v3 headers parsed: 0
+- WOW magic mismatches: 748
+
+## Named geometry/texture candidates (prefix-only)
+
+| Entry | Key | Bytes | Path | Prefix | Probe |
+|---:|---:|---:|---|---|---|
+|7|0xff04152c|22524|ROOT/NinjaBond_Manager_wow_ff04152c.bin|2d cd 01 00|WOW magic mismatch|
+|9|0xff0417cd|69628|ROOT/Weapons_wow_ff0417cd.bin|00 00 02 00|WOW magic mismatch|
+|11|0xff04814f|1519612|ROOT/Enemy_PDragon_wow_ff04814f.bin|00 00 02 00|WOW magic mismatch|
+|13|0xff048bb2|761852|ROOT/Enemy_BlackGator_wow_ff048bb2.bin|00 00 02 00|WOW magic mismatch|
+|15|0xff048c30|1120252|ROOT/Enemy_JungleMilitia_wow_ff048c30.bin|00 00 02 00|WOW magic mismatch|
+|17|0xff044036|980988|ROOT/Enemy_Shredder_wow_ff044036.bin|00 00 02 00|WOW magic mismatch|
+|19|0xff044fe3|131068|ROOT/CH_VincentOuellet_wow_ff044fe3.bin|00 00 02 00|WOW magic mismatch|
+|21|0xff057f12|16380|ROOT/Enemies_Manager_wow_ff057f12.bin|ab fc 00 00|WOW magic mismatch|
+|23|0xff0583c2|698364|ROOT/Boss_Bigfoot_wow_ff0583c2.bin|00 00 02 00|WOW magic mismatch|
+|25|0xff05973d|38908|ROOT/0999_Yeti_GFX_wow_ff05973d.bin|48 bc 00 00|WOW magic mismatch|
+|27|0xff05a7e5|1173500|ROOT/Boss_Mono_wow_ff05a7e5.bin|00 00 02 00|WOW magic mismatch|
+|29|0xff05b726|2078716|ROOT/2108_FinalBattle_wow_ff05b726.bin|00 00 02 00|WOW magic mismatch|
+|31|0xff05f478|208892|ROOT/CH_JPHDavidR_wow_ff05f478.bin|00 00 02 00|WOW magic mismatch|
+|33|0xff0527d8|4092|ROOT/Visual_Manager_wow_ff0527d8.bin|c6 31 00 00|WOW magic mismatch|
+|35|0xff0737ef|747516|ROOT/Ccarl_wow_ff0737ef.bin|00 00 02 00|WOW magic mismatch|
+|37|0xff073dca|126972|ROOT/CH_FogOfWar_wow_ff073dca.bin|00 00 02 00|WOW magic mismatch|
+|39|0xff096ad5|126972|ROOT/GameInterface_Manager_wow_ff096ad5.bin|00 00 02 00|WOW magic mismatch|
+|41|0xff0b47f6|243708|ROOT/CH_DropDownFrenzy_wow_ff0b47f6.bin|00 00 02 00|WOW magic mismatch|
+|43|0xff0fe2d4|2430972|ROOT/StartMenu_wow_ff0fe2d4.bin|00 00 02 00|WOW magic mismatch|
+|45|0xff000be7|1171452|ROOT/0708_Jungle_wow_ff000be7.bin|00 00 02 00|WOW magic mismatch|
+|47|0xff000bed|1118204|ROOT/0709_Jungle_wow_ff000bed.bin|00 00 02 00|WOW magic mismatch|
+|49|0xff000bf3|854012|ROOT/0710_Jungle_wow_ff000bf3.bin|00 00 02 00|WOW magic mismatch|
+|51|0xff000bff|1116156|ROOT/0707_Jungle_wow_ff000bff.bin|00 00 02 00|WOW magic mismatch|
+|53|0xff000eff|1488892|ROOT/0711_Village_wow_ff000eff.bin|00 00 02 00|WOW magic mismatch|
+|55|0xff000f07|1273852|ROOT/0712_Village_wow_ff000f07.bin|00 00 02 00|WOW magic mismatch|
+|57|0xff000f0d|700412|ROOT/0713_Village_wow_ff000f0d.bin|00 00 02 00|WOW magic mismatch|
+|59|0xff00109d|227324|ROOT/0700_SkyBox_wow_ff00109d.bin|00 00 02 00|WOW magic mismatch|
+|61|0xff001126|661500|ROOT/0706_Cave_wow_ff001126.bin|00 00 02 00|WOW magic mismatch|
+|63|0xff00112e|380924|ROOT/0705_Cave_wow_ff00112e.bin|00 00 02 00|WOW magic mismatch|
+|65|0xff001134|489468|ROOT/0704_Cave_wow_ff001134.bin|00 00 02 00|WOW magic mismatch|
+|67|0xff0011cc|890876|ROOT/0701_Temple01_wow_ff0011cc.bin|00 00 02 00|WOW magic mismatch|
+|69|0xff0011d2|700412|ROOT/0702_Temple02_wow_ff0011d2.bin|00 00 02 00|WOW magic mismatch|
+|71|0xff0011d8|1447932|ROOT/0703_Cliff_wow_ff0011d8.bin|00 00 02 00|WOW magic mismatch|
+|73|0xff04097d|4794364|ROOT/0901_Tracks_wow_ff04097d.bin|00 00 02 00|WOW magic mismatch|
+|75|0xff0409b5|61436|ROOT/0900_Camera_wow_ff0409b5.bin|00 00 02 00|WOW magic mismatch|
+|77|0xff0416fc|9353212|ROOT/0900A_Tops_wow_ff0416fc.bin|00 00 02 00|WOW magic mismatch|
+|79|0xff0417b9|6166524|ROOT/0903A_Sewer_wow_ff0417b9.bin|00 00 02 00|WOW magic mismatch|
+|81|0xff041a77|6604796|ROOT/0902A_Descent_wow_ff041a77.bin|00 00 02 00|WOW magic mismatch|
+|83|0xff041bd6|5187580|ROOT/0900B_ToTrack_wow_ff041bd6.bin|00 00 02 00|WOW magic mismatch|
+|85|0xff042784|7452668|ROOT/0901A_ToRooftops_wow_ff042784.bin|00 00 02 00|WOW magic mismatch|
+|87|0xff042b60|501756|ROOT/CH_Rollers_wow_ff042b60.bin|00 00 02 00|WOW magic mismatch|
+|89|0xff042bd1|145404|ROOT/CH_BigBen_wow_ff042bd1.bin|00 00 02 00|WOW magic mismatch|
+|91|0xff042cee|145404|ROOT/CH_Spinners_wow_ff042cee.bin|00 00 02 00|WOW magic mismatch|
+|93|0xff043061|194556|ROOT/CH_RisingWaters_wow_ff043061.bin|00 00 02 00|WOW magic mismatch|
+|95|0xff043177|116732|ROOT/CH_BigBen_Easy_wow_ff043177.bin|00 00 02 00|WOW magic mismatch|
+|97|0xff0b7b76|1028092|ROOT/Leonardo_wow_ff0b7b76.bin|00 00 02 00|WOW magic mismatch|
+|99|0xff0b9bc2|1067004|ROOT/Raphael_wow_ff0b9bc2.bin|00 00 02 00|WOW magic mismatch|
+|101|0xff0b9bc9|1198076|ROOT/Michelangelo_wow_ff0b9bc9.bin|00 00 02 00|WOW magic mismatch|
+|103|0xff0b9bd0|1011708|ROOT/Donatello_wow_ff0b9bd0.bin|00 00 02 00|WOW magic mismatch|
+|105|0xff0b9c00|305148|ROOT/Turtles_Manager_wow_ff0b9c00.bin|00 00 02 00|WOW magic mismatch|
+|107|0xff0bbae9|182268|ROOT/Bandana_wow_ff0bbae9.bin|00 00 02 00|WOW magic mismatch|
+|109|0xff0bda7f|30716|ROOT/CombatActor_wow_ff0bda7f.bin|00 00 02 00|WOW magic mismatch|
+|111|0xff0bda8e|671740|ROOT/Enemy_FootNinja_wow_ff0bda8e.bin|00 00 02 00|WOW magic mismatch|
+|113|0xff0be737|2044|ROOT/InvisibleWalls_wow_ff0be737.bin|e0 10 00 00|WOW magic mismatch|
+|115|0xff0b7730|210940|ROOT/CH_ELandry_Platform_2_wow_ff0b7730.bin|00 00 02 00|WOW magic mismatch|
+|117|0xff0b7738|49148|ROOT/CH_KOTH_2_wow_ff0b7738.bin|00 00 02 00|WOW magic mismatch|
+|119|0xff0b7740|129020|ROOT/CH_Spinners_2_wow_ff0b7740.bin|00 00 02 00|WOW magic mismatch|
+|121|0xff0b7751|120828|ROOT/CH_DStarnaud_Gears_2_wow_ff0b7751.bin|00 00 02 00|WOW magic mismatch|
+|123|0xff0b7759|2044|ROOT/CH_BigBen_2_wow_ff0b7759.bin|11 01 00 00|WOW magic mismatch|
+|125|0xff0d5b0d|1071100|ROOT/Leonardo_Cloak_wow_ff0d5b0d.bin|00 00 02 00|WOW magic mismatch|
+|127|0xff0e10ef|45052|ROOT/Camera_wow_ff0e10ef.bin|00 00 02 00|WOW magic mismatch|
+|129|0xff010c26|6897660|ROOT/1005_Toystore_wow_ff010c26.bin|00 00 02 00|WOW magic mismatch|
+|131|0xff010d8c|280572|ROOT/1009_ParkingEntrance_wow_ff010d8c.bin|00 00 02 00|WOW magic mismatch|
+|133|0xff010da3|976892|ROOT/1009_Parking_wow_ff010da3.bin|00 00 02 00|WOW magic mismatch|
+|135|0xff010e4d|6989820|ROOT/1001_Construction_wow_ff010e4d.bin|00 00 02 00|WOW magic mismatch|
+|137|0xff01107e|5232636|ROOT/1006_RooftopLoading_wow_ff01107e.bin|00 00 02 00|WOW magic mismatch|
+|139|0xff01113d|8812540|ROOT/1006_Rooftop_wow_ff01113d.bin|00 00 02 00|WOW magic mismatch|
+|141|0xff011353|4284412|ROOT/1006_RooftopToStreet_wow_ff011353.bin|00 00 02 00|WOW magic mismatch|
+|143|0xff011453|7475196|ROOT/1007_Alley_wow_ff011453.bin|00 00 02 00|WOW magic mismatch|
+|145|0xff01167c|4829180|ROOT/1004_ToystoreLoading_wow_ff01167c.bin|00 00 02 00|WOW magic mismatch|
+|147|0xff0117b5|5613564|ROOT/1003_Park_wow_ff0117b5.bin|00 00 02 00|WOW magic mismatch|
+|149|0xff011940|4868092|ROOT/1002_ParkLoading_wow_ff011940.bin|00 00 02 00|WOW magic mismatch|
+|151|0xff011a7f|5408764|ROOT/1008_AlleyToTower_wow_ff011a7f.bin|00 00 02 00|WOW magic mismatch|
+|153|0xff011bbc|1169404|ROOT/1008_TowerEntrance_wow_ff011bbc.bin|00 00 02 00|WOW magic mismatch|
+|155|0xff011c12|1433596|ROOT/1008_TowerGarden_wow_ff011c12.bin|00 00 02 00|WOW magic mismatch|
+|157|0xff016b4f|2809852|ROOT/1601_Sewers_wow_ff016b4f.bin|00 00 02 00|WOW magic mismatch|
+|159|0xff016c34|3915772|ROOT/1602_Bridge_wow_ff016c34.bin|00 00 02 00|WOW magic mismatch|
+|161|0xff016d1b|4804604|ROOT/1603_Foundry_wow_ff016d1b.bin|00 00 02 00|WOW magic mismatch|
+|163|0xff016e92|9392124|ROOT/1604_Rooftop_wow_ff016e92.bin|00 00 02 00|WOW magic mismatch|
+|165|0xff017024|9519100|ROOT/1605_BurningBuilding_wow_ff017024.bin|00 00 02 00|WOW magic mismatch|
+|167|0xff0170bb|5081084|ROOT/1606_Alley_wow_ff0170bb.bin|00 00 02 00|WOW magic mismatch|
+|169|0xff01719e|7944188|ROOT/1607_RooftopToDiner_wow_ff01719e.bin|00 00 02 00|WOW magic mismatch|
+|171|0xff017332|7325692|ROOT/1608_Diner_wow_ff017332.bin|00 00 02 00|WOW magic mismatch|
+|173|0xff017b83|38908|ROOT/1604_SND_wow_ff017b83.bin|00 00 02 00|WOW magic mismatch|
+|175|0xff017b8a|38908|ROOT/1605_SND_wow_ff017b8a.bin|00 00 02 00|WOW magic mismatch|
+|177|0xff017b91|38908|ROOT/1606_SND_wow_ff017b91.bin|00 00 02 00|WOW magic mismatch|
+|179|0xff017b98|38908|ROOT/1607_SND_wow_ff017b98.bin|00 00 02 00|WOW magic mismatch|
+|181|0xff017b9f|38908|ROOT/1608_SND_wow_ff017b9f.bin|00 00 02 00|WOW magic mismatch|
+|183|0xff020006|200700|ROOT/CH_JumpJumpRevolution_wow_ff020006.bin|00 00 02 00|WOW magic mismatch|
+|185|0xff052b6c|2379772|ROOT/1107_RitualRoom_wow_ff052b6c.bin|00 00 02 00|WOW magic mismatch|
+|187|0xff052de2|1601532|ROOT/1108_FGarden_wow_ff052de2.bin|00 00 02 00|WOW magic mismatch|
+|189|0xff052e11|747516|ROOT/1107_Transition08_wow_ff052e11.bin|00 00 02 00|WOW magic mismatch|
+|191|0xff052e40|57340|ROOT/1100_Camera_wow_ff052e40.bin|00 00 02 00|WOW magic mismatch|
+|193|0xff0531fc|1224700|ROOT/1101_CargoFight_wow_ff0531fc.bin|00 00 02 00|WOW magic mismatch|
+|195|0xff053257|3452924|ROOT/1102_Inside_wow_ff053257.bin|00 00 02 00|WOW magic mismatch|
+|197|0xff05329b|4136956|ROOT/1103_Outside_wow_ff05329b.bin|00 00 02 00|WOW magic mismatch|
+|199|0xff0532dc|1738748|ROOT/1101_02_wow_ff0532dc.bin|00 00 02 00|WOW magic mismatch|
+|201|0xff053334|1554428|ROOT/1104_GoingUp_wow_ff053334.bin|00 00 02 00|WOW magic mismatch|
+|203|0xff053456|7630844|ROOT/0902_Rooftops_wow_ff053456.bin|00 00 02 00|WOW magic mismatch|
+|205|0xff0534ff|2027516|ROOT/1105_Breakdown_wow_ff0534ff.bin|00 00 02 00|WOW magic mismatch|
+|207|0xff053564|3004412|ROOT/1106_Outside02_wow_ff053564.bin|00 00 02 00|WOW magic mismatch|
+|209|0xff053631|4626428|ROOT/0904_Foot_wow_ff053631.bin|00 00 02 00|WOW magic mismatch|
+|211|0xff054729|817148|ROOT/1109_Rooftop_wow_ff054729.bin|00 00 02 00|WOW magic mismatch|
+|213|0xff057608|38908|ROOT/1109_SND_wow_ff057608.bin|00 00 02 00|WOW magic mismatch|
+|215|0xff05a077|2625532|ROOT/2101_Into_wow_ff05a077.bin|00 00 02 00|WOW magic mismatch|
+|217|0xff05a18d|2041852|ROOT/2102_Acro_wow_ff05a18d.bin|00 00 02 00|WOW magic mismatch|
+|219|0xff05aa52|51196|ROOT/2100_CAM_wow_ff05aa52.bin|00 00 02 00|WOW magic mismatch|
+|221|0xff05aa9e|2506748|ROOT/2103_OutRemix_wow_ff05aa9e.bin|00 00 02 00|WOW magic mismatch|
+|223|0xff05ab3e|2252796|ROOT/2104_OverOffice_wow_ff05ab3e.bin|00 00 02 00|WOW magic mismatch|
+|225|0xff05ab82|1306620|ROOT/2105_HellC_wow_ff05ab82.bin|00 00 02 00|WOW magic mismatch|
+|227|0xff05ab8e|40956|ROOT/2105_SND_wow_ff05ab8e.bin|00 00 02 00|WOW magic mismatch|
+|229|0xff05ac8c|2240508|ROOT/2106_RR2_wow_ff05ac8c.bin|00 00 02 00|WOW magic mismatch|
+|231|0xff05acd1|38908|ROOT/2106_SND_wow_ff05acd1.bin|00 00 02 00|WOW magic mismatch|
+|233|0xff05acfd|868348|ROOT/2106T07_wow_ff05acfd.bin|00 00 02 00|WOW magic mismatch|
+|235|0xff05ad09|36860|ROOT/2106T07_SND_wow_ff05ad09.bin|00 00 02 00|WOW magic mismatch|
+|237|0xff05ad36|1603580|ROOT/2107_FGarden2_wow_ff05ad36.bin|00 00 02 00|WOW magic mismatch|
+|239|0xff05ad55|38908|ROOT/2107_FGarden2_SND_wow_ff05ad55.bin|00 00 02 00|WOW magic mismatch|
+|241|0xff05cd20|40956|ROOT/2108_FinalBattle_SND_wow_ff05cd20.bin|00 00 02 00|WOW magic mismatch|
+|243|0xff05d572|118780|ROOT/CH_FrancisB_wow_ff05d572.bin|00 00 02 00|WOW magic mismatch|
+|245|0xff070618|3069948|ROOT/0301_wow_ff070618.bin|00 00 02 00|WOW magic mismatch|
+|247|0xff07071e|2754556|ROOT/0302_wow_ff07071e.bin|00 00 02 00|WOW magic mismatch|
+|249|0xff070827|2574332|ROOT/0303_wow_ff070827.bin|00 00 02 00|WOW magic mismatch|
+|251|0xff070903|4411388|ROOT/0304_wow_ff070903.bin|00 00 02 00|WOW magic mismatch|
+|253|0xff070baf|2529276|ROOT/0305_wow_ff070baf.bin|00 00 02 00|WOW magic mismatch|
+|255|0xff070bf8|2226172|ROOT/0306_wow_ff070bf8.bin|00 00 02 00|WOW magic mismatch|
+|257|0xff070c7d|2146300|ROOT/0307_wow_ff070c7d.bin|00 00 02 00|WOW magic mismatch|
+|259|0xff070cf6|1441788|ROOT/0308_wow_ff070cf6.bin|00 00 02 00|WOW magic mismatch|
+|261|0xff0763f3|2379772|ROOT/0309_wow_ff0763f3.bin|00 00 02 00|WOW magic mismatch|
+|263|0xff076fec|3844092|ROOT/0310_wow_ff076fec.bin|00 00 02 00|WOW magic mismatch|
+|265|0xff07aa08|153596|ROOT/CH_TeslaFred_wow_ff07aa08.bin|00 00 02 00|WOW magic mismatch|
+|267|0xff080c0f|2044|ROOT/1312_Shredder_NG_wow_ff080c0f.bin|00 01 00 00|WOW magic mismatch|
+|269|0xff080f8e|2044|ROOT/1601_Sewers_NG_wow_ff080f8e.bin|11 01 00 00|WOW magic mismatch|
+|271|0xff080f95|2044|ROOT/1602_Bridge_NG_wow_ff080f95.bin|11 01 00 00|WOW magic mismatch|
+|273|0xff080f9c|2044|ROOT/1603_Foundry_NG_wow_ff080f9c.bin|11 01 00 00|WOW magic mismatch|
+|275|0xff080fa3|2044|ROOT/1604_Rooftop_NG_wow_ff080fa3.bin|11 01 00 00|WOW magic mismatch|
+|277|0xff080faa|2044|ROOT/1605_BurningBuilding_NG_wow_ff080faa.bin|11 01 00 00|WOW magic mismatch|
+|279|0xff080fb1|2044|ROOT/1606_Alley_NG_wow_ff080fb1.bin|11 01 00 00|WOW magic mismatch|
+|281|0xff080fb8|2044|ROOT/1607_RooftopToDiner_NG_wow_ff080fb8.bin|11 01 00 00|WOW magic mismatch|
+|283|0xff080fbf|2044|ROOT/1608_Diner_NG_wow_ff080fbf.bin|11 01 00 00|WOW magic mismatch|
+|285|0xff080fc6|2044|ROOT/1702_Rooftops_NG_wow_ff080fc6.bin|11 01 00 00|WOW magic mismatch|
+|287|0xff080fcd|2044|ROOT/1703_DirtyFactory_NG_wow_ff080fcd.bin|11 01 00 00|WOW magic mismatch|
+|289|0xff080fd4|2044|ROOT/1704_TheDinner_NG_wow_ff080fd4.bin|11 01 00 00|WOW magic mismatch|
+|291|0xff080fdb|2044|ROOT/1705_TheChaseBegin_NG_wow_ff080fdb.bin|11 01 00 00|WOW magic mismatch|
+|293|0xff080fe2|2044|ROOT/1706_RooftopsChase_NG_wow_ff080fe2.bin|11 01 00 00|WOW magic mismatch|
+|295|0xff080fe9|2044|ROOT/1707_IndustrialChase_NG_wow_ff080fe9.bin|11 01 00 00|WOW magic mismatch|
+|297|0xff080ff0|2044|ROOT/1708_LeoCapture_NG_wow_ff080ff0.bin|11 01 00 00|WOW magic mismatch|
+|299|0xff080ff7|2044|ROOT/1709_IndustrialChaseReverse_NG_wow_ff080ff7.bin|11 01 00 00|WOW magic mismatch|
+|301|0xff080ffe|2044|ROOT/1710_RooftopsChaseReverse_NG_wow_ff080ffe.bin|11 01 00 00|WOW magic mismatch|
+|303|0xff081005|2044|ROOT/1711_TheChaseEnd_NG_wow_ff081005.bin|11 01 00 00|WOW magic mismatch|
+|305|0xff08100c|2044|ROOT/1712_Serpiente_NG_wow_ff08100c.bin|11 01 00 00|WOW magic mismatch|
+|307|0xff08142a|2044|ROOT/1801_ElevatorShaft_NG_wow_ff08142a.bin|11 01 00 00|WOW magic mismatch|
+|309|0xff081431|2044|ROOT/1802_FirstCorridor_NG_wow_ff081431.bin|11 01 00 00|WOW magic mismatch|
+|311|0xff081438|2044|ROOT/1803_SecondCorridor_NG_wow_ff081438.bin|11 01 00 00|WOW magic mismatch|
+|313|0xff08143f|2044|ROOT/1804_Amphitheater_NG_wow_ff08143f.bin|11 01 00 00|WOW magic mismatch|
+|315|0xff081446|2044|ROOT/1805_ThirdCorridor_NG_wow_ff081446.bin|11 01 00 00|WOW magic mismatch|
+|317|0xff08144d|2044|ROOT/1806_FourthCorridor_NG_wow_ff08144d.bin|11 01 00 00|WOW magic mismatch|
+|319|0xff081454|2044|ROOT/1807_Ruins_NG_wow_ff081454.bin|11 01 00 00|WOW magic mismatch|
+|321|0xff08145b|2044|ROOT/1808_FifthCorridor_NG_wow_ff08145b.bin|11 01 00 00|WOW magic mismatch|
+|323|0xff081462|2044|ROOT/1809_Dungeon_NG_wow_ff081462.bin|11 01 00 00|WOW magic mismatch|
+|325|0xff081469|2044|ROOT/1810_SixthCorridor_NG_wow_ff081469.bin|11 01 00 00|WOW magic mismatch|
+|327|0xff081470|2044|ROOT/1811_Escape_NG_wow_ff081470.bin|11 01 00 00|WOW magic mismatch|
+|329|0xff081477|2044|ROOT/2001_OverTheGate_NG_wow_ff081477.bin|11 01 00 00|WOW magic mismatch|
+|331|0xff08147e|2044|ROOT/2012_TowerEntrance_NG_wow_ff08147e.bin|11 01 00 00|WOW magic mismatch|
+|333|0xff081485|2044|ROOT/2011_Walkway_NG_wow_ff081485.bin|11 01 00 00|WOW magic mismatch|
+|335|0xff08148c|2044|ROOT/2010_GardenMazeEntrance_NG_wow_ff08148c.bin|11 01 00 00|WOW magic mismatch|
+|337|0xff081493|2044|ROOT/2009_LockerRoom_NG_wow_ff081493.bin|11 01 00 00|WOW magic mismatch|
+|339|0xff08149a|2044|ROOT/2008_WaterPumps_NG_wow_ff08149a.bin|11 01 00 00|WOW magic mismatch|
+|341|0xff0814a1|2044|ROOT/2007_SmallDam_NG_wow_ff0814a1.bin|11 01 00 00|WOW magic mismatch|
+|343|0xff0814a8|2044|ROOT/2006_SmallWaterFall_NG_wow_ff0814a8.bin|11 01 00 00|WOW magic mismatch|
+|345|0xff0814af|2044|ROOT/2005_EnteringTheGarden_NG_wow_ff0814af.bin|11 01 00 00|WOW magic mismatch|
+|347|0xff0814b6|2044|ROOT/2004_GardenBalcony_NG_wow_ff0814b6.bin|11 01 00 00|WOW magic mismatch|
+|349|0xff0814bd|2044|ROOT/2003_ContainersStorage_NG_wow_ff0814bd.bin|11 01 00 00|WOW magic mismatch|
+|351|0xff0814c4|2044|ROOT/2002_ShippingDocks_NG_wow_ff0814c4.bin|11 01 00 00|WOW magic mismatch|
+|353|0xff0814cb|2044|ROOT/2101_Into_NG_wow_ff0814cb.bin|11 01 00 00|WOW magic mismatch|
+|355|0xff0814d2|2044|ROOT/2102_Acro_NG_wow_ff0814d2.bin|11 01 00 00|WOW magic mismatch|
+|357|0xff0814d9|2044|ROOT/2103_OutRemix_NG_wow_ff0814d9.bin|11 01 00 00|WOW magic mismatch|
+|359|0xff0814e0|2044|ROOT/2104_OverOffice_NG_wow_ff0814e0.bin|11 01 00 00|WOW magic mismatch|
+|361|0xff0814e7|2044|ROOT/2105_HellC_NG_wow_ff0814e7.bin|11 01 00 00|WOW magic mismatch|
+|363|0xff0814ee|2044|ROOT/2106_RR2_NG_wow_ff0814ee.bin|11 01 00 00|WOW magic mismatch|
+|365|0xff0814f5|2044|ROOT/2106T07_NG_wow_ff0814f5.bin|11 01 00 00|WOW magic mismatch|
+|367|0xff0814fc|2044|ROOT/2107_FGarden2_NG_wow_ff0814fc.bin|11 01 00 00|WOW magic mismatch|
+|369|0xff081503|2044|ROOT/2108_FinalBattle_NG_wow_ff081503.bin|11 01 00 00|WOW magic mismatch|
+|371|0xff08189f|2044|ROOT/1107_RitualRoom_NG_wow_ff08189f.bin|11 01 00 00|WOW magic mismatch|
+|373|0xff081bef|2044|ROOT/CH_ELandry_Platform_NG_wow_ff081bef.bin|11 01 00 00|WOW magic mismatch|
+|375|0xff081bf6|2044|ROOT/CH_ELandry_Platform_2_NG_wow_ff081bf6.bin|11 01 00 00|WOW magic mismatch|
+|377|0xff0b397a|184316|ROOT/0901_Tracks_GFX_wow_ff0b397a.bin|00 00 02 00|WOW magic mismatch|
+|379|0xff0b3a04|165884|ROOT/1802_FirstCorridor_GFX_wow_ff0b3a04.bin|00 00 02 00|WOW magic mismatch|
+|381|0xff0b3a28|106492|ROOT/0902_Rooftops_GFX_wow_ff0b3a28.bin|00 00 02 00|WOW magic mismatch|
+|383|0xff0b3b26|409596|ROOT/0903_Cheer_GFX_wow_ff0b3b26.bin|00 00 02 00|WOW magic mismatch|
+|385|0xff0b8105|8188|ROOT/1006_Rooftop_GFX_wow_ff0b8105.bin|1e 2e 00 00|WOW magic mismatch|
+|387|0xff0b8111|18428|ROOT/1006_RooftopToStreet_GFX_wow_ff0b8111.bin|d2 58 00 00|WOW magic mismatch|
+|389|0xff0b8166|100348|ROOT/1804_Amphitheater_GFX_wow_ff0b8166.bin|00 00 02 00|WOW magic mismatch|
+|391|0xff0b8198|2044|ROOT/0904_Foot_GFX_wow_ff0b8198.bin|fc 00 00 00|WOW magic mismatch|
+|393|0xff0b81ae|20476|ROOT/2004_GardenBalcony_GFX_wow_ff0b81ae.bin|04 7a 00 00|WOW magic mismatch|
+|395|0xff0b81d9|102396|ROOT/GFX_Gato_wow_ff0b81d9.bin|00 00 02 00|WOW magic mismatch|
+|397|0xff0b8204|2044|ROOT/1801_ElevatorShaft_GFX_wow_ff0b8204.bin|fc 00 00 00|WOW magic mismatch|
+|399|0xff0b982a|24572|ROOT/GFX_Mono_wow_ff0b982a.bin|06 ae 00 00|WOW magic mismatch|
+|401|0xff0b9830|174076|ROOT/GFX_CommonBoss_wow_ff0b9830.bin|00 00 02 00|WOW magic mismatch|
+|403|0xff0b9836|69628|ROOT/GFX_Serpiente_wow_ff0b9836.bin|21 cc 01 00|WOW magic mismatch|
+|405|0xff0b9cb5|6140|ROOT/1806_FourthCorridor_GFX_wow_ff0b9cb5.bin|74 1d 00 00|WOW magic mismatch|
+|407|0xff0b9cc2|147452|ROOT/1808_FifthCorridor_GFX_wow_ff0b9cc2.bin|00 00 02 00|WOW magic mismatch|
+|409|0xff0b9cdc|12284|ROOT/1809_Dungeon_GFX_wow_ff0b9cdc.bin|a5 41 00 00|WOW magic mismatch|
+|411|0xff0baecc|20476|ROOT/1811_GFX_wow_ff0baecc.bin|5b 63 00 00|WOW magic mismatch|
+|413|0xff0baf1a|102396|ROOT/1107_GFX_wow_ff0baf1a.bin|59 b1 01 00|WOW magic mismatch|
+|415|0xff0baf89|276476|ROOT/GFX_Aguila_wow_ff0baf89.bin|00 00 02 00|WOW magic mismatch|
+|417|0xff0bb89f|12284|ROOT/1003_GFX_wow_ff0bb89f.bin|03 52 00 00|WOW magic mismatch|
+|419|0xff0bb8a8|12284|ROOT/1001_GFX_wow_ff0bb8a8.bin|fe 56 00 00|WOW magic mismatch|
+|421|0xff0bb8b6|16380|ROOT/1002_GFX_wow_ff0bb8b6.bin|64 5c 00 00|WOW magic mismatch|
+|423|0xff0bb8d5|40956|ROOT/1007_GFX_wow_ff0bb8d5.bin|70 12 01 00|WOW magic mismatch|
+|425|0xff0bb90c|18428|ROOT/1008_GFX_wow_ff0bb90c.bin|3b 67 00 00|WOW magic mismatch|
+|427|0xff0bb93f|16380|ROOT/1103_GFX_wow_ff0bb93f.bin|5f 64 00 00|WOW magic mismatch|
+|429|0xff0bbd04|18428|ROOT/1106_GFX_wow_ff0bbd04.bin|55 7f 00 00|WOW magic mismatch|
+|431|0xff0bbd1a|32764|ROOT/1104_GFX_wow_ff0bbd1a.bin|00 00 02 00|WOW magic mismatch|
+|433|0xff0bbd29|94204|ROOT/1105_GFX_wow_ff0bbd29.bin|00 00 02 00|WOW magic mismatch|
+|435|0xff0bbd79|2044|ROOT/1101_02_GFX_wow_ff0bbd79.bin|7a 05 00 00|WOW magic mismatch|
+|437|0xff0b5ff2|221180|ROOT/1601_GFX_wow_ff0b5ff2.bin|00 00 02 00|WOW magic mismatch|
+|439|0xff0b7d4d|8188|ROOT/1005_GFX_wow_ff0b7d4d.bin|db 3f 00 00|WOW magic mismatch|
+|441|0xff0b7f97|2044|ROOT/1004_GFX_wow_ff0b7f97.bin|9a 0f 00 00|WOW magic mismatch|
+|443|0xff0b829e|4092|ROOT/1008A_GFX_wow_ff0b829e.bin|f6 14 00 00|WOW magic mismatch|
+|445|0xff0b82b5|8188|ROOT/2001_GFX_wow_ff0b82b5.bin|68 2f 00 00|WOW magic mismatch|
+|447|0xff0b92b7|4092|ROOT/1006A_GFX_wow_ff0b92b7.bin|fd 10 00 00|WOW magic mismatch|
+|449|0xff0b9cc4|2044|ROOT/1706_GFX_wow_ff0b9cc4.bin|6f 0b 00 00|WOW magic mismatch|
+|451|0xff0b9ccc|14332|ROOT/1707_GFX_wow_ff0b9ccc.bin|e7 48 00 00|WOW magic mismatch|
+|453|0xff0b9cdd|2044|ROOT/1708_GFX_wow_ff0b9cdd.bin|d2 0c 00 00|WOW magic mismatch|
+|455|0xff0b9ce8|14332|ROOT/1709_GFX_wow_ff0b9ce8.bin|37 42 00 00|WOW magic mismatch|
+|457|0xff0b9cf4|2044|ROOT/1710_GFX_wow_ff0b9cf4.bin|6f 0b 00 00|WOW magic mismatch|
+|459|0xff0b9cfc|16380|ROOT/1711_GFX_wow_ff0b9cfc.bin|f9 46 00 00|WOW magic mismatch|
+|461|0xff0bba12|176124|ROOT/1605_GFX_wow_ff0bba12.bin|00 00 02 00|WOW magic mismatch|
+|463|0xff0bcd02|86012|ROOT/1302_GFX_wow_ff0bcd02.bin|00 00 02 00|WOW magic mismatch|
+|465|0xff0bd64c|75772|ROOT/1107A_GFX_wow_ff0bd64c.bin|ee 81 01 00|WOW magic mismatch|
+|467|0xff0bd660|77820|ROOT/2106_GFX_wow_ff0bd660.bin|00 00 02 00|WOW magic mismatch|
+|469|0xff0bd69f|145404|ROOT/2106T07_GFX_wow_ff0bd69f.bin|00 00 02 00|WOW magic mismatch|
+|471|0xff0bd6b5|4092|ROOT/1303_GFX_wow_ff0bd6b5.bin|14 15 00 00|WOW magic mismatch|
+|473|0xff0bd8f1|6140|ROOT/1306_GFX_wow_ff0bd8f1.bin|8d 1d 00 00|WOW magic mismatch|
+|475|0xff0bd8fc|122876|ROOT/1307_GFX_wow_ff0bd8fc.bin|00 00 02 00|WOW magic mismatch|
+|477|0xff0bd934|8188|ROOT/1311_GFX_wow_ff0bd934.bin|97 39 00 00|WOW magic mismatch|
+|479|0xff0be55c|24572|ROOT/1308_GFX_wow_ff0be55c.bin|a3 8c 00 00|WOW magic mismatch|
+|481|0xff0be801|133116|ROOT/2108_GFX_wow_ff0be801.bin|00 00 02 00|WOW magic mismatch|
+|483|0xff0be826|16380|ROOT/1603_GFX_wow_ff0be826.bin|16 69 00 00|WOW magic mismatch|
+|485|0xff0b0446|16380|ROOT/GFX_CH_Slide01_wow_ff0b0446.bin|ba 69 00 00|WOW magic mismatch|
+|487|0xff0b0471|16380|ROOT/GFX_CH_Wii_Slide02_wow_ff0b0471.bin|c2 66 00 00|WOW magic mismatch|
+|489|0xff0b0491|16380|ROOT/gfx_CH_Slide03_wow_ff0b0491.bin|4b 60 00 00|WOW magic mismatch|
+|491|0xff0b05a9|4092|ROOT/GFX_CH_Mike_wow_ff0b05a9.bin|78 27 00 00|WOW magic mismatch|
+|493|0xff0b2646|18428|ROOT/1312_GFX_wow_ff0b2646.bin|95 5d 00 00|WOW magic mismatch|
+|495|0xff0b2d4c|473084|ROOT/StartMenu_Quad_GFX_wow_ff0b2d4c.bin|00 00 02 00|WOW magic mismatch|
+|497|0xff0c9614|26620|ROOT/1703_GFX_wow_ff0c9614.bin|ab 86 00 00|WOW magic mismatch|
+|499|0xff0d219d|1275900|ROOT/1301_DeliveryArea_wow_ff0d219d.bin|00 00 02 00|WOW magic mismatch|
+|501|0xff0d237d|3643388|ROOT/1302_Alleyways_wow_ff0d237d.bin|00 00 02 00|WOW magic mismatch|
+|503|0xff0d25bd|49148|ROOT/1300_Camera_wow_ff0d25bd.bin|00 00 02 00|WOW magic mismatch|
+|505|0xff0d35ad|4261884|ROOT/1307_Temple_wow_ff0d35ad.bin|00 00 02 00|WOW magic mismatch|
+|507|0xff0d35b3|2359292|ROOT/1308_AlleyToHell_wow_ff0d35b3.bin|00 00 02 00|WOW magic mismatch|
+|509|0xff0d35b9|6617084|ROOT/1309_RoofsA_wow_ff0d35b9.bin|00 00 02 00|WOW magic mismatch|
+|511|0xff0d35bf|7735292|ROOT/1310_RoofsB_wow_ff0d35bf.bin|00 00 02 00|WOW magic mismatch|
+|513|0xff0d35c5|6739964|ROOT/1311_RoofsC_wow_ff0d35c5.bin|00 00 02 00|WOW magic mismatch|
+|515|0xff0d5cb9|7032828|ROOT/1303_ChinatownA_wow_ff0d5cb9.bin|00 00 02 00|WOW magic mismatch|
+|517|0xff0d5cbf|6559740|ROOT/1304_ChinatownB_wow_ff0d5cbf.bin|00 00 02 00|WOW magic mismatch|
+|519|0xff0d5cc5|7718908|ROOT/1306_ChinatownC_wow_ff0d5cc5.bin|00 00 02 00|WOW magic mismatch|
+|521|0xff0d8f63|2142204|ROOT/CHWii_Don01_CityJump_wow_ff0d8f63.bin|00 00 02 00|WOW magic mismatch|
+|523|0xff0d8f6b|7679996|ROOT/CHWii_Don01_PartA_wow_ff0d8f6b.bin|00 00 02 00|WOW magic mismatch|
+|525|0xff0d8f72|5199868|ROOT/CHWii_Don01_PartB_wow_ff0d8f72.bin|00 00 02 00|WOW magic mismatch|
+|527|0xff0d8f79|5574652|ROOT/CHWii_Don01_PartC_wow_ff0d8f79.bin|00 00 02 00|WOW magic mismatch|
+|529|0xff0d8f87|122876|ROOT/CHWii_Don01_Accessories_wow_ff0d8f87.bin|00 00 02 00|WOW magic mismatch|
+|531|0xff0d8f8e|14332|ROOT/CHWii_Don01_Camera_wow_ff0d8f8e.bin|82 ca 00 00|WOW magic mismatch|
+|533|0xff0d9e2e|585724|ROOT/1312_Shredder_wow_ff0d9e2e.bin|00 00 02 00|WOW magic mismatch|
+|535|0xff0d9e5c|73724|ROOT/1312_SND_wow_ff0d9e5c.bin|00 00 02 00|WOW magic mismatch|
+|537|0xff0dc176|2142204|ROOT/CHWii_Don01_CityShort_wow_ff0dc176.bin|00 00 02 00|WOW magic mismatch|
+|539|0xff0dc17d|5423100|ROOT/CHWii_Don01_ShortA_wow_ff0dc17d.bin|00 00 02 00|WOW magic mismatch|
+|541|0xff0dc184|4831228|ROOT/CHWii_Don01_ShortB_wow_ff0dc184.bin|00 00 02 00|WOW magic mismatch|
+|543|0xff0dc18b|122876|ROOT/CHWii_Don01_Short_Accessories_wow_ff0dc18b.bin|00 00 02 00|WOW magic mismatch|
+|545|0xff0dc192|14332|ROOT/CHWii_Don01_Short_Camera_wow_ff0dc192.bin|82 ca 00 00|WOW magic mismatch|
+|547|0xff0ebc66|5076988|ROOT/0903_Cheer_wow_ff0ebc66.bin|00 00 02 00|WOW magic mismatch|
+|549|0xff0ed051|53244|ROOT/0100_Accessories_wow_ff0ed051.bin|00 00 02 00|WOW magic mismatch|
+|551|0xff0ed057|30716|ROOT/0200_Accessories_wow_ff0ed057.bin|00 00 02 00|WOW magic mismatch|
+|553|0xff0ed05d|2142204|ROOT/0300_Accessories_wow_ff0ed05d.bin|00 00 02 00|WOW magic mismatch|
+|555|0xff0ed063|1110012|ROOT/0400_Accessories_wow_ff0ed063.bin|00 00 02 00|WOW magic mismatch|
+|557|0xff0ed075|30716|ROOT/0700_Accessories_wow_ff0ed075.bin|00 00 02 00|WOW magic mismatch|
+|559|0xff0ed07b|2140156|ROOT/0800_Accessories_wow_ff0ed07b.bin|00 00 02 00|WOW magic mismatch|
+|561|0xff0ed081|30716|ROOT/0900_Accessories_wow_ff0ed081.bin|00 00 02 00|WOW magic mismatch|
+|563|0xff0ed087|32764|ROOT/1000_Accessories_wow_ff0ed087.bin|00 00 02 00|WOW magic mismatch|
+|565|0xff0ed08d|30716|ROOT/1100_Accessories_wow_ff0ed08d.bin|00 00 02 00|WOW magic mismatch|
+|567|0xff0ed093|30716|ROOT/1200_Accessories_wow_ff0ed093.bin|00 00 02 00|WOW magic mismatch|
+|569|0xff0ed099|30716|ROOT/1300_Accessories_wow_ff0ed099.bin|00 00 02 00|WOW magic mismatch|
+|571|0xff0ed0ab|30716|ROOT/1600_Accessories_wow_ff0ed0ab.bin|00 00 02 00|WOW magic mismatch|
+|573|0xff0ed0b1|790524|ROOT/1700_Accessories_wow_ff0ed0b1.bin|00 00 02 00|WOW magic mismatch|
+|575|0xff0ed0b7|30716|ROOT/1800_Accessories_wow_ff0ed0b7.bin|00 00 02 00|WOW magic mismatch|
+|577|0xff0ed0c3|30716|ROOT/2000_Accessories_wow_ff0ed0c3.bin|00 00 02 00|WOW magic mismatch|
+|579|0xff0ed0c9|28668|ROOT/2100_Accessories_wow_ff0ed0c9.bin|00 00 02 00|WOW magic mismatch|
+|581|0xff0edb0b|38908|ROOT/0301_SND_wow_ff0edb0b.bin|00 00 02 00|WOW magic mismatch|
+|583|0xff0edb11|40956|ROOT/0302_SND_wow_ff0edb11.bin|00 00 02 00|WOW magic mismatch|
+|585|0xff0edb17|40956|ROOT/0303_SND_wow_ff0edb17.bin|00 00 02 00|WOW magic mismatch|
+|587|0xff0edb1d|38908|ROOT/0304_SND_wow_ff0edb1d.bin|00 00 02 00|WOW magic mismatch|
+|589|0xff0edb23|38908|ROOT/0305_SND_wow_ff0edb23.bin|00 00 02 00|WOW magic mismatch|
+|591|0xff0edb29|40956|ROOT/0306_SND_wow_ff0edb29.bin|00 00 02 00|WOW magic mismatch|
+|593|0xff0edb2f|38908|ROOT/0307_SND_wow_ff0edb2f.bin|00 00 02 00|WOW magic mismatch|
+|595|0xff0edb35|40956|ROOT/0401_SND_wow_ff0edb35.bin|00 00 02 00|WOW magic mismatch|
+|597|0xff0edb3b|40956|ROOT/0402_SND_wow_ff0edb3b.bin|00 00 02 00|WOW magic mismatch|
+|599|0xff0edb41|38908|ROOT/0403_SND_wow_ff0edb41.bin|00 00 02 00|WOW magic mismatch|
+|601|0xff0edb47|40956|ROOT/0404_SND_wow_ff0edb47.bin|00 00 02 00|WOW magic mismatch|
+|603|0xff0edb4d|38908|ROOT/0405_SND_wow_ff0edb4d.bin|00 00 02 00|WOW magic mismatch|
+|605|0xff0edb53|38908|ROOT/0406_SND_wow_ff0edb53.bin|00 00 02 00|WOW magic mismatch|
+|607|0xff0edb59|40956|ROOT/0407_SND_wow_ff0edb59.bin|00 00 02 00|WOW magic mismatch|
+|609|0xff0edb5f|38908|ROOT/0701_SND_wow_ff0edb5f.bin|00 00 02 00|WOW magic mismatch|
+|611|0xff0edb65|38908|ROOT/0702_SND_wow_ff0edb65.bin|00 00 02 00|WOW magic mismatch|
+|613|0xff0edb6b|38908|ROOT/0703_SND_wow_ff0edb6b.bin|00 00 02 00|WOW magic mismatch|
+|615|0xff0edb71|38908|ROOT/0704_SND_wow_ff0edb71.bin|00 00 02 00|WOW magic mismatch|
+|617|0xff0edb77|38908|ROOT/0705_SND_wow_ff0edb77.bin|00 00 02 00|WOW magic mismatch|
+|619|0xff0edb7d|36860|ROOT/0706_SND_wow_ff0edb7d.bin|00 00 02 00|WOW magic mismatch|
+|621|0xff0edb83|38908|ROOT/0707_SND_wow_ff0edb83.bin|00 00 02 00|WOW magic mismatch|
+|623|0xff0edb89|38908|ROOT/0708_SND_wow_ff0edb89.bin|00 00 02 00|WOW magic mismatch|
+|625|0xff0edb8f|38908|ROOT/0709_SND_wow_ff0edb8f.bin|00 00 02 00|WOW magic mismatch|
+|627|0xff0edb95|38908|ROOT/0710_SND_wow_ff0edb95.bin|00 00 02 00|WOW magic mismatch|
+|629|0xff0edb9b|38908|ROOT/0711_SND_wow_ff0edb9b.bin|00 00 02 00|WOW magic mismatch|
+|631|0xff0edba1|38908|ROOT/0712_SND_wow_ff0edba1.bin|00 00 02 00|WOW magic mismatch|
+|633|0xff0edba7|38908|ROOT/0713_SND_wow_ff0edba7.bin|00 00 02 00|WOW magic mismatch|
+|635|0xff0edbad|40956|ROOT/0901_SND_wow_ff0edbad.bin|00 00 02 00|WOW magic mismatch|
+|637|0xff0edbb3|40956|ROOT/0902_SND_wow_ff0edbb3.bin|00 00 02 00|WOW magic mismatch|
+|639|0xff0edbb9|38908|ROOT/0903_SND_wow_ff0edbb9.bin|00 00 02 00|WOW magic mismatch|
+|641|0xff0edbbf|38908|ROOT/0904_SND_wow_ff0edbbf.bin|00 00 02 00|WOW magic mismatch|
+|643|0xff0edbc5|38908|ROOT/0999_SND_wow_ff0edbc5.bin|00 00 02 00|WOW magic mismatch|
+|645|0xff0edbcb|38908|ROOT/1001_SND_wow_ff0edbcb.bin|00 00 02 00|WOW magic mismatch|
+|647|0xff0edbd1|36860|ROOT/1002_SND_wow_ff0edbd1.bin|00 00 02 00|WOW magic mismatch|
+|649|0xff0edbd7|38908|ROOT/1003_SND_wow_ff0edbd7.bin|00 00 02 00|WOW magic mismatch|
+|651|0xff0edbdd|4092|ROOT/1004_SND_wow_ff0edbdd.bin|4f 1b 00 00|WOW magic mismatch|
+|653|0xff0edbe3|40956|ROOT/1005_SND_wow_ff0edbe3.bin|00 00 02 00|WOW magic mismatch|
+|655|0xff0edbe9|40956|ROOT/1006_SND_wow_ff0edbe9.bin|00 00 02 00|WOW magic mismatch|
+|657|0xff0edbef|36860|ROOT/1006A_SND_wow_ff0edbef.bin|00 00 02 00|WOW magic mismatch|
+|659|0xff0edbf5|38908|ROOT/1006B_SND_wow_ff0edbf5.bin|00 00 02 00|WOW magic mismatch|
+|661|0xff0edbfb|38908|ROOT/1007_SND_wow_ff0edbfb.bin|00 00 02 00|WOW magic mismatch|
+|663|0xff0edc01|36860|ROOT/1008_SND_wow_ff0edc01.bin|00 00 02 00|WOW magic mismatch|
+|665|0xff0edc07|38908|ROOT/1008A_SND_wow_ff0edc07.bin|00 00 02 00|WOW magic mismatch|
+|667|0xff0edc0d|38908|ROOT/1008B_SND_wow_ff0edc0d.bin|00 00 02 00|WOW magic mismatch|
+|669|0xff0edc13|38908|ROOT/1009_SND_wow_ff0edc13.bin|00 00 02 00|WOW magic mismatch|
+|671|0xff0edc19|38908|ROOT/1009A_SND_wow_ff0edc19.bin|00 00 02 00|WOW magic mismatch|
+|673|0xff0edc1f|38908|ROOT/1101_02_SND_wow_ff0edc1f.bin|00 00 02 00|WOW magic mismatch|
+|675|0xff0edc25|38908|ROOT/1101_SND_wow_ff0edc25.bin|00 00 02 00|WOW magic mismatch|
+|677|0xff0edc2b|38908|ROOT/1102_SND_wow_ff0edc2b.bin|00 00 02 00|WOW magic mismatch|
+|679|0xff0edc31|40956|ROOT/1103_SND_wow_ff0edc31.bin|00 00 02 00|WOW magic mismatch|
+|681|0xff0edc37|233468|ROOT/1104_SND_wow_ff0edc37.bin|00 00 02 00|WOW magic mismatch|
+|683|0xff0edc3d|38908|ROOT/1105_SND_wow_ff0edc3d.bin|00 00 02 00|WOW magic mismatch|
+|685|0xff0edc43|40956|ROOT/1106_SND_wow_ff0edc43.bin|00 00 02 00|WOW magic mismatch|
+|687|0xff0edc49|38908|ROOT/1107_SND_wow_ff0edc49.bin|00 00 02 00|WOW magic mismatch|
+|689|0xff0edc4f|38908|ROOT/1107A_SND_wow_ff0edc4f.bin|00 00 02 00|WOW magic mismatch|
+|691|0xff0edc55|38908|ROOT/1108_SND_wow_ff0edc55.bin|00 00 02 00|WOW magic mismatch|
+|693|0xff0edc5b|40956|ROOT/1201_SND_wow_ff0edc5b.bin|00 00 02 00|WOW magic mismatch|
+|695|0xff0edc61|630780|ROOT/1202_SND_wow_ff0edc61.bin|00 00 02 00|WOW magic mismatch|
+|697|0xff0edc67|40956|ROOT/1203_SND_wow_ff0edc67.bin|00 00 02 00|WOW magic mismatch|
+|699|0xff0edc6d|40956|ROOT/1204_SND_wow_ff0edc6d.bin|00 00 02 00|WOW magic mismatch|
+|701|0xff0edc73|38908|ROOT/1205_SND_wow_ff0edc73.bin|00 00 02 00|WOW magic mismatch|
+|703|0xff0edc79|40956|ROOT/1206_SND_wow_ff0edc79.bin|00 00 02 00|WOW magic mismatch|
+|705|0xff0edc7f|272380|ROOT/1207_SND_wow_ff0edc7f.bin|00 00 02 00|WOW magic mismatch|
+|707|0xff0edc85|40956|ROOT/1208_SND_wow_ff0edc85.bin|00 00 02 00|WOW magic mismatch|
+|709|0xff0edc8b|40956|ROOT/1209_SND_wow_ff0edc8b.bin|00 00 02 00|WOW magic mismatch|
+|711|0xff0edc91|40956|ROOT/1301_SND_wow_ff0edc91.bin|00 00 02 00|WOW magic mismatch|
+|713|0xff0edc97|38908|ROOT/1302_SND_wow_ff0edc97.bin|00 00 02 00|WOW magic mismatch|
+|715|0xff0edcaf|40956|ROOT/1801_SND_wow_ff0edcaf.bin|00 00 02 00|WOW magic mismatch|
+|717|0xff0edcb5|38908|ROOT/1802_SND_wow_ff0edcb5.bin|00 00 02 00|WOW magic mismatch|
+|719|0xff0edcbb|38908|ROOT/1803_SND_wow_ff0edcbb.bin|00 00 02 00|WOW magic mismatch|
+|721|0xff0edcc1|174076|ROOT/1804_SND_wow_ff0edcc1.bin|00 00 02 00|WOW magic mismatch|
+|723|0xff0edcc7|38908|ROOT/1805_SND_wow_ff0edcc7.bin|00 00 02 00|WOW magic mismatch|
+|725|0xff0edccd|40956|ROOT/1806_SND_wow_ff0edccd.bin|00 00 02 00|WOW magic mismatch|
+|727|0xff0edcd3|38908|ROOT/1807_SND_wow_ff0edcd3.bin|00 00 02 00|WOW magic mismatch|
+|729|0xff0edcd9|38908|ROOT/1808_SND_wow_ff0edcd9.bin|00 00 02 00|WOW magic mismatch|
+|731|0xff0edcdf|40956|ROOT/1809_SND_wow_ff0edcdf.bin|00 00 02 00|WOW magic mismatch|
+|733|0xff0edce5|40956|ROOT/1810_SND_wow_ff0edce5.bin|00 00 02 00|WOW magic mismatch|
+|735|0xff0edceb|38908|ROOT/2001_SND_wow_ff0edceb.bin|00 00 02 00|WOW magic mismatch|
+|737|0xff0edcf1|38908|ROOT/2002_SND_wow_ff0edcf1.bin|00 00 02 00|WOW magic mismatch|
+|739|0xff0edcf7|38908|ROOT/2003_SND_wow_ff0edcf7.bin|00 00 02 00|WOW magic mismatch|
+|741|0xff0edcfd|38908|ROOT/2004_SND_wow_ff0edcfd.bin|00 00 02 00|WOW magic mismatch|
+|743|0xff0edd03|38908|ROOT/2005_SND_wow_ff0edd03.bin|00 00 02 00|WOW magic mismatch|
+|745|0xff0edd09|38908|ROOT/2006_SND_wow_ff0edd09.bin|00 00 02 00|WOW magic mismatch|
+|747|0xff0edd0f|10236|ROOT/2007_SND_wow_ff0edd0f.bin|72 b7 00 00|WOW magic mismatch|
+|749|0xff0edd15|38908|ROOT/2008_SND_wow_ff0edd15.bin|00 00 02 00|WOW magic mismatch|
+|751|0xff0edd1b|4092|ROOT/2009_SND_wow_ff0edd1b.bin|73 18 00 00|WOW magic mismatch|
+|753|0xff0edd21|40956|ROOT/2010_SND_wow_ff0edd21.bin|00 00 02 00|WOW magic mismatch|
+|755|0xff0edd27|40956|ROOT/1307_SND_wow_ff0edd27.bin|00 00 02 00|WOW magic mismatch|
+|757|0xff0edd2d|40956|ROOT/1308_SND_wow_ff0edd2d.bin|00 00 02 00|WOW magic mismatch|
+|759|0xff0edd33|38908|ROOT/1309_SND_wow_ff0edd33.bin|00 00 02 00|WOW magic mismatch|
+|761|0xff0edd39|38908|ROOT/1310_SND_wow_ff0edd39.bin|00 00 02 00|WOW magic mismatch|
+|763|0xff0edd3f|75772|ROOT/1311_SND_wow_ff0edd3f.bin|00 00 02 00|WOW magic mismatch|
+|765|0xff0e44e5|40956|ROOT/0103_SND_wow_ff0e44e5.bin|00 00 02 00|WOW magic mismatch|
+|767|0xff0e44eb|40956|ROOT/0104_SND_wow_ff0e44eb.bin|00 00 02 00|WOW magic mismatch|
+|769|0xff0e44f1|38908|ROOT/0201_SND_wow_ff0e44f1.bin|00 00 02 00|WOW magic mismatch|
+|771|0xff0e44f7|38908|ROOT/0202_SND_wow_ff0e44f7.bin|00 00 02 00|WOW magic mismatch|
+|773|0xff0e44fd|38908|ROOT/0203_SND_wow_ff0e44fd.bin|00 00 02 00|WOW magic mismatch|
+|775|0xff0e4503|38908|ROOT/0204_SND_wow_ff0e4503.bin|00 00 02 00|WOW magic mismatch|
+|777|0xff0e4509|38908|ROOT/0205_SND_wow_ff0e4509.bin|00 00 02 00|WOW magic mismatch|
+|779|0xff0e450f|38908|ROOT/0206_SND_wow_ff0e450f.bin|00 00 02 00|WOW magic mismatch|
+|781|0xff0e4515|38908|ROOT/0207_SND_wow_ff0e4515.bin|00 00 02 00|WOW magic mismatch|
+|783|0xff0e451b|38908|ROOT/0208_SND_wow_ff0e451b.bin|00 00 02 00|WOW magic mismatch|
+|785|0xff0e4521|38908|ROOT/0209_SND_wow_ff0e4521.bin|00 00 02 00|WOW magic mismatch|
+|787|0xff0e4527|38908|ROOT/0210_SND_wow_ff0e4527.bin|00 00 02 00|WOW magic mismatch|
+|789|0xff0e452d|38908|ROOT/0211_SND_wow_ff0e452d.bin|00 00 02 00|WOW magic mismatch|
+|791|0xff0e4533|38908|ROOT/0308_SND_wow_ff0e4533.bin|00 00 02 00|WOW magic mismatch|
+|793|0xff0e4539|331772|ROOT/0309_SND_wow_ff0e4539.bin|00 00 02 00|WOW magic mismatch|
+|795|0xff0e453f|49148|ROOT/0310_SND_wow_ff0e453f.bin|00 00 02 00|WOW magic mismatch|
+|797|0xff0e4545|36860|ROOT/1304_SND_wow_ff0e4545.bin|00 00 02 00|WOW magic mismatch|
+|799|0xff0e454b|38908|ROOT/1306_SND_wow_ff0e454b.bin|00 00 02 00|WOW magic mismatch|
+|801|0xff0e4552|38908|ROOT/1601_SND_wow_ff0e4552.bin|00 00 02 00|WOW magic mismatch|
+|803|0xff0e4558|38908|ROOT/1602_SND_wow_ff0e4558.bin|00 00 02 00|WOW magic mismatch|
+|805|0xff0e455e|38908|ROOT/1603_SND_wow_ff0e455e.bin|00 00 02 00|WOW magic mismatch|
+|807|0xff0e4564|38908|ROOT/2101_SND_wow_ff0e4564.bin|00 00 02 00|WOW magic mismatch|
+|809|0xff0e456a|40956|ROOT/2102_SND_wow_ff0e456a.bin|00 00 02 00|WOW magic mismatch|
+|811|0xff0e4570|36860|ROOT/2103_SND_wow_ff0e4570.bin|00 00 02 00|WOW magic mismatch|
+|813|0xff0e4576|38908|ROOT/2104_SND_wow_ff0e4576.bin|00 00 02 00|WOW magic mismatch|
+|815|0xff0e459a|36860|ROOT/1303_SND_wow_ff0e459a.bin|00 00 02 00|WOW magic mismatch|
+|817|0xff0e4a56|36860|ROOT/0903A_SND_wow_ff0e4a56.bin|00 00 02 00|WOW magic mismatch|
+|819|0xff0e4a5c|262140|ROOT/0903A_GFX_wow_ff0e4a5c.bin|00 00 02 00|WOW magic mismatch|
+|821|0xff0e4a62|36860|ROOT/0900A_SND_wow_ff0e4a62.bin|00 00 02 00|WOW magic mismatch|
+|823|0xff0e4a68|6140|ROOT/0900A_GFX_wow_ff0e4a68.bin|51 1e 00 00|WOW magic mismatch|
+|825|0xff0e4b0f|219132|ROOT/0101_GFX_wow_ff0e4b0f.bin|00 00 02 00|WOW magic mismatch|
+|827|0xff0e4b16|120828|ROOT/0102_GFX_wow_ff0e4b16.bin|4e ff 01 00|WOW magic mismatch|
+|829|0xff0e4b1d|71676|ROOT/0103_GFX_wow_ff0e4b1d.bin|00 00 02 00|WOW magic mismatch|
+|831|0xff0e4b24|110588|ROOT/0104_GFX_wow_ff0e4b24.bin|70 dd 01 00|WOW magic mismatch|
+|833|0xff0e4b2b|2044|ROOT/0105_GFX_wow_ff0e4b2b.bin|11 01 00 00|WOW magic mismatch|
+|835|0xff0e4b39|135164|ROOT/0106_GFX_wow_ff0e4b39.bin|00 00 02 00|WOW magic mismatch|
+|837|0xff0e4b40|272380|ROOT/0107_GFX_wow_ff0e4b40.bin|00 00 02 00|WOW magic mismatch|
+|839|0xff0e4b47|4092|ROOT/0201_GFX_wow_ff0e4b47.bin|fa 10 00 00|WOW magic mismatch|
+|841|0xff0e4b4e|40956|ROOT/0202_GFX_wow_ff0e4b4e.bin|a7 e3 00 00|WOW magic mismatch|
+|843|0xff0e4b55|4092|ROOT/0203_GFX_wow_ff0e4b55.bin|fa 10 00 00|WOW magic mismatch|
+|845|0xff0e4b5c|4092|ROOT/0204_GFX_wow_ff0e4b5c.bin|c7 1d 00 00|WOW magic mismatch|
+|847|0xff0e4b63|12284|ROOT/0205_GFX_wow_ff0e4b63.bin|a6 40 00 00|WOW magic mismatch|
+|849|0xff0e4b6a|2044|ROOT/0206_GFX_wow_ff0e4b6a.bin|11 01 00 00|WOW magic mismatch|
+|851|0xff0e4b71|8188|ROOT/0207_GFX_wow_ff0e4b71.bin|c4 32 00 00|WOW magic mismatch|
+|853|0xff0e4b78|32764|ROOT/0208_GFX_wow_ff0e4b78.bin|63 cc 00 00|WOW magic mismatch|
+|855|0xff0e4b7f|8188|ROOT/0209_GFX_wow_ff0e4b7f.bin|f0 2e 00 00|WOW magic mismatch|
+|857|0xff0e4b86|2044|ROOT/0210_GFX_wow_ff0e4b86.bin|6a 0b 00 00|WOW magic mismatch|
+|859|0xff0e4b8d|2044|ROOT/0211_GFX_wow_ff0e4b8d.bin|11 01 00 00|WOW magic mismatch|
+|861|0xff0e4b94|194556|ROOT/0301_GFX_wow_ff0e4b94.bin|00 00 02 00|WOW magic mismatch|
+|863|0xff0e4b9b|194556|ROOT/0302_GFX_wow_ff0e4b9b.bin|00 00 02 00|WOW magic mismatch|
+|865|0xff0e4ba2|208892|ROOT/0303_GFX_wow_ff0e4ba2.bin|00 00 02 00|WOW magic mismatch|
+|867|0xff0e4ba9|118780|ROOT/0304_GFX_wow_ff0e4ba9.bin|00 00 02 00|WOW magic mismatch|
+|869|0xff0e4bb0|100348|ROOT/0305_GFX_wow_ff0e4bb0.bin|ab 96 01 00|WOW magic mismatch|
+|871|0xff0e4bb7|184316|ROOT/0306_GFX_wow_ff0e4bb7.bin|00 00 02 00|WOW magic mismatch|
+|873|0xff0e4bbe|2044|ROOT/0307_GFX_wow_ff0e4bbe.bin|11 01 00 00|WOW magic mismatch|
+|875|0xff0e4bc5|2044|ROOT/0308_GFX_wow_ff0e4bc5.bin|11 01 00 00|WOW magic mismatch|
+|877|0xff0e4bcc|255996|ROOT/0309_GFX_wow_ff0e4bcc.bin|00 00 02 00|WOW magic mismatch|
+|879|0xff0e4bd3|264188|ROOT/0310_GFX_wow_ff0e4bd3.bin|00 00 02 00|WOW magic mismatch|
+|881|0xff0e4bda|135164|ROOT/0401_GFX_wow_ff0e4bda.bin|00 00 02 00|WOW magic mismatch|
+|883|0xff0e4be1|368636|ROOT/0402_GFX_wow_ff0e4be1.bin|00 00 02 00|WOW magic mismatch|
+|885|0xff0e4be8|122876|ROOT/0403_GFX_wow_ff0e4be8.bin|00 00 02 00|WOW magic mismatch|
+|887|0xff0e4bef|124924|ROOT/0404_GFX_wow_ff0e4bef.bin|00 00 02 00|WOW magic mismatch|
+|889|0xff0e4bf6|2044|ROOT/0405_GFX_wow_ff0e4bf6.bin|11 01 00 00|WOW magic mismatch|
+|891|0xff0e4bfd|67580|ROOT/0406_GFX_wow_ff0e4bfd.bin|00 00 02 00|WOW magic mismatch|
+|893|0xff0e4c04|4092|ROOT/0407_GFX_wow_ff0e4c04.bin|8a 13 00 00|WOW magic mismatch|
+|895|0xff0e4c0b|53244|ROOT/0701_GFX_wow_ff0e4c0b.bin|cb 0c 01 00|WOW magic mismatch|
+|897|0xff0e4c12|16380|ROOT/0702_GFX_wow_ff0e4c12.bin|73 50 00 00|WOW magic mismatch|
+|899|0xff0e4c19|28668|ROOT/0703_GFX_wow_ff0e4c19.bin|3f 97 00 00|WOW magic mismatch|
+|901|0xff0e4c20|2044|ROOT/0704_GFX_wow_ff0e4c20.bin|11 01 00 00|WOW magic mismatch|
+|903|0xff0e4c27|16380|ROOT/0705_GFX_wow_ff0e4c27.bin|ab 4b 00 00|WOW magic mismatch|
+|905|0xff0e4c2e|22524|ROOT/0706_GFX_wow_ff0e4c2e.bin|82 79 00 00|WOW magic mismatch|
+|907|0xff0e4c35|120828|ROOT/0707_GFX_wow_ff0e4c35.bin|00 00 02 00|WOW magic mismatch|
+|909|0xff0e4c3c|2044|ROOT/0708_GFX_wow_ff0e4c3c.bin|11 01 00 00|WOW magic mismatch|
+|911|0xff0e4c43|20476|ROOT/0709_GFX_wow_ff0e4c43.bin|d0 7d 00 00|WOW magic mismatch|
+|913|0xff0e4c4a|2044|ROOT/0710_GFX_wow_ff0e4c4a.bin|11 01 00 00|WOW magic mismatch|
+|915|0xff0e4c51|45052|ROOT/0711_GFX_wow_ff0e4c51.bin|a6 13 01 00|WOW magic mismatch|
+|917|0xff0e4c58|28668|ROOT/0712_GFX_wow_ff0e4c58.bin|3d ab 00 00|WOW magic mismatch|
+|919|0xff0e4c5f|18428|ROOT/0713_GFX_wow_ff0e4c5f.bin|71 5f 00 00|WOW magic mismatch|
+|921|0xff0e4c66|67580|ROOT/0801_GFX_wow_ff0e4c66.bin|00 00 02 00|WOW magic mismatch|
+|923|0xff0e4c6d|4092|ROOT/0802_GFX_wow_ff0e4c6d.bin|9b 0f 00 00|WOW magic mismatch|
+|925|0xff0e4c74|12284|ROOT/0803_GFX_wow_ff0e4c74.bin|34 52 00 00|WOW magic mismatch|
+|927|0xff0e4c7b|10236|ROOT/0804_GFX_wow_ff0e4c7b.bin|83 3f 00 00|WOW magic mismatch|
+|929|0xff0e4c82|2044|ROOT/0805_GFX_wow_ff0e4c82.bin|11 01 00 00|WOW magic mismatch|
+|931|0xff0e4c89|16380|ROOT/0806_GFX_wow_ff0e4c89.bin|3b 75 00 00|WOW magic mismatch|
+|933|0xff0e4c90|45052|ROOT/0807_GFX_wow_ff0e4c90.bin|c9 09 01 00|WOW magic mismatch|
+|935|0xff0e4c97|65532|ROOT/0808_GFX_wow_ff0e4c97.bin|dd 94 01 00|WOW magic mismatch|
+|937|0xff0b07ed|1568764|ROOT/1801_ElevatorShaft_wow_ff0b07ed.bin|00 00 02 00|WOW magic mismatch|
+|939|0xff0b0806|909308|ROOT/1802_FirstCorridor_wow_ff0b0806.bin|00 00 02 00|WOW magic mismatch|
+|941|0xff0b080c|1085436|ROOT/1803_SecondCorridor_wow_ff0b080c.bin|00 00 02 00|WOW magic mismatch|
+|943|0xff0b085d|1353724|ROOT/1804_Amphitheater_wow_ff0b085d.bin|00 00 02 00|WOW magic mismatch|
+|945|0xff0b0872|1748988|ROOT/1805_ThirdCorridor_wow_ff0b0872.bin|00 00 02 00|WOW magic mismatch|
+|947|0xff0b08cb|1458172|ROOT/1806_FourthCorridor_wow_ff0b08cb.bin|00 00 02 00|WOW magic mismatch|
+|949|0xff0b08ff|2523132|ROOT/1807_Ruins_wow_ff0b08ff.bin|00 00 02 00|WOW magic mismatch|
+|951|0xff0b0917|1808380|ROOT/1808_FifthCorridor_wow_ff0b0917.bin|00 00 02 00|WOW magic mismatch|
+|953|0xff0b093e|2043900|ROOT/1809_Dungeon_wow_ff0b093e.bin|00 00 02 00|WOW magic mismatch|
+|955|0xff0b09d7|1449980|ROOT/1810_SixthCorridor_wow_ff0b09d7.bin|00 00 02 00|WOW magic mismatch|
+|957|0xff0b1190|4157436|ROOT/0999_Yeti_wow_ff0b1190.bin|00 00 02 00|WOW magic mismatch|
+|959|0xff0b148a|57340|ROOT/1800_CAM_wow_ff0b148a.bin|00 00 02 00|WOW magic mismatch|
+|961|0xff0b1638|71676|ROOT/1803_SecondCorridor_GFX_wow_ff0b1638.bin|bd 77 01 00|WOW magic mismatch|
+|963|0xff04142b|4812796|ROOT/1209_Train_Fight_wow_ff04142b.bin|00 00 02 00|WOW magic mismatch|
+|965|0xff06edb0|200700|ROOT/CH_ELandry_Platform_wow_ff06edb0.bin|00 00 02 00|WOW magic mismatch|
+|967|0xff090770|1595388|ROOT/2001_OverTheGate_wow_ff090770.bin|00 00 02 00|WOW magic mismatch|
+|969|0xff090799|1671164|ROOT/2002_ShippingDocks_wow_ff090799.bin|00 00 02 00|WOW magic mismatch|
+|971|0xff0907d1|1019900|ROOT/2003_ContainersStorage_wow_ff0907d1.bin|00 00 02 00|WOW magic mismatch|
+|973|0xff0907f3|3252220|ROOT/2004_GardenBalcony_wow_ff0907f3.bin|00 00 02 00|WOW magic mismatch|
+|975|0xff09080f|1939452|ROOT/2005_EnteringTheGarden_wow_ff09080f.bin|00 00 02 00|WOW magic mismatch|
+|977|0xff090829|1294332|ROOT/2006_SmallWaterFall_wow_ff090829.bin|00 00 02 00|WOW magic mismatch|
+|979|0xff0908d9|989180|ROOT/2007_SmallDam_wow_ff0908d9.bin|00 00 02 00|WOW magic mismatch|
+|981|0xff0908eb|1290236|ROOT/2008_WaterPumps_wow_ff0908eb.bin|00 00 02 00|WOW magic mismatch|
+|983|0xff09090e|432124|ROOT/2009_LockerRoom_wow_ff09090e.bin|00 00 02 00|WOW magic mismatch|
+|985|0xff090d26|3293180|ROOT/2010_GardenMazeEntrance_wow_ff090d26.bin|00 00 02 00|WOW magic mismatch|
+|987|0xff091954|1544188|ROOT/2011_Walkway_wow_ff091954.bin|00 00 02 00|WOW magic mismatch|
+|989|0xff091960|38908|ROOT/2011_SND_wow_ff091960.bin|00 00 02 00|WOW magic mismatch|
+|991|0xff091966|858108|ROOT/2012_TowerEntrance_wow_ff091966.bin|00 00 02 00|WOW magic mismatch|
+|993|0xff091972|36860|ROOT/2012_SND_wow_ff091972.bin|00 00 02 00|WOW magic mismatch|
+|995|0xff092c88|55292|ROOT/1700_Camera_Leo_wow_ff092c88.bin|00 00 02 00|WOW magic mismatch|
+|997|0xff092c8e|28668|ROOT/1700_Camera_Raph_wow_ff092c8e.bin|61 80 01 00|WOW magic mismatch|
+|999|0xff092ed2|7653372|ROOT/1702_Rooftops_wow_ff092ed2.bin|00 00 02 00|WOW magic mismatch|
+|1001|0xff092ed8|40956|ROOT/1702_SND_wow_ff092ed8.bin|00 00 02 00|WOW magic mismatch|
+|1003|0xff0938a8|3371004|ROOT/1703_DirtyFactory_wow_ff0938a8.bin|00 00 02 00|WOW magic mismatch|
+|1005|0xff0938ae|38908|ROOT/1703_SND_wow_ff0938ae.bin|00 00 02 00|WOW magic mismatch|
+|1007|0xff093d38|5062652|ROOT/1704_TheDinner_wow_ff093d38.bin|00 00 02 00|WOW magic mismatch|
+|1009|0xff093d3e|38908|ROOT/1704_SND_wow_ff093d3e.bin|00 00 02 00|WOW magic mismatch|
+|1011|0xff093d44|10031100|ROOT/1705_TheChaseBegin_wow_ff093d44.bin|00 00 02 00|WOW magic mismatch|
+|1013|0xff093d4a|38908|ROOT/1705_SND_wow_ff093d4a.bin|00 00 02 00|WOW magic mismatch|
+|1015|0xff093f22|6246396|ROOT/1706_RooftopsChase_wow_ff093f22.bin|00 00 02 00|WOW magic mismatch|
+|1017|0xff093f29|38908|ROOT/1706_SND_wow_ff093f29.bin|00 00 02 00|WOW magic mismatch|
+|1019|0xff09404c|4605948|ROOT/1707_IndustrialChase_wow_ff09404c.bin|00 00 02 00|WOW magic mismatch|
+|1021|0xff094053|38908|ROOT/1707_SND_wow_ff094053.bin|00 00 02 00|WOW magic mismatch|
+|1023|0xff094098|4534268|ROOT/1712_Serpiente_wow_ff094098.bin|00 00 02 00|WOW magic mismatch|
+|1025|0xff09409f|40956|ROOT/1712_SND_wow_ff09409f.bin|00 00 02 00|WOW magic mismatch|
+|1027|0xff094109|3268604|ROOT/1708_LeoCapture_wow_ff094109.bin|00 00 02 00|WOW magic mismatch|
+|1029|0xff094110|38908|ROOT/1708_SND_wow_ff094110.bin|00 00 02 00|WOW magic mismatch|
+|1031|0xff0941a5|5042172|ROOT/1709_IndustrialChaseReverse_wow_ff0941a5.bin|00 00 02 00|WOW magic mismatch|
+|1033|0xff0941ac|36860|ROOT/1709_SND_wow_ff0941ac.bin|00 00 02 00|WOW magic mismatch|
+|1035|0xff094245|5183484|ROOT/1710_RooftopsChaseReverse_wow_ff094245.bin|00 00 02 00|WOW magic mismatch|
+|1037|0xff09424c|38908|ROOT/1710_SND_wow_ff09424c.bin|00 00 02 00|WOW magic mismatch|
+|1039|0xff094253|7419900|ROOT/1711_TheChaseEnd_wow_ff094253.bin|00 00 02 00|WOW magic mismatch|
+|1041|0xff09425a|38908|ROOT/1711_SND_wow_ff09425a.bin|00 00 02 00|WOW magic mismatch|
+|1043|0xff0c9d93|962556|ROOT/Nightwatcher_wow_ff0c9d93.bin|00 00 02 00|WOW magic mismatch|
+|1045|0xff0cb3aa|980988|ROOT/Boss_Gato_wow_ff0cb3aa.bin|00 00 02 00|WOW magic mismatch|
+|1047|0xff0e36f4|954364|ROOT/Boss_Serpiente_wow_ff0e36f4.bin|00 00 02 00|WOW magic mismatch|
+|1049|0xff0f01f1|8188|ROOT/CheckPoint_Manager_wow_ff0f01f1.bin|2a a7 00 00|WOW magic mismatch|
+|1051|0xff0f0660|16380|ROOT/Projectiles_wow_ff0f0660.bin|6d 09 01 00|WOW magic mismatch|
+|1053|0xff0f076f|20476|ROOT/Input_Manager_wow_ff0f076f.bin|07 be 01 00|WOW magic mismatch|
+|1055|0xff0f0844|630780|ROOT/Base_Slide_wow_ff0f0844.bin|00 00 02 00|WOW magic mismatch|
+|1057|0xff0f084a|628732|ROOT/Base_Jump_wow_ff0f084a.bin|00 00 02 00|WOW magic mismatch|
+|1059|0xff0f0850|632828|ROOT/Base_Fly_wow_ff0f0850.bin|00 00 02 00|WOW magic mismatch|
+|1061|0xff0f0856|636924|ROOT/Base_Shoot_wow_ff0f0856.bin|00 00 02 00|WOW magic mismatch|
+|1063|0xff0f0b70|139260|ROOT/CH_TheHole_wow_ff0f0b70.bin|00 00 02 00|WOW magic mismatch|
+|1065|0xff0f17a4|49148|ROOT/CH_TheHole_Easy_wow_ff0f17a4.bin|00 00 02 00|WOW magic mismatch|
+|1067|0xff0f17ab|49148|ROOT/CH_TheHole_Hard_wow_ff0f17ab.bin|00 00 02 00|WOW magic mismatch|
+|1069|0xff001770|245756|ROOT/Generators_wow_ff001770.bin|00 00 02 00|WOW magic mismatch|
+|1071|0xff001c49|1318908|ROOT/Boss_Aguila_wow_ff001c49.bin|00 00 02 00|WOW magic mismatch|
+|1073|0xff003c4f|8188|ROOT/DialogEvents_wow_ff003c4f.bin|93 a2 00 00|WOW magic mismatch|
+|1075|0xff024140|7747580|ROOT/0402_wow_ff024140.bin|00 00 02 00|WOW magic mismatch|
+|1077|0xff024146|7229436|ROOT/0403_wow_ff024146.bin|00 00 02 00|WOW magic mismatch|
+|1079|0xff0241ba|8081404|ROOT/0401_wow_ff0241ba.bin|00 00 02 00|WOW magic mismatch|
+|1081|0xff0241ff|5672956|ROOT/0404_wow_ff0241ff.bin|00 00 02 00|WOW magic mismatch|
+|1083|0xff024205|6268924|ROOT/0405_wow_ff024205.bin|00 00 02 00|WOW magic mismatch|
+|1085|0xff02420b|5957628|ROOT/0406_wow_ff02420b.bin|00 00 02 00|WOW magic mismatch|
+|1087|0xff024211|5875708|ROOT/0407_wow_ff024211.bin|00 00 02 00|WOW magic mismatch|
+|1089|0xff0243cc|67580|ROOT/0400_CAM_wow_ff0243cc.bin|00 00 02 00|WOW magic mismatch|
+|1091|0xff025e42|5445628|ROOT/0803_wow_ff025e42.bin|00 00 02 00|WOW magic mismatch|
+|1093|0xff025ea9|53244|ROOT/0800_CAM_wow_ff025ea9.bin|00 00 02 00|WOW magic mismatch|
+|1095|0xff025ebb|40956|ROOT/0803_SND_wow_ff025ebb.bin|00 00 02 00|WOW magic mismatch|
+|1097|0xff02604e|5609468|ROOT/0801_wow_ff02604e.bin|00 00 02 00|WOW magic mismatch|
+|1099|0xff026054|47100|ROOT/0801_SND_wow_ff026054.bin|00 00 02 00|WOW magic mismatch|
+|1101|0xff0260c0|6293500|ROOT/0802_wow_ff0260c0.bin|00 00 02 00|WOW magic mismatch|
+|1103|0xff0260d9|45052|ROOT/0802_SND_wow_ff0260d9.bin|00 00 02 00|WOW magic mismatch|
+|1105|0xff02611e|5580796|ROOT/0804_wow_ff02611e.bin|00 00 02 00|WOW magic mismatch|
+|1107|0xff026124|38908|ROOT/0804_SND_wow_ff026124.bin|00 00 02 00|WOW magic mismatch|
+|1109|0xff026165|6275068|ROOT/0805_wow_ff026165.bin|00 00 02 00|WOW magic mismatch|
+|1111|0xff026187|206844|ROOT/0805_SND_wow_ff026187.bin|00 00 02 00|WOW magic mismatch|
+|1113|0xff02618d|4636668|ROOT/0806_wow_ff02618d.bin|00 00 02 00|WOW magic mismatch|
+|1115|0xff026193|38908|ROOT/0806_SND_wow_ff026193.bin|00 00 02 00|WOW magic mismatch|
+|1117|0xff0261e8|5492732|ROOT/0807_wow_ff0261e8.bin|00 00 02 00|WOW magic mismatch|
+|1119|0xff0261ee|36860|ROOT/0807_SND_wow_ff0261ee.bin|00 00 02 00|WOW magic mismatch|
+|1121|0xff026dda|5206012|ROOT/0808_wow_ff026dda.bin|00 00 02 00|WOW magic mismatch|
+|1123|0xff026de9|40956|ROOT/0808_SND_wow_ff026de9.bin|00 00 02 00|WOW magic mismatch|
+|1125|0xff027c60|2863100|ROOT/CH_Mike_wow_ff027c60.bin|00 00 02 00|WOW magic mismatch|
+|1127|0xff040160|2044|ROOT/BackLight_wow_ff040160.bin|dc 02 00 00|WOW magic mismatch|
+|1129|0xff0e0560|36860|ROOT/0900B_SND_wow_ff0e0560.bin|00 00 02 00|WOW magic mismatch|
+|1131|0xff0e0567|36860|ROOT/0901A_SND_wow_ff0e0567.bin|00 00 02 00|WOW magic mismatch|
+|1133|0xff0e056e|38908|ROOT/0902A_SND_wow_ff0e056e.bin|00 00 02 00|WOW magic mismatch|
+|1135|0xff068e5e|63484|ROOT/Global_wow_ff068e5e.bin|00 00 02 00|WOW magic mismatch|
+|1137|0xff068e8a|1505276|ROOT/Base_wow_ff068e8a.bin|00 00 02 00|WOW magic mismatch|
+|1139|0xff0c1dfe|69628|ROOT/1000_Camera_wow_ff0c1dfe.bin|00 00 02 00|WOW magic mismatch|
+|1141|0xff0c24c8|45052|ROOT/0300_Camera_wow_ff0c24c8.bin|00 00 02 00|WOW magic mismatch|
+|1143|0xff0c24d0|112636|ROOT/2000_Camera_wow_ff0c24d0.bin|00 00 02 00|WOW magic mismatch|
+|1145|0xff0c253d|49148|ROOT/0700_Camera_wow_ff0c253d.bin|00 00 02 00|WOW magic mismatch|
+|1147|0xff0c2554|63484|ROOT/1200_Camera_wow_ff0c2554.bin|00 00 02 00|WOW magic mismatch|
+|1149|0xff0c3175|47100|ROOT/1600_Camera_wow_ff0c3175.bin|00 00 02 00|WOW magic mismatch|
+|1151|0xff0a014e|5337084|ROOT/1207_Church_wow_ff0a014e.bin|00 00 02 00|WOW magic mismatch|
+|1153|0xff0a03d2|4159484|ROOT/1206_Toxic_wow_ff0a03d2.bin|00 00 02 00|WOW magic mismatch|
+|1155|0xff0a05c4|3532796|ROOT/1205_Foot_wow_ff0a05c4.bin|00 00 02 00|WOW magic mismatch|
+|1157|0xff0a0658|3432444|ROOT/1204_Underground_wow_ff0a0658.bin|00 00 02 00|WOW magic mismatch|
+|1159|0xff0a07c5|2607100|ROOT/1203_Shortcut_wow_ff0a07c5.bin|00 00 02 00|WOW magic mismatch|
+|1161|0xff0a07cb|3061756|ROOT/1202_Subway_wow_ff0a07cb.bin|00 00 02 00|WOW magic mismatch|
+|1163|0xff0a07d1|2207740|ROOT/1201_Lair_wow_ff0a07d1.bin|00 00 02 00|WOW magic mismatch|
+|1165|0xff0a0939|4747260|ROOT/1208_Tunnel_wow_ff0a0939.bin|00 00 02 00|WOW magic mismatch|
+|1167|0xff0ad4b8|100348|ROOT/CH_KOTH_wow_ff0ad4b8.bin|00 00 02 00|WOW magic mismatch|
+|1169|0xff0a1570|40956|ROOT/CH_Spinners_CAM_wow_ff0a1570.bin|00 00 02 00|WOW magic mismatch|
+|1171|0xff0a15d1|141308|ROOT/CH_Elandry_Plateform_CAM_wow_ff0a15d1.bin|00 00 02 00|WOW magic mismatch|
+|1173|0xff0a15e0|124924|ROOT/CH_KOTH_CAM_wow_ff0a15e0.bin|00 00 02 00|WOW magic mismatch|
+|1175|0xff0f0d40|3944444|ROOT/0201_FirstStreet_wow_ff0f0d40.bin|00 00 02 00|WOW magic mismatch|
+|1177|0xff0f0d4a|2199548|ROOT/0202_FirstBackAlley_wow_ff0f0d4a.bin|00 00 02 00|WOW magic mismatch|
+|1179|0xff0f0d54|2424828|ROOT/0203_Basketball_wow_ff0f0d54.bin|00 00 02 00|WOW magic mismatch|
+|1181|0xff0f0d5e|3473404|ROOT/0204_Backyard_wow_ff0f0d5e.bin|00 00 02 00|WOW magic mismatch|
+|1183|0xff0f0d68|3885052|ROOT/0205_SecondStreet_wow_ff0f0d68.bin|00 00 02 00|WOW magic mismatch|
+|1185|0xff0f0ecd|57340|ROOT/0200_CAM_wow_ff0f0ecd.bin|00 00 02 00|WOW magic mismatch|
+|1187|0xff0f0f48|1767420|ROOT/0206_Dojo_wow_ff0f0f48.bin|00 00 02 00|WOW magic mismatch|
+|1189|0xff0f0f52|2693116|ROOT/0207_NewLevel_wow_ff0f0f52.bin|00 00 02 00|WOW magic mismatch|
+|1191|0xff0f0f66|1384444|ROOT/0209_SecondRooftop_wow_ff0f0f66.bin|00 00 02 00|WOW magic mismatch|
+|1193|0xff0f0f70|4227068|ROOT/0208_FirstRooftop_wow_ff0f0f70.bin|00 00 02 00|WOW magic mismatch|
+|1195|0xff0f0f7a|2465788|ROOT/0210_SwimPool_wow_ff0f0f7a.bin|00 00 02 00|WOW magic mismatch|
+|1197|0xff0f0f84|3540988|ROOT/0211_FinalRooftop_wow_ff0f0f84.bin|00 00 02 00|WOW magic mismatch|
+|1199|0xff0f3585|3358716|ROOT/CH_Slide01_wow_ff0f3585.bin|00 00 02 00|WOW magic mismatch|
+|1201|0xff0f359b|18428|ROOT/CH_Slide01_CAM_wow_ff0f359b.bin|54 1a 01 00|WOW magic mismatch|
+|1203|0xff0f5503|3899388|ROOT/CH_Wii_Slide02_wow_ff0f5503.bin|00 00 02 00|WOW magic mismatch|
+|1205|0xff0f5518|14332|ROOT/CH_Wii_Slide02_CAM_wow_ff0f5518.bin|39 ca 00 00|WOW magic mismatch|
+|1207|0xff0f5ff6|5228540|ROOT/CH_Wii_Slide03_wow_ff0f5ff6.bin|00 00 02 00|WOW magic mismatch|
+|1209|0xff0f600c|81916|ROOT/CH_Wii_Slide03_CAM_wow_ff0f600c.bin|00 00 02 00|WOW magic mismatch|
+|1211|0xff021913|305148|ROOT/MinigameActor_wow_ff021913.bin|00 00 02 00|WOW magic mismatch|
+|1213|0xff021b1d|3760124|ROOT/Gym_Shoot2_wow_ff021b1d.bin|00 00 02 00|WOW magic mismatch|
+|1215|0xff0a7f14|3583996|ROOT/CH_Shoot_Jungle_wow_ff0a7f14.bin|00 00 02 00|WOW magic mismatch|
+|1217|0xff0a7f34|903164|ROOT/StartMenu_Quad_wow_ff0a7f34.bin|00 00 02 00|WOW magic mismatch|
+|1219|0xff0a7fa1|1169404|ROOT/CH_Shoot_Sewer_wow_ff0a7fa1.bin|00 00 02 00|WOW magic mismatch|
+|1221|0xff0a7fb8|4728828|ROOT/CH_Shoot_ToyStore_wow_ff0a7fb8.bin|00 00 02 00|WOW magic mismatch|
+|1223|0xff090330|73724|ROOT/1805_ThirdCorridor_GFX_wow_ff090330.bin|d3 8b 01 00|WOW magic mismatch|
+|1225|0xff091ae9|221180|ROOT/1807_Ruins_GFX_wow_ff091ae9.bin|00 00 02 00|WOW magic mismatch|
+|1227|0xff092687|14332|ROOT/1810_SixthCorridor_GFX_wow_ff092687.bin|56 51 00 00|WOW magic mismatch|
+|1229|0xff092bf4|1839100|ROOT/1811_Escape_wow_ff092bf4.bin|00 00 02 00|WOW magic mismatch|
+|1231|0xff092bfc|40956|ROOT/1811_Escape_SND_wow_ff092bfc.bin|00 00 02 00|WOW magic mismatch|
+|1233|0xff093d65|2035708|ROOT/0101_Entrance_wow_ff093d65.bin|00 00 02 00|WOW magic mismatch|
+|1235|0xff093d9d|1290236|ROOT/0102_Slope_wow_ff093d9d.bin|00 00 02 00|WOW magic mismatch|
+|1237|0xff093dc0|2156540|ROOT/0100_CAM_wow_ff093dc0.bin|00 00 02 00|WOW magic mismatch|
+|1239|0xff093dc6|40956|ROOT/0101_Entrance_SND_wow_ff093dc6.bin|00 00 02 00|WOW magic mismatch|
+|1241|0xff093dcc|38908|ROOT/0102_Slope_SND_wow_ff093dcc.bin|00 00 02 00|WOW magic mismatch|
+|1243|0xff093de4|2775036|ROOT/0103_MountainSide_wow_ff093de4.bin|00 00 02 00|WOW magic mismatch|
+|1245|0xff093e95|2121724|ROOT/0104_Ascension_wow_ff093e95.bin|00 00 02 00|WOW magic mismatch|
+|1247|0xff094fec|1791996|ROOT/0105_TrainingGrounds_wow_ff094fec.bin|00 00 02 00|WOW magic mismatch|
+|1249|0xff094ff8|36860|ROOT/0105_TrainingGrounds_SND_wow_ff094ff8.bin|00 00 02 00|WOW magic mismatch|
+|1251|0xff0952d0|1759228|ROOT/0106_Cliff_wow_ff0952d0.bin|00 00 02 00|WOW magic mismatch|
+|1253|0xff0952e6|36860|ROOT/0106_Cliff_SND_wow_ff0952e6.bin|00 00 02 00|WOW magic mismatch|
+|1255|0xff095980|3803132|ROOT/0107_Temple_wow_ff095980.bin|00 00 02 00|WOW magic mismatch|
+|1257|0xff09598e|36860|ROOT/0107_Temple_SND_wow_ff09598e.bin|00 00 02 00|WOW magic mismatch|
+|1259|0xff0967d8|159740|ROOT/CH_DStarnaud_Gears_wow_ff0967d8.bin|00 00 02 00|WOW magic mismatch|
+|1261|0xff09802a|1677308|ROOT/CH_Leo_wow_ff09802a.bin|00 00 02 00|WOW magic mismatch|
+|1263|0xff02046e|6140|ROOT/Sound_Manager_wow_ff02046e.bin|d6 37 00 00|WOW magic mismatch|
+|1265|0xff080045|2044|ROOT/0708_Jungle_NG_wow_ff080045.bin|11 01 00 00|WOW magic mismatch|
+|1267|0xff08004c|2044|ROOT/0709_Jungle_NG_wow_ff08004c.bin|11 01 00 00|WOW magic mismatch|
+|1269|0xff080053|2044|ROOT/0710_Jungle_NG_wow_ff080053.bin|11 01 00 00|WOW magic mismatch|
+|1271|0xff08005a|2044|ROOT/0707_Jungle_NG_wow_ff08005a.bin|11 01 00 00|WOW magic mismatch|
+|1273|0xff080061|2044|ROOT/0711_Village_NG_wow_ff080061.bin|11 01 00 00|WOW magic mismatch|
+|1275|0xff080068|2044|ROOT/0712_Village_NG_wow_ff080068.bin|11 01 00 00|WOW magic mismatch|
+|1277|0xff08006f|2044|ROOT/0713_Village_NG_wow_ff08006f.bin|11 01 00 00|WOW magic mismatch|
+|1279|0xff080076|2044|ROOT/0706_Cave_NG_wow_ff080076.bin|11 01 00 00|WOW magic mismatch|
+|1281|0xff08007d|2044|ROOT/0705_Cave_NG_wow_ff08007d.bin|11 01 00 00|WOW magic mismatch|
+|1283|0xff080084|2044|ROOT/0704_Cave_NG_wow_ff080084.bin|11 01 00 00|WOW magic mismatch|
+|1285|0xff08008b|2044|ROOT/0703_Cliff_NG_wow_ff08008b.bin|11 01 00 00|WOW magic mismatch|
+|1287|0xff080092|2044|ROOT/0702_Temple02_NG_wow_ff080092.bin|11 01 00 00|WOW magic mismatch|
+|1289|0xff080099|2044|ROOT/0701_Temple01_NG_wow_ff080099.bin|11 01 00 00|WOW magic mismatch|
+|1291|0xff0800a0|2044|ROOT/0901_Tracks_NG_wow_ff0800a0.bin|11 01 00 00|WOW magic mismatch|
+|1293|0xff0800a7|2044|ROOT/0900A_Tops_NG_wow_ff0800a7.bin|11 01 00 00|WOW magic mismatch|
+|1295|0xff0800ae|2044|ROOT/0903A_Sewer_NG_wow_ff0800ae.bin|11 01 00 00|WOW magic mismatch|
+|1297|0xff0800b5|2044|ROOT/0902A_Descent_NG_wow_ff0800b5.bin|11 01 00 00|WOW magic mismatch|
+|1299|0xff0800bc|2044|ROOT/0900B_ToTrack_NG_wow_ff0800bc.bin|11 01 00 00|WOW magic mismatch|
+|1301|0xff0800c3|2044|ROOT/0901A_ToRooftops_NG_wow_ff0800c3.bin|11 01 00 00|WOW magic mismatch|
+|1303|0xff080102|2044|ROOT/1005_Toystore_NG_wow_ff080102.bin|11 01 00 00|WOW magic mismatch|
+|1305|0xff080109|2044|ROOT/1009_ParkingEntrance_NG_wow_ff080109.bin|11 01 00 00|WOW magic mismatch|
+|1307|0xff080110|2044|ROOT/1009_Parking_NG_wow_ff080110.bin|11 01 00 00|WOW magic mismatch|
+|1309|0xff080117|2044|ROOT/1001_Construction_NG_wow_ff080117.bin|11 01 00 00|WOW magic mismatch|
+|1311|0xff08011e|2044|ROOT/1006_RooftopLoading_NG_wow_ff08011e.bin|11 01 00 00|WOW magic mismatch|
+|1313|0xff080125|2044|ROOT/1006_Rooftop_NG_wow_ff080125.bin|11 01 00 00|WOW magic mismatch|
+|1315|0xff08012c|2044|ROOT/1006_RooftopToStreet_NG_wow_ff08012c.bin|11 01 00 00|WOW magic mismatch|
+|1317|0xff080133|2044|ROOT/1007_Alley_NG_wow_ff080133.bin|11 01 00 00|WOW magic mismatch|
+|1319|0xff08013a|2044|ROOT/1004_ToystoreLoading_NG_wow_ff08013a.bin|11 01 00 00|WOW magic mismatch|
+|1321|0xff080141|2044|ROOT/1003_Park_NG_wow_ff080141.bin|11 01 00 00|WOW magic mismatch|
+|1323|0xff080148|2044|ROOT/1002_ParkLoading_NG_wow_ff080148.bin|11 01 00 00|WOW magic mismatch|
+|1325|0xff08014f|2044|ROOT/1008_AlleyToTower_NG_wow_ff08014f.bin|11 01 00 00|WOW magic mismatch|
+|1327|0xff080156|2044|ROOT/1008_TowerEntrance_NG_wow_ff080156.bin|11 01 00 00|WOW magic mismatch|
+|1329|0xff08015d|2044|ROOT/1008_TowerGarden_NG_wow_ff08015d.bin|11 01 00 00|WOW magic mismatch|
+|1331|0xff0801c6|2044|ROOT/1108_FGarden_NG_wow_ff0801c6.bin|11 01 00 00|WOW magic mismatch|
+|1333|0xff0801cd|2044|ROOT/1107_Transition08_NG_wow_ff0801cd.bin|11 01 00 00|WOW magic mismatch|
+|1335|0xff0801d4|2044|ROOT/1101_CargoFight_NG_wow_ff0801d4.bin|11 01 00 00|WOW magic mismatch|
+|1337|0xff0801db|2044|ROOT/1102_Inside_NG_wow_ff0801db.bin|11 01 00 00|WOW magic mismatch|
+|1339|0xff0801e2|2044|ROOT/1103_Outside_NG_wow_ff0801e2.bin|11 01 00 00|WOW magic mismatch|
+|1341|0xff0801e9|2044|ROOT/1101_02_NG_wow_ff0801e9.bin|11 01 00 00|WOW magic mismatch|
+|1343|0xff0801f0|2044|ROOT/1104_GoingUp_NG_wow_ff0801f0.bin|11 01 00 00|WOW magic mismatch|
+|1345|0xff0801f7|2044|ROOT/0902_Rooftops_NG_wow_ff0801f7.bin|11 01 00 00|WOW magic mismatch|
+|1347|0xff0801fe|2044|ROOT/1105_Breakdown_NG_wow_ff0801fe.bin|11 01 00 00|WOW magic mismatch|
+|1349|0xff080205|2044|ROOT/1106_Outside02_NG_wow_ff080205.bin|11 01 00 00|WOW magic mismatch|
+|1351|0xff08020c|2044|ROOT/0904_Foot_NG_wow_ff08020c.bin|11 01 00 00|WOW magic mismatch|
+|1353|0xff080213|2044|ROOT/1109_Rooftop_NG_wow_ff080213.bin|11 01 00 00|WOW magic mismatch|
+|1355|0xff08027c|2044|ROOT/0301_NG_wow_ff08027c.bin|11 01 00 00|WOW magic mismatch|
+|1357|0xff080283|2044|ROOT/0302_NG_wow_ff080283.bin|11 01 00 00|WOW magic mismatch|
+|1359|0xff08028a|2044|ROOT/0303_NG_wow_ff08028a.bin|11 01 00 00|WOW magic mismatch|
+|1361|0xff080291|2044|ROOT/0304_NG_wow_ff080291.bin|11 01 00 00|WOW magic mismatch|
+|1363|0xff080298|2044|ROOT/0903_Cheer_NG_wow_ff080298.bin|11 01 00 00|WOW magic mismatch|
+|1365|0xff08029f|2044|ROOT/0305_NG_wow_ff08029f.bin|11 01 00 00|WOW magic mismatch|
+|1367|0xff0802a6|2044|ROOT/0306_NG_wow_ff0802a6.bin|11 01 00 00|WOW magic mismatch|
+|1369|0xff0802ad|2044|ROOT/0307_NG_wow_ff0802ad.bin|11 01 00 00|WOW magic mismatch|
+|1371|0xff0802b4|2044|ROOT/0308_NG_wow_ff0802b4.bin|11 01 00 00|WOW magic mismatch|
+|1373|0xff0802bb|2044|ROOT/0309_NG_wow_ff0802bb.bin|11 01 00 00|WOW magic mismatch|
+|1375|0xff0802c2|2044|ROOT/0310_NG_wow_ff0802c2.bin|11 01 00 00|WOW magic mismatch|
+|1377|0xff08031d|2044|ROOT/1301_DeliveryArea_NG_wow_ff08031d.bin|11 01 00 00|WOW magic mismatch|
+|1379|0xff080324|2044|ROOT/1302_Alleyways_NG_wow_ff080324.bin|11 01 00 00|WOW magic mismatch|
+|1381|0xff08032b|2044|ROOT/1307_Temple_NG_wow_ff08032b.bin|11 01 00 00|WOW magic mismatch|
+|1383|0xff080332|2044|ROOT/1308_AlleyToHell_NG_wow_ff080332.bin|11 01 00 00|WOW magic mismatch|
+|1385|0xff080339|2044|ROOT/1309_RoofsA_NG_wow_ff080339.bin|11 01 00 00|WOW magic mismatch|
+|1387|0xff080340|2044|ROOT/1310_RoofsB_NG_wow_ff080340.bin|11 01 00 00|WOW magic mismatch|
+|1389|0xff080347|2044|ROOT/1311_RoofsC_NG_wow_ff080347.bin|11 01 00 00|WOW magic mismatch|
+|1391|0xff08034e|2044|ROOT/1303_ChinatownA_NG_wow_ff08034e.bin|11 01 00 00|WOW magic mismatch|
+|1393|0xff080355|2044|ROOT/1304_ChinatownB_NG_wow_ff080355.bin|11 01 00 00|WOW magic mismatch|
+|1395|0xff08035c|2044|ROOT/1306_ChinatownC_NG_wow_ff08035c.bin|11 01 00 00|WOW magic mismatch|
+|1397|0xff0803e8|2044|ROOT/0999_Yeti_NG_wow_ff0803e8.bin|11 01 00 00|WOW magic mismatch|
+|1399|0xff0803ef|2044|ROOT/1209_Train_Fight_NG_wow_ff0803ef.bin|11 01 00 00|WOW magic mismatch|
+|1401|0xff080490|32764|ROOT/0402_NG_wow_ff080490.bin|00 00 02 00|WOW magic mismatch|
+|1403|0xff080497|1581052|ROOT/0403_NG_wow_ff080497.bin|00 00 02 00|WOW magic mismatch|
+|1405|0xff08049e|2044|ROOT/0401_NG_wow_ff08049e.bin|11 01 00 00|WOW magic mismatch|
+|1407|0xff0804a5|83964|ROOT/0404_NG_wow_ff0804a5.bin|00 00 02 00|WOW magic mismatch|
+|1409|0xff0804ac|2044|ROOT/0405_NG_wow_ff0804ac.bin|11 01 00 00|WOW magic mismatch|
+|1411|0xff0804b3|2044|ROOT/0406_NG_wow_ff0804b3.bin|11 01 00 00|WOW magic mismatch|
+|1413|0xff0804ba|2044|ROOT/0407_NG_wow_ff0804ba.bin|11 01 00 00|WOW magic mismatch|
+|1415|0xff0804c1|2044|ROOT/0802_NG_wow_ff0804c1.bin|11 01 00 00|WOW magic mismatch|
+|1417|0xff0804c8|2044|ROOT/0803_NG_wow_ff0804c8.bin|11 01 00 00|WOW magic mismatch|
+|1419|0xff0804cf|2044|ROOT/0805_NG_wow_ff0804cf.bin|11 01 00 00|WOW magic mismatch|
+|1421|0xff0804d6|2044|ROOT/0801_NG_wow_ff0804d6.bin|11 01 00 00|WOW magic mismatch|
+|1423|0xff0804dd|2044|ROOT/0804_NG_wow_ff0804dd.bin|11 01 00 00|WOW magic mismatch|
+|1425|0xff0804e4|2044|ROOT/0806_NG_wow_ff0804e4.bin|11 01 00 00|WOW magic mismatch|
+|1427|0xff0804eb|2044|ROOT/0807_NG_wow_ff0804eb.bin|11 01 00 00|WOW magic mismatch|
+|1429|0xff0804f2|2044|ROOT/0808_NG_wow_ff0804f2.bin|11 01 00 00|WOW magic mismatch|
+|1431|0xff0804f9|2044|ROOT/1207_Church_NG_wow_ff0804f9.bin|11 01 00 00|WOW magic mismatch|
+|1433|0xff080500|2044|ROOT/1206_Toxic_NG_wow_ff080500.bin|11 01 00 00|WOW magic mismatch|
+|1435|0xff080507|2044|ROOT/1205_Foot_NG_wow_ff080507.bin|11 01 00 00|WOW magic mismatch|
+|1437|0xff08050e|2044|ROOT/1204_Underground_NG_wow_ff08050e.bin|11 01 00 00|WOW magic mismatch|
+|1439|0xff080515|2044|ROOT/1201_Lair_NG_wow_ff080515.bin|11 01 00 00|WOW magic mismatch|
+|1441|0xff08051c|2044|ROOT/1202_Subway_NG_wow_ff08051c.bin|11 01 00 00|WOW magic mismatch|
+|1443|0xff080523|2044|ROOT/1203_Shortcut_NG_wow_ff080523.bin|11 01 00 00|WOW magic mismatch|
+|1445|0xff08052a|2044|ROOT/1208_Tunnel_NG_wow_ff08052a.bin|11 01 00 00|WOW magic mismatch|
+|1447|0xff080538|2044|ROOT/0101_Entrance_NG_wow_ff080538.bin|11 01 00 00|WOW magic mismatch|
+|1449|0xff08053f|2044|ROOT/0102_Slope_NG_wow_ff08053f.bin|11 01 00 00|WOW magic mismatch|
+|1451|0xff080546|2044|ROOT/0103_MountainSide_NG_wow_ff080546.bin|11 01 00 00|WOW magic mismatch|
+|1453|0xff08054d|2044|ROOT/0104_Ascension_NG_wow_ff08054d.bin|11 01 00 00|WOW magic mismatch|
+|1455|0xff080554|2044|ROOT/0105_TrainingGrounds_NG_wow_ff080554.bin|11 01 00 00|WOW magic mismatch|
+|1457|0xff08055b|2044|ROOT/0106_Cliff_NG_wow_ff08055b.bin|11 01 00 00|WOW magic mismatch|
+|1459|0xff080562|2044|ROOT/0107_Temple_NG_wow_ff080562.bin|11 01 00 00|WOW magic mismatch|
+|1461|0xff080569|2044|ROOT/0201_FirstStreet_NG_wow_ff080569.bin|11 01 00 00|WOW magic mismatch|
+|1463|0xff080570|2044|ROOT/0202_FirstBackAlley_NG_wow_ff080570.bin|11 01 00 00|WOW magic mismatch|
+|1465|0xff080577|2044|ROOT/0203_Basketball_NG_wow_ff080577.bin|11 01 00 00|WOW magic mismatch|
+|1467|0xff08057e|2044|ROOT/0204_Backyard_NG_wow_ff08057e.bin|11 01 00 00|WOW magic mismatch|
+|1469|0xff080585|2044|ROOT/0205_SecondStreet_NG_wow_ff080585.bin|11 01 00 00|WOW magic mismatch|
+|1471|0xff08058c|2044|ROOT/0206_Dojo_NG_wow_ff08058c.bin|11 01 00 00|WOW magic mismatch|
+|1473|0xff080593|2044|ROOT/0207_NewLevel_NG_wow_ff080593.bin|11 01 00 00|WOW magic mismatch|
+|1475|0xff08059a|2044|ROOT/0208_FirstRooftop_NG_wow_ff08059a.bin|11 01 00 00|WOW magic mismatch|
+|1477|0xff0805a1|2044|ROOT/0209_SecondRooftop_NG_wow_ff0805a1.bin|11 01 00 00|WOW magic mismatch|
+|1479|0xff0805a8|2044|ROOT/0210_SwimPool_NG_wow_ff0805a8.bin|11 01 00 00|WOW magic mismatch|
+|1481|0xff0805af|2044|ROOT/0211_FinalRooftop_NG_wow_ff0805af.bin|11 01 00 00|WOW magic mismatch|
+|1483|0xff0203b2|114684|ROOT/CH_WallOfTruth_wow_ff0203b2.bin|00 00 02 00|WOW magic mismatch|
+|1485|0xff025cb5|129020|ROOT/CH_Carpet_wow_ff025cb5.bin|00 00 02 00|WOW magic mismatch|
+|1487|0xff060032|303100|ROOT/2006_GFX_wow_ff060032.bin|00 00 02 00|WOW magic mismatch|
+|1489|0xff0610b1|106492|ROOT/2008_GFX_wow_ff0610b1.bin|c6 da 01 00|WOW magic mismatch|
+|1491|0xff0614fb|198652|ROOT/2011_GFX_wow_ff0614fb.bin|00 00 02 00|WOW magic mismatch|
+|1493|0xff061541|94204|ROOT/2010_GFX_wow_ff061541.bin|38 8b 01 00|WOW magic mismatch|
+|1495|0xff065d87|163836|ROOT/1203_GFX_wow_ff065d87.bin|00 00 02 00|WOW magic mismatch|
+|1497|0xff065da7|206844|ROOT/1208_GFX_wow_ff065da7.bin|00 00 02 00|WOW magic mismatch|
+|1499|0xff065dd3|186364|ROOT/1201_GFX_wow_ff065dd3.bin|00 00 02 00|WOW magic mismatch|
+|1501|0xff065dfc|196604|ROOT/1206_GFX_wow_ff065dfc.bin|00 00 02 00|WOW magic mismatch|
+|1709|0xfc010000|14332|ROOT/ENG_EU_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1710|0xfc010001|14332|ROOT/FRE_EU_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1711|0xfc010002|14332|ROOT/SPA_EU_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1712|0xfc010003|14332|ROOT/ITA_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1713|0xfc010004|14332|ROOT/GER_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1714|0xfc010005|14332|ROOT/ENG_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1715|0xfc010006|14332|ROOT/FRE_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1716|0xfc010007|14332|ROOT/SPA_TurtleScratch_Russian.mft|4d 61 67 6d|prefix-only|
+|1717|0xfc010008|12284|ROOT/ENG_EU_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1718|0xfc010009|12284|ROOT/FRE_EU_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1719|0xfc01000a|12284|ROOT/SPA_EU_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1720|0xfc01000b|12284|ROOT/ITA_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1721|0xfc01000c|12284|ROOT/GER_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1722|0xfc01000d|12284|ROOT/ENG_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1723|0xfc01000e|12284|ROOT/FRE_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1724|0xfc01000f|12284|ROOT/SPA_TurtleScratch_Polish.mft|4d 61 67 6d|prefix-only|
+|1725|0xfc010010|16380|ROOT/ENG_EU_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1726|0xfc010011|16380|ROOT/FRE_EU_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1727|0xfc010012|16380|ROOT/SPA_EU_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1728|0xfc010013|16380|ROOT/ITA_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1729|0xfc010014|16380|ROOT/GER_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1730|0xfc010015|16380|ROOT/ENG_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1731|0xfc010016|16380|ROOT/FRE_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1732|0xfc010017|16380|ROOT/SPA_TMNT_Narrow_Russian.mft|4d 61 67 6d|prefix-only|
+|1733|0xfc010018|12284|ROOT/ENG_EU_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1734|0xfc010019|12284|ROOT/FRE_EU_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1735|0xfc01001a|12284|ROOT/SPA_EU_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1736|0xfc01001b|12284|ROOT/ITA_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1737|0xfc01001c|12284|ROOT/GER_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1738|0xfc01001d|12284|ROOT/ENG_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1739|0xfc01001e|12284|ROOT/FRE_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1740|0xfc01001f|12284|ROOT/SPA_TMNT_Narrow_24.mft|4d 61 67 6d|prefix-only|
+|1741|0xfc010020|12284|ROOT/ENG_EU_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1742|0xfc010021|12284|ROOT/FRE_EU_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1743|0xfc010022|12284|ROOT/SPA_EU_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1744|0xfc010023|12284|ROOT/ITA_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1745|0xfc010024|12284|ROOT/GER_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1746|0xfc010025|12284|ROOT/ENG_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1747|0xfc010026|12284|ROOT/FRE_Huge_03.mft|4d 61 67 6d|prefix-only|
+|1748|0xfc010027|12284|ROOT/SPA_Huge_03.mft|4d 61 67 6d|prefix-only|
+
+- SHA-256: `f7f8e7ec1b4f058f8a5cb583181c765f74e0d5eaf8877f02a691798274f0829d`
