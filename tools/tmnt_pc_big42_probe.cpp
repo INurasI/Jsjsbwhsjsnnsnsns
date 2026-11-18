@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
-    std::map<std::string, uint32_t> mgbPathExtensions;
+    std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile;
     std::vector<std::string> mgbPathExamples, mgbUtf16Examples;
     uint32_t mgbUtf16Runs = 0;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
@@ -245,11 +245,16 @@ int main(int argc, char** argv) {
                         text.push_back(static_cast<char>(mgbPayload[offset]));
                         offset += 2;
                     }
-                    const bool hasAlphaNumeric = std::any_of(text.begin(), text.end(),
-                        [](unsigned char c) { return std::isalnum(c) != 0; });
-                    if (text.size() >= 4 && hasAlphaNumeric) {
+                    const size_t letters = static_cast<size_t>(std::count_if(text.begin(), text.end(),
+                        [](unsigned char c) { return std::isalpha(c) != 0; }));
+                    const bool mostlyText = std::all_of(text.begin(), text.end(), [](unsigned char c) {
+                        return std::isalnum(c) != 0 || c == ' ' || c == '.' || c == ',' || c == '!' ||
+                               c == '?' || c == ':' || c == ';' || c == 0x27 || c == '-' || c == '(' || c == ')';
+                    });
+                    if (text.size() >= 6 && letters >= 5 && mostlyText) {
                         ++mgbUtf16Runs;
-                        if (mgbUtf16Examples.size() < 32) {
+                        ++mgbUtf16ByFile[entry.path];
+                        if (mgbUtf16Examples.size() < 80) {
                             mgbUtf16Examples.push_back(entry.path + " @ " + std::to_string(start) + ": " + text);
                         }
                     }
@@ -423,7 +428,9 @@ int main(int argc, char** argv) {
     for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
     if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
     for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
-    std::cout << "- Printable UTF-16LE string runs (heuristic): " << mgbUtf16Runs << "\n";
+    std::cout << "- Printable UTF-16LE string runs (heuristic): " << mgbUtf16Runs << "\n"
+              << "- MGB files with at least one candidate text run: " << mgbUtf16ByFile.size() << "\n";
+    for (const auto& [path, count] : mgbUtf16ByFile) std::cout << "  - " << path << ": " << count << " runs\n";
     for (const auto& example : mgbUtf16Examples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mgbDumpSamples) {
         std::cout << "\n### MGB 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
