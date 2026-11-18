@@ -120,6 +120,7 @@ int main(int argc, char** argv) {
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions, mgbUtf16ByFile, mgbUtf16LengthModes;
     std::map<std::pair<std::string, std::string>, uint32_t> mgbReferencedNames;
+    std::map<std::string, std::map<std::pair<std::string, std::string>, uint32_t>> mgbReferencesByOwner;
     std::map<std::string, std::vector<std::string>> mgbPathExamples;
     std::vector<std::string> mgbUtf16Examples;
     uint32_t mgbUtf16Runs = 0, mgbUtf16LengthPrefixed = 0;
@@ -241,7 +242,9 @@ int main(int argc, char** argv) {
                             if (loweredRun.size() >= extensionLength &&
                                 loweredRun.compare(loweredRun.size() - extensionLength, extensionLength, extension) == 0) {
                                 ++mgbPathExtensions[extension];
-                                mgbReferencedNames[{extension, logicalResourceName(asciiRun)}]++;
+                                const std::pair<std::string, std::string> reference{extension, logicalResourceName(asciiRun)};
+                                ++mgbReferencedNames[reference];
+                                ++mgbReferencesByOwner[entry.path][reference];
                                 if (mgbPathExamples[extension].size() < 8) {
                                     mgbPathExamples[extension].push_back(entry.path + ": " + asciiRun);
                                 }
@@ -494,8 +497,29 @@ int main(int argc, char** argv) {
                   << " distinct names matched; " << matchedOccurrenceCounts[extension] << " occurrences\n";
     }
     for (const auto& example : resourceReferenceMatchExamples) std::cout << "  - " << example << "\n";
-    std::cout << "  - Matching is basename-only; it suggests a relation but does not prove a loader reference or resolve ambiguity.\n"
-              << "- Printable UTF-16LE string runs (heuristic candidates): " << mgbUtf16Runs << "\n"
+    std::cout << "  - Matching is basename-only; it suggests a relation but does not prove a loader reference or resolve ambiguity.\n";
+    uint32_t ownersWithMgbOrMftRefs = 0;
+    for (const auto& [owner, references] : mgbReferencesByOwner) {
+        (void)owner;
+        if (std::any_of(references.begin(), references.end(), [](const auto& item) {
+                return item.first.first == ".mgb" || item.first.first == ".mft";
+            })) ++ownersWithMgbOrMftRefs;
+    }
+    std::cout << "- Per-MGB basename-only MGB/MFT reference groups: " << ownersWithMgbOrMftRefs << " source files\n";
+    for (const auto& [owner, references] : mgbReferencesByOwner) {
+        const bool hasRelevantReference = std::any_of(references.begin(), references.end(), [](const auto& item) {
+            return item.first.first == ".mgb" || item.first.first == ".mft";
+        });
+        if (!hasRelevantReference) continue;
+        std::cout << "  - " << owner << " ->";
+        for (const auto& [reference, occurrences] : references) {
+            if (reference.first == ".mgb" || reference.first == ".mft") {
+                std::cout << ' ' << reference.second << reference.first << '(' << occurrences << ')';
+            }
+        }
+        std::cout << '\n';
+    }
+    std::cout << "- Printable UTF-16LE string runs (heuristic candidates): " << mgbUtf16Runs << "\n"
               << "- Runs with a preceding 32-bit length matching a tested UTF-16 rule: " << mgbUtf16LengthPrefixed << "\n"
               << "- Prefix length interpretations:\n";
     for (const auto& [mode, count] : mgbUtf16LengthModes) std::cout << "  - " << mode << ": " << count << "\n";
