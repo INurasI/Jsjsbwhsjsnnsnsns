@@ -6,7 +6,7 @@
 
 **Historical PS2 status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
-Latest APK: [TMNT Android debug preview 127](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-43818591962).
+Latest APK: [TMNT Android debug preview 198 — 0.9.8 controls/FPS/log](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-44351998542).
 
 ## Stages (from task §10)
 
