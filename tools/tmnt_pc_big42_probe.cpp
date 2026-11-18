@@ -98,8 +98,10 @@ int main(int argc, char** argv) {
     uint32_t mgbPreambleParsed = 0, mgbReservedZeros = 0, mgbNamePathMatches = 0;
     uint32_t mgbNameLengthMatches = 0, mgbPlausibleDimensions = 0;
     uint32_t mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
-    uint32_t mftTtfMarkers = 0, mftValidSfnt = 0;
+    uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
+    std::map<std::string, uint32_t> mgbPathExtensions;
+    std::vector<std::string> mgbPathExamples;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> mgbDimensions;
     std::vector<std::string> mgbPreambleExamples;
@@ -118,6 +120,9 @@ int main(int argc, char** argv) {
     bool sampledOffset4Variant = false, sampledOffset8Variant = false;
     std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
+    const std::array<const char*, 10> mgbPathExtensionList{{
+        ".tga", ".dds", ".mft", ".mgb", ".bin", ".dat", ".tif", ".png", ".xbt", ".ttf"
+    }};
     const std::array<std::pair<const char*, std::array<uint8_t, 4>>, 4> sfntSignatures{{
         {"TrueType 0x00010000", {0x00, 0x01, 0x00, 0x00}},
         {"OpenType CFF OTTO", {0x4f, 0x54, 0x54, 0x4f}},
@@ -161,7 +166,7 @@ int main(int argc, char** argv) {
                     ++mgbVersions[version];
                     ++mgbNameLengths[nameLength];
                     ++mgbFlags[mgbPrefix[13]];
-                    if (mgbPrefix[15] == 0 && mgbPrefix[16] == 0) ++mgbReservedZeros;
+                    if (mgbPrefix[15] == 0 && mgbPrefix[16] == 0 && mgbPrefix[17] == 0) ++mgbReservedZeros;
                     std::string expectedName = entry.name;
                     const size_t dot = expectedName.find_last_of('.');
                     if (dot != std::string::npos) expectedName.resize(dot);
@@ -202,6 +207,33 @@ int main(int argc, char** argv) {
                 } else {
                     ++readErrors;
                 }
+            }
+            std::vector<uint8_t> mgbPayload;
+            if (reader.readPayload(entry, mgbPayload, error)) {
+                ++mgbFullReads;
+                std::string asciiRun;
+                auto recordPathRun = [&]() {
+                    if (asciiRun.find('/') != std::string::npos || asciiRun.find('\\') != std::string::npos) {
+                        const std::string loweredRun = lower(asciiRun);
+                        for (const char* extension : mgbPathExtensionList) {
+                            const size_t extensionLength = std::strlen(extension);
+                            if (loweredRun.size() >= extensionLength &&
+                                loweredRun.compare(loweredRun.size() - extensionLength, extensionLength, extension) == 0) {
+                                ++mgbPathExtensions[extension];
+                                if (mgbPathExamples.size() < 32) mgbPathExamples.push_back(entry.path + ": " + asciiRun);
+                                break;
+                            }
+                        }
+                    }
+                    asciiRun.clear();
+                };
+                for (uint8_t byte : mgbPayload) {
+                    if (byte >= 0x20 && byte <= 0x7e) asciiRun.push_back(static_cast<char>(byte));
+                    else recordPathRun();
+                }
+                recordPathRun();
+            } else {
+                ++readErrors;
             }
         }
         if (ext == ".mft") {
@@ -324,7 +356,7 @@ int main(int argc, char** argv) {
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
               << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
                  "128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). "
-                 "Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
+                 "Complete MGB payloads are scanned in memory for ASCII path-like strings and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
               << "- Version: " << index.version << "\n"
@@ -351,7 +383,7 @@ int main(int argc, char** argv) {
     for (const auto& [value, count] : mgbFlags) std::cout << "  - 0x" << std::hex << value << std::dec << ": " << count << "\n";
     std::cout << "- Byte values at +14 (candidate internal-name lengths):\n";
     for (const auto& [value, count] : mgbNameLengths) std::cout << "  - " << value << ": " << count << "\n";
-    std::cout << "- Entries with zero bytes at +15 and +16: " << mgbReservedZeros << "\n"
+    std::cout << "- Entries with zero bytes at +15, +16 and +17: " << mgbReservedZeros << "\n"
               << "- Embedded name text matching locale-stripped archive basenames: " << mgbNamePathMatches << "\n"
               << "- Byte +14 equaling matched name length: " << mgbNameLengthMatches << "\n"
               << "- Matched name offsets:\n";
@@ -365,6 +397,10 @@ int main(int argc, char** argv) {
     for (const auto& example : mgbPreambleExamples) std::cout << "  - " << example << "\n";
     std::cout << "- MGB payload-size counts:\n";
     for (const auto& [size, count] : mgbPayloadSizes) std::cout << "  - " << size << " bytes: " << count << '\n';
+    std::cout << "- Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): " << mgbFullReads << "\n";
+    for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
+    if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
+    for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mgbDumpSamples) {
         std::cout << "\n### MGB 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
         for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
