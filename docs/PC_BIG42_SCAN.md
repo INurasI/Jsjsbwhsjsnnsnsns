@@ -148,6 +148,17 @@ This report reads index metadata and bounded payload prefixes (16 bytes per entr
 |12|0xffc09900|747|
 |12|0xc0990000|1|
 
+## Low-24-bit key-suffix correlations (not a decoded relationship)
+
+The following counts are exact suffix matches between unique LE32 0x5c candidates and unique `_wow`-named entries; this correlation alone does not establish a resource link.
+
+- Unique one-to-one suffix matches: 0
+- LE32 0x5c candidate payload-size counts:
+  - 2044 bytes: 748
+
+| Low 24 key bits | Candidate key | Candidate path | Candidate bytes | `_wow` key | `_wow` path | `_wow` bytes |
+|---:|---:|---|---:|---:|---|---:|
+
 ## Bounded 128-byte prefix statistics for LE32 0x5c candidates
 
 These are byte-pattern observations only; 0x5c is not asserted to be a header-size field.
