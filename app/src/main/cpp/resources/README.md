@@ -11,6 +11,7 @@
 | `bf_reader.h/.cpp` | 5.0/5.1 | BIG v37 + BGEBF parser, 84-byte metadata names, diagnostics |
 | `virtus_reader.h/.cpp` | 5.x | `data.virtus` probe-only reader — size, magic scan, signature candidates, RE diagnostics (layout unknown until real file) |
 | `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
+| `tmnt_big42_reader.h/.cpp` | PC bootstrap | Bounded BIG v42 candidate index: one descriptor, 8-byte listing records, 0x7c metadata records, folder chains, and four-byte resource size prefixes; no payload extraction/decoding |
 
 ## BF reader
 
@@ -22,6 +23,21 @@ Parses `turtles.bf` per DarkArshyn BIG v37 spec:
 - BugVariant/encrypted → diagnostic, not parsed
 
 `BfType {BigV37, BgeBf, BugVariant, Unknown}` — never invents names.
+
+## Windows PC BIG v42 candidate index
+
+`TmntBig42Reader` is a separate PC-target path for the observed `turtles.bf` header.
+A public Jade-family QuickBMS script explicitly lists TMNT and the `0x2a` variant,
+with 0x54-byte base file records extended by 0x28 bytes; this supplies a testable
+candidate layout, not proof for this exact retail archive:
+https://github.com/RetingencyPlan/le_quickbms_script_compendium/blob/master/sally_bf.bms
+
+The reader validates repeated counts, the single-index descriptor, calculated
+listing/file/folder table ranges and directory parent chains before listing up to
+4,096 records. It reads only 4-byte resource-size prefixes to bounds-check offsets;
+resource bytes are not extracted or decoded. The app should be used to confirm
+whether the candidate yields plausible names, resource ranges and counts on the
+user's own `turtles.bf` before this layout is considered verified.
 
 ## Virtus reader (data.virtus)
 

@@ -1432,19 +1432,34 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
         tmnt::resources::TmntBig42Reader pcCandidate;
         std::string pcOpenError;
         if (pcCandidate.openFd((int)fd, size < 0 ? UINT64_MAX : (uint64_t)size, pcOpenError)) {
-            tmnt::resources::TmntBig42HeaderProbe pcIndex;
+            tmnt::resources::TmntBig42Index pcIndex;
             std::string pcIndexError;
-            if (pcCandidate.probeHeader(pcIndex, pcIndexError) && pcIndex.version == 42) {
+            if (pcCandidate.readIndex(pcIndex, pcIndexError) && pcIndex.version == 42) {
                 std::ostringstream pcReport;
-                pcReport << "TMNT PC BIG v42 header candidate (read-only; archive index schema unconfirmed)"
+                pcReport << "TMNT PC BIG v42 candidate index (read-only; payloads not decoded)"
                          << "\nsize=" << pcIndex.fileSize << " files=" << pcIndex.fileCount
                          << " directories=" << pcIndex.directoryCount
-                         << " table_size=0x" << std::hex << pcIndex.offsetTableSize
-                         << " table_offset=0x" << pcIndex.offsetTableOffset << std::dec
-                         << "\nheader_invariants=" << (pcIndex.headerConsistent ? "consistent" : "mismatch")
-                         << " entries_decoded=0\n";
+                         << " index_tables=validated file_records=0x" << std::hex << pcIndex.fileRecordsOffset
+                         << " dir_records=0x" << pcIndex.directoryRecordsOffset << std::dec
+                         << "\nentries_listed=" << pcIndex.entries.size()
+                         << " valid_data_ranges=" << pcIndex.validDataRanges
+                         << " complete=" << (pcIndex.entriesComplete ? "yes" : "no") << "\n";
                 for (const auto& note : pcIndex.warnings) pcReport << "note: " << note << "\n";
+                const size_t displayCount = std::min<size_t>(pcIndex.entries.size(), 80);
+                for (size_t i = 0; i < displayCount; ++i) {
+                    const auto& entry = pcIndex.entries[i];
+                    pcReport << "[" << entry.index << "] key=0x" << std::hex << entry.key
+                             << " offset=0x" << entry.dataOffset << std::dec
+                             << " recorded=" << entry.recordedSize << " block=" << entry.payloadSize
+                             << " path=" << entry.path;
+                    if (!entry.dataRangeValid) pcReport << " invalid=" << entry.diagnostic;
+                    pcReport << "\n";
+                }
                 return env->NewStringUTF(pcReport.str().c_str());
+            }
+            if (pcIndex.version == 42) {
+                const std::string rejected = "TMNT PC BIG v42 candidate index rejected safely: " + pcIndexError;
+                return env->NewStringUTF(rejected.c_str());
             }
         }
         tmnt::resources::VirtusHeader vh;
