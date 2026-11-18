@@ -31,6 +31,10 @@ std::string extensionOf(const std::string& path) {
     if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) return "[no extension]";
     return lower(path.substr(dot));
 }
+size_t findFourByteSequence(const std::vector<uint8_t>& bytes, const std::array<uint8_t, 4>& needle) {
+    const auto found = std::search(bytes.begin(), bytes.end(), needle.begin(), needle.end());
+    return found == bytes.end() ? bytes.size() : static_cast<size_t>(found - bytes.begin());
+}
 std::string hexBytes(const std::vector<uint8_t>& bytes, size_t limit) {
     std::string result;
     for (size_t i = 0; i < std::min<size_t>(bytes.size(), limit); ++i) {
@@ -66,8 +70,10 @@ int main(int argc, char** argv) {
     std::array<std::map<uint32_t, uint32_t>, 4> dwordsAll{}, dwordsBin{}, dwordsWow{};
     std::array<std::map<uint32_t, uint32_t>, 32> dwords92{};
     uint32_t header92Candidates = 0, header92Readable = 0, header92Short = 0;
-    uint32_t mgbMagic = 0, mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0;
+    uint32_t mgbMagic = 0, mftMagic = 0, mftHeaderRead = 0, mftHeaderWord110 = 0, mftFullReads = 0;
     std::map<uint32_t, uint32_t> mftHeaderWords, mftPayloadSizes;
+    std::map<std::string, uint32_t> mftSfntSignatures;
+    std::vector<std::string> mftSfntExamples;
     uint32_t wowCandidates = 0, wowParsed = 0, wowMagicMismatch = 0;
     uint32_t readErrors = 0;
     uint64_t payloadBytes = 0, largestPayload = 0;
@@ -80,6 +86,12 @@ int main(int argc, char** argv) {
     bool sampledOffset4Variant = false, sampledOffset8Variant = false;
     std::vector<std::pair<PairCandidate, PairCandidate>> keySuffixMatches;
     std::vector<Interesting> interesting;
+    const std::array<std::pair<const char*, std::array<uint8_t, 4>>, 4> sfntSignatures{{
+        {"TrueType 0x00010000", {0x00, 0x01, 0x00, 0x00}},
+        {"OpenType CFF OTTO", {0x4f, 0x54, 0x54, 0x4f}},
+        {"Apple TrueType true", {0x74, 0x72, 0x75, 0x65}},
+        {"TrueType collection ttcf", {0x74, 0x74, 0x63, 0x66}},
+    }};
 
     for (const auto& entry : index.entries) {
         ++extensions[extensionOf(entry.path)];
@@ -120,6 +132,21 @@ int main(int argc, char** argv) {
                 } else {
                     ++readErrors;
                 }
+            }
+            std::vector<uint8_t> mftPayload;
+            if (reader.readPayload(entry, mftPayload, error)) {
+                ++mftFullReads;
+                for (const auto& [label, signature] : sfntSignatures) {
+                    const size_t offset = findFourByteSequence(mftPayload, signature);
+                    if (offset < mftPayload.size()) {
+                        ++mftSfntSignatures[label];
+                        if (mftSfntExamples.size() < 12) {
+                            mftSfntExamples.push_back(entry.path + ": " + label + " at byte " + std::to_string(offset));
+                        }
+                    }
+                }
+            } else {
+                ++readErrors;
             }
         }
         const bool has92Prefix = prefix.size() >= 4 && le32(prefix.data()) == 0x5c;
@@ -196,8 +223,8 @@ int main(int argc, char** argv) {
 
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
               << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
-                 "128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates); "
-                 "it does not extract files, decompress payloads, or execute game code.\n\n"
+                 "128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates). "
+                 "Complete MFT payloads are also scanned in memory for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
               << "- Version: " << index.version << "\n"
@@ -223,6 +250,11 @@ int main(int argc, char** argv) {
     }
     std::cout << "- MFT payload-size counts:\n";
     for (const auto& [size, count] : mftPayloadSizes) std::cout << "  - " << size << " bytes: " << count << "\n";
+    std::cout << "- Complete MFT payloads scanned in memory (not written or decompressed): " << mftFullReads << "\n"
+              << "- Common SFNT font signatures found:\n";
+    for (const auto& [label, count] : mftSfntSignatures) std::cout << "  - " << label << ": " << count << "\n";
+    if (mftSfntExamples.empty()) std::cout << "  - none found\n";
+    for (const auto& example : mftSfntExamples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mftDumpSamples) {
         std::cout << "\n### MFT 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
         for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
