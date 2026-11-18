@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for entries beginning with LE32 0x5c, and 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
+This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates and MFT headers, and 184 bytes for named WOW candidates); it does not extract files, decompress payloads, or execute game code.
 
 ## Index validation
 
@@ -26,6 +26,58 @@ This report reads index metadata and bounded payload prefixes (16 bytes per entr
 
 - `.mgb` entries with `MAGM` signature: 104/104
 - `.mft` entries with `Magma Font` signature: 40/40
+
+## MFT bounded header comparison
+
+An external PC GOG corpus note reports LE32 at byte +11 as 110, but explicitly marks its MFT layout partial and not general. This section tests that one field only; it does not assume TMNT uses that layout. [Reference](https://github.com/DarkArshyn/OpenJade/blob/3ae325df70f597e0ba9b997384eee7a99cd191f9/docs/formats/MFT.md).
+
+- MFT entries with at least 128 bytes read: 40/40
+- Entries with LE32 at +11 equal to 110: 0
+- LE32 values at +11:
+  - 0xabcd0096: 40
+- MFT payload-size counts:
+  - 12284 bytes: 24
+  - 14332 bytes: 8
+  - 16380 bytes: 8
+
+### MFT 128-byte prefix sample: `ROOT/ENG_EU_TurtleScratch_Russian.mft` (14332 bytes)
+
+```text
+0000: 4d 61 67 6d 61 20 46 6f 6e 74 00 96 00 cd ab 15
+0010: 00 54 75 72 74 6c 65 53 63 72 61 74 63 68 5f 52
+0020: 75 73 73 69 61 6e 32 00 00 00 44 3a 5c 54 4d 4e
+0030: 54 5c 52 61 77 44 61 74 61 5c 4d 65 6e 75 5c 46
+0040: 6f 6e 74 73 5c 54 75 72 74 6c 65 53 63 72 61 74
+0050: 63 68 5f 52 75 73 73 65 2e 74 74 66 00 02 00 00
+0060: 00 01 00 00 00 02 00 00 00 02 00 00 0f 00 00 00
+0070: 01 36 03 03 03 03 00 00 00 00 39 01 7f 00 06 00
+```
+
+### MFT 128-byte prefix sample: `ROOT/ENG_EU_TurtleScratch_Polish.mft` (12284 bytes)
+
+```text
+0000: 4d 61 67 6d 61 20 46 6f 6e 74 00 96 00 cd ab 14
+0010: 00 54 75 72 74 6c 65 53 63 72 61 74 63 68 5f 50
+0020: 6f 6c 69 73 68 35 00 00 00 44 3a 5c 54 4d 4e 54
+0030: 5c 52 61 77 44 61 74 61 5c 4d 65 6e 75 5c 46 6f
+0040: 6e 74 73 5c 54 75 72 74 6c 65 53 63 72 61 74 63
+0050: 68 5f 50 6f 6c 6f 6e 61 69 73 2e 74 74 66 00 02
+0060: 00 00 00 01 00 00 00 02 00 00 00 02 00 00 0f 00
+0070: 00 00 01 36 03 03 03 03 00 00 00 00 05 01 7f 00
+```
+
+### MFT 128-byte prefix sample: `ROOT/ENG_EU_TMNT_Narrow_Russian.mft` (16380 bytes)
+
+```text
+0000: 4d 61 67 6d 61 20 46 6f 6e 74 00 96 00 cd ab 13
+0010: 00 54 4d 4e 54 5f 4e 61 72 72 6f 77 5f 52 75 73
+0020: 73 69 61 6e 35 00 00 00 44 3a 5c 54 4d 4e 54 5c
+0030: 52 61 77 44 61 74 61 5c 4d 65 6e 75 5c 46 6f 6e
+0040: 74 73 5c 54 4d 4e 54 5f 4e 61 72 72 6f 77 5f 48
+0050: 69 67 68 5f 52 75 73 73 65 2e 74 74 66 00 02 00
+0060: 00 00 01 00 00 00 02 00 00 00 02 00 00 0f 00 00
+0070: 00 01 18 01 01 01 01 00 00 00 00 7d 01 7f 00 02
+```
 
 ## Little-endian header-word frequency snapshots
 
