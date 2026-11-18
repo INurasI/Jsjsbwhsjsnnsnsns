@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
     uint32_t mftTtfMarkers = 0, mftValidSfnt = 0, mgbFullReads = 0;
     std::map<uint32_t, uint32_t> mgbVersions, mgbNameLengths, mgbPayloadSizes, mgbFlags;
     std::map<std::string, uint32_t> mgbPathExtensions;
-    std::vector<std::string> mgbPathExamples;
+    std::vector<std::string> mgbPathExamples, mgbUtf16Examples;
+    uint32_t mgbUtf16Runs = 0;
     std::map<uint32_t, uint32_t> mgbNameOffsets;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> mgbDimensions;
     std::vector<std::string> mgbPreambleExamples;
@@ -232,6 +233,27 @@ int main(int argc, char** argv) {
                     else recordPathRun();
                 }
                 recordPathRun();
+                for (size_t offset = 0; offset + 1 < mgbPayload.size();) {
+                    if (mgbPayload[offset + 1] != 0 || mgbPayload[offset] < 0x20 || mgbPayload[offset] > 0x7e) {
+                        ++offset;
+                        continue;
+                    }
+                    const size_t start = offset;
+                    std::string text;
+                    while (offset + 1 < mgbPayload.size() && mgbPayload[offset + 1] == 0 &&
+                           mgbPayload[offset] >= 0x20 && mgbPayload[offset] <= 0x7e) {
+                        text.push_back(static_cast<char>(mgbPayload[offset]));
+                        offset += 2;
+                    }
+                    const bool hasAlphaNumeric = std::any_of(text.begin(), text.end(),
+                        [](unsigned char c) { return std::isalnum(c) != 0; });
+                    if (text.size() >= 4 && hasAlphaNumeric) {
+                        ++mgbUtf16Runs;
+                        if (mgbUtf16Examples.size() < 32) {
+                            mgbUtf16Examples.push_back(entry.path + " @ " + std::to_string(start) + ": " + text);
+                        }
+                    }
+                }
             } else {
                 ++readErrors;
             }
@@ -356,7 +378,7 @@ int main(int argc, char** argv) {
     std::cout << "# Read-only PC BIG v42 archive probe\n\n"
               << "This report reads index metadata and bounded payload prefixes (16 bytes per entry, "
                  "128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). "
-                 "Complete MGB payloads are scanned in memory for ASCII path-like strings and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
+                 "Complete MGB payloads are scanned in memory for ASCII path-like strings and heuristic UTF-16LE text, and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.\n\n"
               << "## Index validation\n\n"
               << "- Archive bytes: " << index.fileSize << "\n"
               << "- Version: " << index.version << "\n"
@@ -401,6 +423,8 @@ int main(int argc, char** argv) {
     for (const auto& [extension, count] : mgbPathExtensions) std::cout << "  - " << extension << ": " << count << " strings\n";
     if (mgbPathExamples.empty()) std::cout << "  - no matching path-like strings found\n";
     for (const auto& example : mgbPathExamples) std::cout << "  - " << example << "\n";
+    std::cout << "- Printable UTF-16LE string runs (heuristic): " << mgbUtf16Runs << "\n";
+    for (const auto& example : mgbUtf16Examples) std::cout << "  - " << example << "\n";
     for (const auto& sample : mgbDumpSamples) {
         std::cout << "\n### MGB 128-byte prefix sample: `" << sample.path << "` (" << sample.size << " bytes)\n\n```text\n";
         for (size_t offset = 0; offset < sample.bytes.size(); offset += 16) {
