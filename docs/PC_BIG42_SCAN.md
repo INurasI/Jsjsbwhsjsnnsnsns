@@ -133,12 +133,16 @@ The scan found embedded asset-path runs (`.mft`, `.mgb`, `.tga`); every detected
     - preceding 0x20: 16
     - byte immediately after run: 0x0=64 0x3=16
     - run start offsets modulo four: 0=40 2=40
+    - byte before length prefix: 0x6e=32 0x33=16 0x34=16 0x68=16
+    - LE32 beginning at path end: 0x0=64 0x3=16
   - .mgb: 6568/6568
     - preceding 0xa: 4624
     - preceding 0xb: 1840
     - preceding 0xd: 104
     - byte immediately after run: 0x0=3416 0x1=3152
     - run start offsets modulo four: 0=1378 1=1962 2=1430 3=1798
+    - byte before length prefix: 0x0=2952 0xf1=984 0xc3=792 0x78=336 0x25=296 0x74=200
+    - LE32 beginning at path end: 0x0=1896 0x8000000=720 0x1000000=320 0x1dfbcb01=264 0x3cc70d01=264 0x101=160
   - .tga: 2512/2512
     - preceding 0x4d: 376
     - preceding 0x4e: 224
@@ -147,6 +151,8 @@ The scan found embedded asset-path runs (`.mft`, `.mgb`, `.tga`); every detected
     - preceding 0x4a: 152
     - byte immediately after run: 0x0=2512
     - run start offsets modulo four: 0=672 1=600 2=696 3=544
+    - byte before length prefix: 0x66=56 0xd6=48 0x38=40 0x43=40 0x5c=40 0xd1=40
+    - LE32 beginning at path end: 0x0=2512
 - Basename correlations for embedded resource references (locale prefixes stripped):
   - .mft: 5/5 distinct names matched; 80 occurrences
   - .mgb: 4/4 distinct names matched; 6568 occurrences
