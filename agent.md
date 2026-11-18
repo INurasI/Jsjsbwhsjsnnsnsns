@@ -67,13 +67,14 @@ Last updated: 2026-11-15 (UTC)
 
 ## Tests and APK workflow
 
-- App version for the requested diagnostic build is `0.9.0-pc-folder-analysis` (versionCode 9).
+- App version for the current native-port bootstrap build is `0.9.3-pc-port-bootstrap` (versionCode 12).
 - `.github/workflows/ci.yml` has a fast `validate` job and manual `workflow_dispatch` input `build_android_apk`; set it to `true` to build the ARM64 debug APK. A push commit message containing `[build-apk]` also requests the APK job.
 - Successful APK build runs `:app:assembleDebug` and `:app:testDebugUnitTest`, then publishes a prerelease `android-preview-${GITHUB_RUN_ID}` with the APK and SHA-256 file. Read the workflow logs/release notes and confirm the artifact is for the PC folder diagnostic build.
 - Current local checkout has no `gradlew`; CI generates Gradle wrapper 8.5. Host InstallShield test passed locally using available zlib headers/runtime, including ASan/UBSan. Python tests passed locally.
 - Previous diagnostic build: commit `107f1ee`, workflow run `44313152507` succeeded (both `validate` and `apk`, including `:app:testDebugUnitTest`). Release `android-preview-44313152507` contains `app-debug.apk` (15,593,676 bytes) plus `tmnt2007-debug-arm64.sha256`. APK version is `0.9.0-pc-folder-analysis`; it had the probe-priority bug described above.
 - Follow-up build `0.9.1-pc-folder-analysis` (versionCode 10) is complete: commit `39f9204`, workflow run `44318031201` succeeded (APK and Kotlin tests); release `android-preview-44318031201` has APK size 15,601,868 bytes and a SHA-256 sidecar. It produced the attached `0.9.1` folder report summarized above.
-- `0.9.2-pc-folder-analysis` (versionCode 11) is complete: commit `b8303ce`, workflow run `44324477654` succeeded (APK and Kotlin unit tests); release `android-preview-44324477654` has `app-debug.apk` (15,605,980 bytes) and a SHA-256 sidecar. It fixes the BIG-family label, adds 64-byte BIG header words, recognizes Bink-family signatures, and raises the primary `TMNTGame.exe` prefix read to 8 MiB. Ask the user to rerun folder analysis with this build; no such report is available yet.
+- `0.9.2-pc-folder-analysis` (versionCode 11) is historical: commit `b8303ce`, workflow run `44324477654` succeeded; it fixes the BIG-family label, adds 64-byte BIG header words, recognizes Bink-family signatures, and raises the primary `TMNTGame.exe` prefix read to 8 MiB. Newer report `tmnt-report-1795012617103.txt` is available in session context.
+- Commit `4081e5f` adds the native BIG v42 candidate-header probe, but its successful run `44327225991` still built version 11 (`0.9.2-pc-folder-analysis`); APK and SHA sidecar were published (APK 15,623,820 bytes). The current source bumps to version 12 (`0.9.3-pc-port-bootstrap`) so the next APK can be identified distinctly.
 - Direct local download of the SHA sidecar failed because the signed release-asset host returned EOF in this sandbox; the GitHub release reports both assets uploaded. Do not claim a locally verified SHA unless the sidecar is fetched in a supported client.
 - Before later changes, run `git diff --check`, relevant native/Python tests and inspect Android changes. Preserve other worktree changes. If another workflow run is needed, only push the current branch.
 
