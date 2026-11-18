@@ -68,7 +68,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Tests and APK workflow
 
-- Current source app version is `0.9.5-pc-world-header-probe` (versionCode 14); workflow build is pending.
+- Current app version is `0.9.5-pc-world-header-probe` (versionCode 14).
 - `.github/workflows/ci.yml` has a fast `validate` job and manual `workflow_dispatch` input `build_android_apk`; set it to `true` to build the ARM64 debug APK. A push commit message containing `[build-apk]` also requests the APK job.
 - Successful APK build runs `:app:assembleDebug` and `:app:testDebugUnitTest`, then publishes a prerelease `android-preview-${GITHUB_RUN_ID}` with the APK and SHA-256 file. Read the workflow logs/release notes and confirm the artifact is for the PC folder diagnostic build.
 - Current local checkout has no `gradlew`; CI generates Gradle wrapper 8.5. Host InstallShield test passed locally using available zlib headers/runtime, including ASan/UBSan. Python tests passed locally.
@@ -77,7 +77,7 @@ Last updated: 2026-11-15 (UTC)
 - `0.9.2-pc-folder-analysis` (versionCode 11) is historical: commit `b8303ce`, workflow run `44324477654` succeeded; it fixes the BIG-family label, adds 64-byte BIG header words, recognizes Bink-family signatures, and raises the primary `TMNTGame.exe` prefix read to 8 MiB. Newer report `tmnt-report-1795012617103.txt` is available in session context.
 - `0.9.3-pc-port-bootstrap` (versionCode 12) is built from commit `e0752bf`; Actions run `44328379782` succeeded for both `validate` and `apk`, including Kotlin tests. Release `android-preview-44328379782` contains `app-debug.apk` (15,623,816 bytes) and `tmnt2007-debug-arm64.sha256`; it contains the v42 header probe only.
 - `0.9.4-pc-index-prototype` (versionCode 13) is built from commit `74d1799`; Actions run `44332570643` succeeded for `validate` and `apk`, including native C++ index tests and Kotlin tests. Release `android-preview-44332570643` contains `app-debug.apk` (15,665,200 bytes) plus SHA sidecar: https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-44332570643 . Its report now confirms all 1,855 candidate records and data ranges on the user's archive.
-- `0.9.5-pc-world-header-probe` adds a bounded payload-prefix reader and a candidate PC Jade `.wow` v3 header parser, applied to at most 24 `_wow`-named index entries. Built from the next commit/run; this header schema is cross-game reference material, not yet confirmed for TMNT.
+- `0.9.5-pc-world-header-probe` (versionCode 14) is built from commit `5cc63ac`; Actions run `44336699812` succeeded for both `validate` and `apk`, including Kotlin tests. Release `android-preview-44336699812` has `app-debug.apk` (15,671,944 bytes) and SHA sidecar: https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-44336699812 . Adds bounded prefix reads and candidate `.wow` v3 header probes; exact TMNT format confirmation is pending.
 - Direct local download of the SHA sidecar failed because the signed release-asset host returned EOF in this sandbox; the GitHub release reports both assets uploaded. Do not claim a locally verified SHA unless the sidecar is fetched in a supported client.
 - Before later changes, run `git diff --check`, relevant native/Python tests and inspect Android changes. Preserve other worktree changes. If another workflow run is needed, only push the current branch.
 
@@ -91,7 +91,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Next steps
 
-1. Build/install `0.9.5-pc-world-header-probe`, select `turtles.bf` in the BF inspector or rescan the folder, and share the emitted `WOW` lines. Save the report outside the game directory.
+1. Ask the user to install `0.9.5-pc-world-header-probe`, select `turtles.bf` in the BF inspector or rescan the folder, and share the emitted `WOW` lines. Save the report outside the game directory.
 2. If the `.wow` header candidate is confirmed, follow its world-grid/object-group keys to indexed resources and implement a bounded reader for one PC GEO/GAO/model payload.
 3. Upload/render that original PC asset in Android GLES. Only then claim a real asset-render milestone; subsequently connect gameplay and Android replacements for D3D9, XInput/DirectInput, DirectSound/EAX and Bink.
 4. Keep PS2 out of the active PC conversion path and never claim a playable port until original PC assets and behavior run on-device.
