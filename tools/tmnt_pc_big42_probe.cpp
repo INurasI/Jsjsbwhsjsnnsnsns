@@ -24,9 +24,9 @@ std::string extensionOf(const std::string& path) {
     if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) return "[no extension]";
     return lower(path.substr(dot));
 }
-std::string hexPrefix(const std::vector<uint8_t>& bytes) {
+std::string hexBytes(const std::vector<uint8_t>& bytes, size_t limit) {
     std::string result;
-    for (size_t i = 0; i < std::min<size_t>(bytes.size(), 4); ++i) {
+    for (size_t i = 0; i < std::min<size_t>(bytes.size(), limit); ++i) {
         if (i) result.push_back(' ');
         constexpr char digits[] = "0123456789abcdef";
         result.push_back(digits[bytes[i] >> 4]);
@@ -68,14 +68,17 @@ int main(int argc, char** argv) {
         payloadBytes += entry.payloadSize;
         largestPayload = std::max<uint64_t>(largestPayload, entry.payloadSize);
         std::vector<uint8_t> prefix;
-        if (!reader.readPayloadPrefix(entry, 4, prefix, error)) { ++readErrors; continue; }
-        ++prefixes[hexPrefix(prefix)];
+        if (!reader.readPayloadPrefix(entry, 16, prefix, error)) { ++readErrors; continue; }
+        ++prefixes[hexBytes(prefix, 4)];
 
         const std::string ext = extensionOf(entry.path);
+        const std::string loweredName = lower(entry.name);
         const bool candidate = ext == ".wow" || ext == ".geo" || ext == ".gao" ||
-                               ext == ".obj" || ext == ".dds" || ext == ".mft";
+                               ext == ".obj" || ext == ".dds" || ext == ".mft" ||
+                               ext == ".mgb" || loweredName.find("_wow") != std::string::npos;
         if (candidate && interesting.size() < 1000) {
-            interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path, hexPrefix(prefix), "prefix-only"});
+            interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
+                                   hexBytes(prefix, 16), "prefix-only"});
         }
         if (lower(entry.name).find("_wow") != std::string::npos) {
             ++wowCandidates;
@@ -92,12 +95,12 @@ int main(int argc, char** argv) {
                 ++wowParsed;
                 if (interesting.size() < 1000)
                     interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
-                                           hexPrefix(wowPrefix), "WOW v3 header parsed"});
+                                           hexBytes(wowPrefix, 16), "WOW v3 header parsed"});
             } else {
                 if (worldError == "WOW magic mismatch") ++wowMagicMismatch;
                 if (interesting.size() < 1000)
                     interesting.push_back({entry.index, entry.key, entry.payloadSize, entry.path,
-                                           hexPrefix(wowPrefix), worldError});
+                                           hexBytes(wowPrefix, 16), worldError});
             }
         }
     }
@@ -124,8 +127,8 @@ int main(int argc, char** argv) {
               << "- `_wow` names checked: " << wowCandidates << "\n"
               << "- Expected `.wow` v3 headers parsed: " << wowParsed << "\n"
               << "- WOW magic mismatches: " << wowMagicMismatch << "\n\n"
-              << "## Named geometry/texture candidates (prefix-only)\n\n"
-              << "| Entry | Key | Bytes | Path | Prefix | Probe |\n|---:|---:|---:|---|---|---|\n";
+              << "## Named geometry, material, and world candidates (first 16 payload bytes only)\n\n"
+              << "| Entry | Key | Bytes | Path | First 16 bytes | Probe |\n|---:|---:|---:|---|---|---|\n";
     for (const auto& item : interesting) {
         std::cout << '|' << item.index << "|0x" << std::hex << item.key << std::dec << '|'
                   << item.size << '|' << item.path << '|' << item.prefix << '|' << item.result << "|\n";
