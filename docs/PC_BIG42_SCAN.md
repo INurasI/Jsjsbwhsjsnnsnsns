@@ -98,40 +98,32 @@ The payload scan finds embedded asset-path text (including `.mft`, `.mgb` and `.
 
 - Complete MGB payloads scanned in memory for ASCII path-like strings (not written/decompressed): 104
   - .mft: 80 strings
+    - ROOT/ENG_EU__Credits.mgb: \Fonts\Huge_03.mft
+    - ROOT/ENG_EU__Credits.mgb: \Fonts\TMNT_Narrow_24.mft
+    - ROOT/ENG_EU__Credits.mgb: \Fonts\TMNT_Narrow_Russian.mft
+    - ROOT/ENG_EU__Credits.mgb: \Fonts\TurtleScratch_Polish.mft
+    - ROOT/ENG_EU__Credits.mgb: \Fonts\TurtleScratch_Russian.mft
+    - ROOT/FRE_EU__Credits.mgb: \Fonts\Huge_03.mft
+    - ROOT/FRE_EU__Credits.mgb: \Fonts\TMNT_Narrow_24.mft
+    - ROOT/FRE_EU__Credits.mgb: \Fonts\TMNT_Narrow_Russian.mft
   - .mgb: 6568 strings
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
   - .tga: 2512 strings
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/ENG_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/FRE_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \F_Big.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
-  - ROOT/SPA_EU_H_Tutorial_400.mgb: \H_Main.mgb
+    - ROOT/ENG_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/FRE_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/SPA_EU_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/ITA_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/GER_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/ENG_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/FRE_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
+    - ROOT/SPA_H_Tutorial_400.mgb: ..\ManagedData\ROOT\EngineDatas\01 Texture Bank\Menu\Tutorials\Tut_Cornering.tga
 - Basename correlations for embedded resource references (locale prefixes stripped):
   - .mft: 5/5 distinct names matched; 80 occurrences
   - .mgb: 4/4 distinct names matched; 6568 occurrences
