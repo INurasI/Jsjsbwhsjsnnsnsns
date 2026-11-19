@@ -147,8 +147,18 @@ Findings from wiring it up, both worth remembering:
   `mov eax, ecx` test returned 0 for exactly this reason — the harness expectation was
   wrong, not the lift; a direct call to the same lifted body produced the expected `ecx`.
 
-This validates translation semantics for five leaf functions and the host/dispatch/memory
-plumbing around them. It does not validate the 1,817 others, does not touch D3D9/audio/input,
+`tools/pc_lift_gen_getter_table.py` then widens the same idea into a generated differential:
+it finds every lifted body of the form `mov eax, [abs32]; ret`, keeps only those that an
+independent capstone disassembly of the guest bytes confirms with the same `abs32`, and emits
+a table the harness walks. Result: **13 of 13 candidates confirmed and executed, 0 wrong
+results**. All 13 target words are zero in the mapped image, so the "returns the mapped word"
+comparison alone would be weak; the two strong tests are the live-write check (each getter is
+re-called after the host writes a distinct value to its own address: 13/13 reflect it) and the
+cross-talk check (all 13 targets loaded with distinct values at once, each getter must return
+its own: 0 mismatches). Harness total: 18/18 checks pass.
+
+This validates translation semantics for 18 leaf functions (5 hand-picked + 13 generated) and
+the host/dispatch/memory plumbing around them. It does not validate the 1,817 others, does not touch D3D9/audio/input,
 and is not an Android run: playability stays 0% confirmed.
 
 ## Android port boundary
