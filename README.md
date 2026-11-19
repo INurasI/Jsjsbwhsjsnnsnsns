@@ -25,7 +25,7 @@ The vendored Unshield reader bounds the common header, caps header allocation at
 | PC `.wow` / `.gao`, geometry, materials and textures | Record framing is found; semantic decoding and scene rendering are still in progress |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
-| Tests | Synthetic Unshield range tests pass on the host (using the sandbox's bundled zlib headers/runtime); Android Gradle checks were unavailable because this checkout has no `gradlew` wrapper |
+| Tests | GitHub Actions run `44469493661` passed both `validate` and `apk`, including native/Python checks, ARM64 debug assembly, and Kotlin SAF tests; this local checkout still has no `gradlew` wrapper |
 
 ## Active PC milestones
 

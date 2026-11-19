@@ -4,7 +4,7 @@ Last updated: 2026-11-15 (UTC)
 
 ## Latest continuation update
 
-- Current branch: `arena/63477e42-tmnt-2007-android-port`; latest pushed head before this turn's implementation work is `78ddccf` (the user-asset authorization note, rebased on remote `40645b9`). The earlier `e88ed7a` PS2-axis render change and `023a610` unverified POP-LZO decoder were reverted; do not reapply the PS2 render change.
+- Current branch: `arena/63477e42-tmnt-2007-android-port`; PC decoder implementation is pushed as `d18f35a` on top of the user-asset authorization note. CI run `44469493661` passed `validate` and ARM64 `apk` (including Kotlin SAF tests); the APK was an Actions artifact only, not a published release. The earlier `e88ed7a` PS2-axis render change and `023a610` unverified POP-LZO decoder were reverted; do not reapply the PS2 render change.
 - User reiterated: build the actual native PC port; imitation/clone assets, placeholder gameplay, and fake menus are forbidden.
 - The user explicitly authorizes private analysis/runtime use of their original `turtles` assets. The six Drive files were downloaded for this turn only to `google_drive/` and joined/extracted under `/tmp`. The extracted `turtles.bf` was 757,573,632 bytes, header `BIG\\0` v42, and CRC32 `4a0f5f59` matched ZIP metadata. Delete the untracked `google_drive/` payloads before finalizing; keep no proprietary game data in Git/APK/releases.
 - Direct PC validation this turn: 1,855/1,855 BIG v42 index ranges/size-prefixes validated; new PC-only LZO block decoder accepted 1,702/1,709 `.bin` resources; all 1,702 decoded outputs passed bounded FileEntry-chain parsing (242,983 records). See `docs/PC_RESOURCE_DECODING.md`. This does not yet decode/render geometry or make gameplay playable.
