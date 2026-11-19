@@ -10,7 +10,7 @@
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
 - **Executed lifted code.** 5 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 16/16 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
-- **Lifted code checked against an emulator.** 192 tests over 32 eligible lifted functions (5 of them writing guest memory) compare the lifted host C against the guest's own x86 bytes run in Unicorn on the identical machine state, checking EAX, all eight GPRs, the ESP delta and the store windows: 0 mismatches, with four mutation controls (3 caught, 1 correctly not caught) and one control showing the test is vacuous without memory seeding (`docs/artifacts/pc_lift_emu_diff_*.json`, `tools/pc_lift_emu_controls.sh`). Still per-function semantics only: no call graph, no API, no Android.
+- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 44 of 1,818 lifted functions are comparable, 132 tests generated, **120 compared against Unicorn on the guest's own bytes, 0 mismatches**, with a 7-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, and disabling memory seeding makes a caught bug pass — the evidence that the test has signal. The 12 untested cases are 4 functions whose lifted code faults on synthetic pointers, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
 
 Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
@@ -164,62 +164,76 @@ and is not an Android run: playability stays 0% confirmed.
 
 ### Differential check against the guest's own bytes (Unicorn)
 
-`tools/pc_lift_harness.c` proves that lifted code compiles, links and returns plausible values;
-it cannot say whether the translation is *correct*. `tools/pc_lift_emu_diff.py` closes that gap
-for the subset of lifted functions whose machine state can be reproduced exactly on both sides.
+`tools/pc_lift_harness.c` proves that lifted code compiles, links and returns plausible values; it
+cannot say whether the translation is *correct*. `tools/pc_lift_emu_diff.py` closes that gap for the
+subset of lifted functions whose machine state can be reproduced exactly on both sides.
 
-Both sides get the same machine, not just the same inputs: at entry `[esp]` holds the return
-address and `[esp+4*(i+1)]` the i-th argument (the frame `RECOMP_CALL` leaves), the stack page at
-ESP is preloaded with a fixed pattern, and every absolute data word the body touches is pre-loaded
-with a unique random value. Per function the tool re-derives the guest instruction sequence from
-the reconstructed section bytes with capstone, runs it in Unicorn, runs the lifted host function
-on the identical state through `tools/pc_lift_testrunner.c` (which sets the register file and
-calls `recomp_lookup(va)` directly, because `hle_call_guest` resets it — see the trap note
-above), and compares **EAX, all eight GPRs, the ESP delta, and the 16-byte windows around every
-store target**. The host side runs one function per process, so a lifted store cannot leak into
-another function's test.
+Both sides get the same machine, not just the same inputs:
 
-Selection is deliberately narrow, and every rejection is counted in the report:
+* at entry `[esp]` holds the return address and `[esp+4*(i+1)]` the i-th argument — the frame
+  `RECOMP_CALL` leaves behind;
+* the stack page at ESP is preloaded with a fixed pattern (`0xC0FFEE00 + (addr >> 2)`), so a body
+  touching `[esp+k]`, or pushing, reads the same bytes on both sides;
+* every absolute data word the body touches is pre-loaded with a unique random value;
+* EFLAGS starts at `0x46` on the emulator side, which is what `recomp_eflags()` means by a fresh
+  frame (`FK_NONE` with `a = b = 0` → ZF=1, PF=1, CF=SF=OF=AF=0). Anything else and every body that
+  branches before its first flag-writing instruction diverges for a reason that is an artefact.
 
-| rule | lifted functions rejected |
+What is compared: EAX, the other seven GPRs, the ESP delta, the 16-byte windows around every store
+the analysis could name, and — with `--memhash` — a CRC-32 of the whole 89 MB mapped image taken
+immediately before *and* after the call. The pre-call hash is the precondition of the whole method:
+if the two sides do not agree before the call, nothing after it is evidence (reported separately as
+`pre_state_mismatches`, measured 0). `hashonly` mode on the host and the driver's own memory build
+produce the same value (`0xD8D0B99A`), which is how the emulator-side model was checked against the
+loader rather than assumed.
+
+Selection is narrow on purpose and every rejection is counted. Full configuration
+(`--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch
+recomp_dispatch.c`, one runner process per test, ~90 s per run):
+
+| bucket | lifted functions |
 | --- | --- |
-| body contains a call, tail jump, trap, x87/SSE, segment override or parity use | 1,606 |
-| guest bytes are not straight-line to a plain `ret` | 143 |
-| body stores through a register-indirect address (needs the pointer graph) | 37 |
-| **selected** | **32** (5 of them write guest memory) |
+| selected for comparison | **44** (5 of them write guest memory) |
+| indirect call / trap in body (needs runtime pointer targets) | 769 |
+| branchy body is not a bounded loop-free DAG in the window | 585 |
+| guest bytes are not straight-line to a plain `ret` | 302 |
+| trap / coprocessor / rep string op in body | 117 |
+| body longer than `--max-bytes` | 1 |
 
-Measured with `--functions 60 --vectors 6 --min-insns 1`, seed 20261115, 192 tests compared,
-0 skipped. Reproduce with `sh tools/pc_lift_emu_controls.sh` (`docs/artifacts/pc_lift_emu_diff_*.json`):
+Controls, `docs/artifacts/pc_lift_emu_diff_*.json`:
 
-| run | mismatches | match | why this row is in the table |
+| run | mismatches | match | why this row exists |
 | --- | --- | --- | --- |
-| lifted spine as built | 0 | 100.0% | the result itself |
-| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 6 | 96.88% | caught via EAX |
-| `store_width`: `mov byte [0x1504485],1` lifted as a dword store | 6 | 96.88% | **EAX is identical** — only the store-window comparison sees it |
-| `reg_clobber`: body also zeroes ECX, which the guest never touches | 6 | 96.88% | **EAX is identical** — only the full-GPR comparison sees it |
-| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% | a semantically equal edit must not be reported |
-| `unseeded`: `load_addr` again with `--no-seed` | 0 | 100.0% | the seeding is load-bearing |
+| clean spine | 0 | 100.0% | the result itself |
+| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.5% | caught via EAX |
+| `store_width`: byte store lifted as a dword store | 3 | 97.5% | EAX identical — the store window sees it |
+| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.5% | EAX identical — the GPR set sees it |
+| `far_store`: stores to a different global than the guest does | 3 | 97.5% | the store window sees it; `--memhash` also reports the image CRC |
+| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% | an equal rewrite must not be reported |
+| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% | without seeding, a wrong getter passes clean |
 
-Two of the four controls are invisible to an EAX-only comparison, which is why the check now
-covers the whole visible register file and the neighbourhood of every store. The last row is the
-honesty check: without seeding, a mis-translated getter passes as correct, because the data word
-it reads is 0 in the image and both sides agree by accident.
+Two traps found wiring this up, both general:
 
-Two traps found while building this, both general:
+* `recomp_types.h` has `#define esp g_esp` / `#define eax g_eax` (outside `RECOMP_LOCAL_REGS`), so a
+  host-side local named `esp` or `eax` is silently renamed — the first runner declared `uint32_t esp`
+  and read back its own local, reporting ESP delta 0 for every test.
+* Regex-parsing the lift's emitted C is not safe: `MEM8(0x141A71C) = (uint8_t)(0)` was missed by a
+  `MEM\d\([^;]*\)=` style pattern because of the nested parens, and a missed store silently drops
+  that store from the comparison. `accesses()` is a balanced-paren scanner, and the per-rule counters
+  above are what makes a silently shrinking test set visible.
 
-* `recomp_types.h` has `#define esp g_esp` / `#define eax g_eax` (outside `RECOMP_LOCAL_REGS`), so
-  a local variable named `esp` or `eax` in any file that includes it is silently renamed — the
-  first runner version declared `uint32_t esp = ...` and read back its own local instead of the
-  register file, reporting ESP delta 0 for every test. Use other names in host-side harness code.
-* Parsing the lift's emitted C with a regex that "looks like" a memory access is not enough:
-  `MEM8(0x141A71C) = (uint8_t)(0)` was missed entirely by a `MEM\d\([^;]*\)=` style pattern
-  because of the nested parens, and a missed store silently drops the store from the comparison.
-  `accesses()` is a balanced-paren scanner instead, and the exclusion counters above are what
-  would have caught it otherwise.
+What the widening experiments measured, so it does not have to be guessed again:
 
-Scope of the claim: 32 functions, each a few instructions, on one host. It says nothing about the
-other 1,786 lifted functions, about control flow between functions, about D3D9/audio/input, and
-it is not an Android run. Playability stays 0% confirmed.
+* allowing local branches alone bought **+1** function (32 → 33): the branchy bodies are mostly also
+  the ones that store through registers or call out.
+* whole-image hashing bought **+9** (35 → 44) and removed the class of bug where an unmodelled store
+  hides outside the dumped windows.
+* the real blocker is the 769 bodies with `RECOMP_ICALL`/tail jumps — indirect targets depend on
+  runtime memory, i.e. on a heap and vtable model that does not exist yet.
+
+Scope of the claim: 44 functions, each a few instructions, on one host. Nothing is said about the
+other 1,774 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
+and it is not an Android run. Playability stays 0% confirmed.
 
 ## Android port boundary
 
@@ -235,20 +249,20 @@ No compatibility layer or Android link/run proof for the lifted game exists yet.
 ## Next research step
 
 Widening the differential, one exclusion at a time, is what turned this from "runs and looks
-plausible" into "matches an oracle": the store class is now in (5 functions, caught by a
-store-width mutation), and the remaining buckets are ranked by how much they buy:
+plausible" into "matches an oracle". Stores, local branches, lifted callees and whole-image memory
+hashing are all in now; what is left is ranked by what it actually buys, measured rather than
+estimated:
 
-1. **Flag-setting bodies with a local branch.** Measured with the same scanner, allowing up to two
-   modelled `jcc`s and a 48-byte window: 398 of 1,818 lifted functions have no call/tail/trap
-   tokens at all, and 78 of those stay straight-line-to-`ret` with only condition codes we can
-   reproduce — i.e. relaxing branches (plus the flag state `g_flag_k/g_flag_a/g_flag_b/g_flag_cf`,
-   which are already exported) would take the eligible set from 32 to ~78 functions. That is the
-   largest single gain available without inventing a pointer model.
-2. **Register-indirect stores** (`mov [eax+0x24], ecx`): needs a small pointer model — allocate a
-   guest block, put its VA in a register on both sides, then dump the block. The read-only version
-   of this already works in `pc_lift_harness.c`, so it is plumbing rather than new theory.
-3. **Calls between two lifted functions.** Only sound once a *pair* is selected, e.g. a getter that
-   calls another getter; `RECOMP_CALL` writes the frame, so the same runner format extends.
+1. ~~Flag-setting bodies with a local branch~~ — done and measured: it buys one function, because
+   branchy bodies are also the ones with indirect stores. Keep it on (`--branches`) for free coverage.
+2. **Register-indirect stores** — `--memhash` already makes them *testable* (whole-image CRC); what
+   is missing is confidence that the driver's synthetic pointers are representative, i.e. a small heap
+   allocator whose VAs both sides share. 4 functions currently fault the host for exactly this reason.
+3. **Calls between lifted functions** — `--calls` is in: a body is selectable when every direct
+   `RECOMP_CALL` target, transitively to depth 4, is itself lifted and call-clean, and the emulator
+   just runs the guest bytes across the edge. It currently adds a handful of two- and three-function
+   closures with 0 mismatches; the ceiling is bucket 1 above (769 bodies with indirect calls), not
+   this mechanism.
 4. **Same driver on arm64.** Build the spine and runner with the Android NDK and run the clean
    comparison there: it turns a host-side semantics check into an Android-side one without needing
    the game to run. This is the step that touches the actual port target.

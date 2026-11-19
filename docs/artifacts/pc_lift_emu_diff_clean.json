@@ -1,25 +1,34 @@
 {
-  "compared": 192,
-  "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
-  "crashed": [],
+  "branches_allowed": true,
+  "calls_allowed": true,
+  "compared": 120,
+  "config": "--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch recomp_dispatch.c",
+  "crashed": [
+    "0x4284e0",
+    "0x4285a0",
+    "0x60a1b0",
+    "0x6ed2f0"
+  ],
   "excluded_by_rule": {
-    "call/branch/trap/coprocessor in body": 1606,
-    "guest bytes are not straight-line to a plain ret": 143,
-    "store through a register-indirect address": 37
+    "body longer than --max-bytes": 1,
+    "branchy body is not a bounded loop-free DAG in the window": 585,
+    "guest bytes are not straight-line to a plain ret": 302,
+    "indirect call or trap in body (needs runtime pointer targets)": 769,
+    "trap/coprocessor/rep string op in body": 117
   },
-  "functions_selected": 32,
-  "functions_that_crashed_the_host": 0,
-  "functions_writing_memory": 5,
-  "host_results": 192,
-  "lifted_functions_scanned": 1818,
+  "functions_selected": 44,
+  "functions_that_crashed_the_host": 4,
+  "host_results": 120,
   "match_rate_pct": 100.0,
-  "mismatch_sample": [],
+  "memory_hash_compared": true,
   "mismatches": 0,
-  "note": "straight-line lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage",
+  "pre_state_mismatches": 0,
   "seeded": true,
-  "seeded_words": 204,
-  "skip_reasons": {},
-  "skipped": 0,
+  "seeded_words": 138,
+  "skip_reasons": {
+    "host-faulted-on-synthetic-state": 12
+  },
+  "skipped": 12,
   "stores_allowed": true,
-  "tests_generated": 192
+  "tests_generated": 132
 }

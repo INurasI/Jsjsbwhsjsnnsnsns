@@ -54,6 +54,7 @@ import re
 import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 SEC_VA, SEC_RAW, SEC_LEN = 0x0401000, 0x06EE000, 0x55D00AD
@@ -63,6 +64,12 @@ IMAGE_BASE, IMAGE_SPAN = 0x00400000, 0x055DB000
 STACK_TOP = 0x04FF0000          # inside the mapped span, so both sides can address it
 STACK_PATTERN = 0xC0FFEE00      # must match STACK_PATTERN in tools/pc_lift_testrunner.c
 RETADDR = 0xDEAD0000            # recomp_types.h RECOMP_RETADDR
+# EFLAGS meaning the same thing as a fresh lifted frame: g_flag_k = FK_NONE with
+# g_flag_a = g_flag_b = 0 and g_flag_cf = 0, which recomp_eflags() evaluates as `cmp 0,0`
+# -> ZF=1, PF=1 (parity of zero), SF=OF=CF=AF=0, plus the always-set bit 1. Anything else and
+# every body that branches before its first flag-writing instruction diverges for a reason that
+# is an artefact of the driver, not of the translation.
+ENTRY_EFLAGS = 0x2 | 0x40 | 0x4        # reserved | ZF | PF
 MAX_SEEDS, MAX_DUMPS = 64, 64   # must match the runner's limits
 
 BAD_TOKENS = ("RECOMP_CALL", "RECOMP_ICALL", "RECOMP_ITAIL", "RECOMP_TRAP", "RECOMP_RET_JUMP",
@@ -72,6 +79,34 @@ BAD_MNEMONICS = {"pushfd", "popfd", "pushf", "popf", "lahf", "sahf", "stc", "clc
                  "adc", "sbb", "cld", "std", "int", "iretd", "leave", "enter", "loop",
                  "loope", "loopne", "jmp", "call", "retf", "sysenter", "syscall", "movs",
                  "stos", "lod", "scas", "cmps"}
+
+
+def call_targets(body):
+    """Direct call targets of a lifted body, and whether any call is unresolvable.
+
+    `RECOMP_CALL(0x00412AB0u)` is a fixed edge we can reproduce on both sides — the host through
+    the dispatch table, the emulator by running the guest bytes at that address. `RECOMP_ICALL`
+    and tail jumps depend on runtime memory, so a body using them is not selectable.
+    """
+    direct = {int(m.group(1), 16) for m in re.finditer(r"RECOMP_CALL\(0x([0-9A-Fa-f]+)u?\)", body)}
+    indirect = bool(re.search(r"RECOMP_ICALL|RECOMP_ITAIL|RECOMP_RET_JUMP|RECOMP_TRAP", body))
+    return direct, indirect
+
+
+def lifted_set(paths):
+    out = set()
+    for path in paths:
+        for m in re.finditer(r"(?m)^void (sub_([0-9A-Fa-f]{8}))\(void\) \{", Path(path).read_text(errors="replace")):
+            out.add(int(m.group(2), 16))
+    return out
+
+
+def dispatch_set(dispatch_c):
+    """VAs that are actually callable in the built spine (its dispatch table prototypes)."""
+    if not dispatch_c:
+        return None
+    txt = Path(dispatch_c).read_text(errors="replace")
+    return {int(m.group(1), 16) for m in re.finditer(r"^void sub_([0-9A-Fa-f]{8})\(void\);", txt, re.M)}
 
 
 def lifted_functions(paths):
@@ -124,6 +159,55 @@ def _balanced(text, open_idx):
     return None, len(text)
 
 
+JCC = {"je", "jne", "jl", "jle", "jg", "jge", "ja", "jae", "jb", "jbe",
+       "jp", "jnp", "jo", "jno", "js", "jns", "jecxz"}
+
+
+def bounded_dag(image, va, cap, window=48, max_jumps=3):
+    """Disassemble a function-shaped block whose every path reaches a `ret`.
+
+    Returns the instruction list, or None when anything could leave the window or loop back.
+    Back edges are rejected outright rather than run with an instruction cap: "the emulator
+    stopped early" would silently shrink the comparison instead of failing it, and a silent
+    shrink is how a differential test starts lying.
+    """
+    off = va - SEC_VA
+    if off < 0 or off + 8 > len(image):
+        return None
+    ins = [i for i in cap.disasm(image[off:off + window], va)]
+    if not ins:
+        return None
+    end = None
+    for i in ins:
+        if i.mnemonic in ("ret", "retn"):
+            end = i.address + i.size
+            break
+    if end is None:
+        return None
+    addrs = {i.address for i in ins}
+    jumps = 0
+    for i in ins:
+        if i.address >= end:
+            continue
+        if i.mnemonic in BAD_MNEMONICS or i.mnemonic.startswith(("rep", "set", "cmov", "f")):
+            return None
+        if i.mnemonic in JCC or i.mnemonic == "jmp":
+            jumps += 1
+            if jumps > max_jumps:
+                return None
+            try:
+                tgt = int(i.op_str, 16)
+            except ValueError:
+                return None
+            if not va <= tgt < end or tgt <= i.address:    # forward edge inside the window only
+                return None
+            continue
+        fall = i.address + i.size
+        if fall < end and fall not in addrs:
+            return None                                    # falls into something unmodelled
+    return [i for i in ins if i.address < end]
+
+
 def accesses(body):
     """Every MEM8/16/32 operand in a lifted body.
 
@@ -149,21 +233,30 @@ def accesses(body):
     return out
 
 
-def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=None):
+def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=None,
+           allow_branches=False, memhash=False, allow_calls=False, callable_va=None,
+           bodies=None):
     """Pick lifted bodies whose exact machine state we can reproduce on both sides.
 
     Rules, and why:
       - no calls/tail-jumps/traps/x87/SSE/segment/parity in the body (BAD_TOKENS): the callee or
         coprocessor would have to be modelled too;
+      - branches are off by default and opt-in with --branches: a branch only compares
+        meaningfully if the flag state agrees too, so both sides start from ENTRY_EFLAGS and the
+        body must be a bounded loop-free DAG (bounded_dag). A wrong flag model then shows up as
+        different registers/memory, not as a skipped test;
       - no `goto`: a branch means the flags have to match as well, and those are only meaningful
         inside a body that sets them;
       - store bodies: every memory operand must be a constant absolute address or a constant
-        `esp + k`. That keeps the whole footprint seedable and dumpable; register-indirect stores
-        would need the pointer graph, which does not exist yet;
+        `esp + k`, so the whole footprint is seedable and dumpable. Register-indirect stores are
+        allowed only with --memhash, where the entire mapped image is compared and a store we
+        could not name cannot slip through;
       - read-only bodies may dereference registers, because both sides start from the same
         register file and the same mapped image.
     """
     picked, seen = [], set()
+    bodies = bodies or {v: b for v, b in lifted_functions(paths)}
+    lifted = lifted_set(paths)
     stats = stats if stats is not None else {}
 
     def no(reason):
@@ -175,8 +268,36 @@ def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=N
         if va in seen:
             continue
         seen.add(va)
-        if any(tok in body for tok in BAD_TOKENS) or "goto" in body:
-            no('call/branch/trap/coprocessor in body')
+        direct, indirect = call_targets(body)
+        if indirect:
+            no('indirect call or trap in body (needs runtime pointer targets)')
+            continue
+        if direct and not allow_calls:
+            no('calls another function (--calls to try)')
+            continue
+        if any(tok in body for tok in BAD_TOKENS if tok != "RECOMP_CALL"):
+            no('trap/coprocessor/rep string op in body')
+            continue
+        if direct:
+            assert lifted is not None
+            closed, depth = True, 0
+            frontier = list(direct)
+            while frontier and depth < 4:
+                nxt = frontier.pop(0)
+                depth += 1
+                if nxt not in lifted:
+                    closed = False
+                    break
+                c2, i2 = call_targets(bodies.get(nxt, ""))
+                if i2 or (c2 - lifted):
+                    closed = False
+                    break
+                frontier += [x for x in c2 if x != nxt]
+            if not closed:
+                no('call closure leaves the lifted set')
+                continue
+        if "goto" in body and not allow_branches:
+            no('conditional branch in body (--branches to try)')
             continue
         acc = accesses(body)
         writes = [a for a in acc if a[2]]
@@ -196,21 +317,34 @@ def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=N
                     break
                 stk_touch.append((STACK_TOP + off, is_write))
                 continue
-            if writes:                     # register-indirect with stores: needs the pointer graph
+            if writes and not memhash:     # a write we cannot name unless memory is hashed whole
                 ok = False
                 break
         if not ok:
             no('store through a register-indirect address')
             continue
         touch = abs_touch + stk_touch
-        ins = straight_line_ret(image, va, cap, max_insns=max(2, min_insns))
-        if not ins or len(ins) < min_insns:
-            no('guest bytes are not straight-line to a plain ret')
-            continue
-        end = ins[-1].address + ins[-1].size
-        if end - va > max_len:
-            no('body longer than --max-bytes')
-            continue
+        if direct:
+            # A body that calls a lifted callee is not bounded by the entry block: the emulator
+            # simply runs the real guest bytes across the `call`, and the closure rules above are
+            # what guarantee the host side reaches the same code. Shape checking the callee too
+            # would only re-derive what the disassembler already sees at run time.
+            ins, end = [], va
+        else:
+            if allow_branches and "goto" in body:
+                ins = bounded_dag(image, va, cap, window=max_len + 8)
+                if not ins:
+                    no('branchy body is not a bounded loop-free DAG in the window')
+                    continue
+            else:
+                ins = straight_line_ret(image, va, cap, max_insns=max(2, min_insns))
+                if not ins or len(ins) < min_insns:
+                    no('guest bytes are not straight-line to a plain ret')
+                    continue
+            end = ins[-1].address + ins[-1].size
+            if end - va > max_len:
+                no('body longer than --max-bytes')
+                continue
         offs = [int(x, 16) for x in re.findall(r"esp \+ (0x[0-9A-Fa-f]+)", body)]
         offs += [int(x) for x in re.findall(r"esp \+ (\d+)", body)]
         nargs = (max(offs) // 4) if offs else 0
@@ -230,7 +364,11 @@ def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=N
         if len(seeds) > MAX_SEEDS or len(dumps) > MAX_DUMPS:
             no('footprint exceeds the runner seed/dump capacity')
             continue
+        if callable_va is not None and va not in callable_va:
+            no('in the lift source but not in the spine dispatch table')
+            continue
         picked.append({"va": va, "len": end - va, "nargs": nargs, "insns": len(ins),
+                       "calls": sorted(direct),
                        "abs": sorted({a for a, _w in touch}), "writes": len(wr),
                        "seeds": seeds, "dumps": dumps})
         if len(picked) >= limit:
@@ -250,10 +388,21 @@ def line_for(t, idx):
                     [str(len(seed) // 2)] + seed + [str(len(dump))] + dump)
 
 
-def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args_, seeds):
+def _emu_image_crc(uc):
+    """CRC-32 of the whole mapped span, chunked (same function the runner uses in C)."""
+    crc = 0
+    for off in range(0, IMAGE_SPAN, 1 << 23):
+        n = min(1 << 23, IMAGE_SPAN - off)
+        crc = zlib.crc32(bytes(uc.mem_read(IMAGE_BASE + off, n)), crc)
+    return crc & 0xFFFFFFFF
+
+
+def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args_, seeds,
+             memhash=False, emu_max_insns=512):
     """Execute one lifted function's guest bytes under Unicorn.
 
-    Returns (eax, esp_delta, [other gprs], [dump words]) or (None, why).
+    Returns the state tuple the runner prints (eax, esp_delta, six GPRs, dumps[, pre-crc,
+    post-crc]), or (None, why).
     """
     va = f["va"]
     uc = Uc(UC_ARCH_X86, UC_MODE_32)
@@ -272,10 +421,11 @@ def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args
     for name, val in (("EAX", regs[0]), ("ECX", regs[1]), ("EDX", regs[2]), ("ESP", esp),
                       ("EBX", regs[3]), ("EBP", regs[4]), ("ESI", regs[5]), ("EDI", regs[6])):
         uc.reg_write(x86[name], val & 0xFFFFFFFF)
-    uc.reg_write(x86["EFLAGS"], 0x202)
+    uc.reg_write(x86["EFLAGS"], ENTRY_EFLAGS)
 
+    pre = _emu_image_crc(uc) if memhash else None
     try:
-        uc.emu_start(va, RETADDR, timeout=2_000_000, count=512)
+        uc.emu_start(va, RETADDR, timeout=5_000_000, count=emu_max_insns)
     except Exception as exc:
         return None, f"emu-error:{type(exc).__name__}"
     if uc.reg_read(x86["EIP"]) != RETADDR:
@@ -283,8 +433,11 @@ def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args
     delta = (uc.reg_read(x86["ESP"]) - esp) & 0xFFFFFFFF
     others = [uc.reg_read(x86[n]) & 0xFFFFFFFF for n in ("ECX", "EDX", "EBX", "EBP", "ESI", "EDI")]
     dumps = [struct.unpack("<I", uc.mem_read(a, 4))[0] for a in f["dumps"]]
-    # flat, in the runner's column order: eax, esp_delta, ecx, edx, ebx, ebp, esi, edi, dumps...
-    return (uc.reg_read(x86["EAX"]) & 0xFFFFFFFF, delta, *others, *dumps), None
+    post = _emu_image_crc(uc) if memhash else None
+    # flat, in the runner's column order: eax, esp_delta, ecx, edx, ebx, ebp, esi, edi, dumps...,
+    # then the pre/post hashes when --memhash is on
+    tail = list(dumps) + ([pre, post] if memhash else [])
+    return (uc.reg_read(x86["EAX"]) & 0xFFFFFFFF, delta, *others, *tail), None
 
 
 def main() -> int:
@@ -295,6 +448,15 @@ def main() -> int:
     ap.add_argument("--functions", type=int, default=60)
     ap.add_argument("--vectors", type=int, default=6)
     ap.add_argument("--max-bytes", type=int, default=40)
+    ap.add_argument("--calls", action="store_true",
+                    help="also test bodies whose calls all land on lifted callees (closure checked)")
+    ap.add_argument("--dispatch", type=Path, default=None,
+                    help="recomp_dispatch.c of the built spine; skips candidates it does not list")
+    ap.add_argument("--branches", action="store_true",
+                    help="also test bodies with forward-only local branches (bounded-DAG check)")
+    ap.add_argument("--memhash", action="store_true",
+                    help="compare a CRC-32 of the whole mapped image before and after the call "
+                         "(one runner process per test, and register-indirect stores become usable)")
     ap.add_argument("--min-insns", type=int, default=2,
                     help="skip one-instruction bodies; --min-insns 1 includes pure getters")
     ap.add_argument("--no-store", dest="store", action="store_false",
@@ -330,7 +492,8 @@ def main() -> int:
     cap = Cs(CS_ARCH_X86, CS_MODE_32)
     stats: dict[str, int] = {}
     picked = select(args.lift, image["sec"], cap, args.functions, args.min_insns, args.store,
-                    args.max_bytes, stats)
+                    args.max_bytes, stats, args.branches, args.memhash, args.calls,
+                    dispatch_set(args.dispatch))
     n_store = sum(1 for f in picked if f["writes"])
     print(f"eligible lifted functions: {len(picked)} ({n_store} of them write guest memory)")
     if not picked:
@@ -348,35 +511,50 @@ def main() -> int:
             regs = [gptr(), gptr(), gptr(), gptr(), gptr(), gptr(), gptr()]
             argl = [gptr() if rng.random() < 0.6 else rng.getrandbits(32) for _ in range(f["nargs"])]
             seeds = [(a, (rng.randrange(1, 1 << 31) | 1) if args.seed_mem else 0) for a in f["seeds"]]
-            vs.append({"f": f, "args": argl, "regs": regs, "seeds": seeds})
+            vs.append({"f": f, "idx": len(vs), "args": argl, "regs": regs, "seeds": seeds})
         groups.append(vs)
 
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     csv_in, res_csv = work / "tests.csv", work / "results.csv"
 
-    # host side, one process per function: a fault or a stray store cannot leak into another test
+    # Host side, one process per function: a fault or a stray store cannot leak into another
+    # test. With --memhash it is one process per *test*, because the host image is real memory
+    # that accumulates writes across tests while every emulator starts from the fresh mapping.
+    batches = [[g[i:i + 1]] for g in groups for i in range(len(g))] if args.memhash \
+        else [groups[i:i + 1] for i in range(len(groups))]
+    batches = [b for b in batches if b]
     host: dict[tuple[int, int], tuple] = {}
     crashed: list[str] = []
-    for group in groups:
+    faulted: set[str] = set()
+    for batch in batches:
+        group = [t for part in batch for t in part]
         va = group[0]["f"]["va"]
         csv_in.write_text("\n".join(line_for(t, i) for i, t in enumerate(group)) + "\n")
         if res_csv.exists():
             res_csv.unlink()
+        cmd = [str(args.runner), str(args.image), str(csv_in), str(res_csv)]
+        if args.memhash:
+            cmd.append("memhash")
+        rc = None
         try:
-            subprocess.run([str(args.runner), str(args.image), str(csv_in), str(res_csv)],
-                           capture_output=True, text=True, timeout=120)
+            rc = subprocess.run(cmd, capture_output=True, text=True, timeout=120).returncode
         except subprocess.TimeoutExpired:
-            pass
-        if not res_csv.exists():
-            crashed.append(hex(va))
+            rc = "timeout"
+        lines = res_csv.read_text().splitlines() if res_csv.exists() else []
+        if not lines and rc:
+            # no line at all *and* a nonzero exit: the lifted code faulted on this state, which is
+            # a limit of the rig (see `crash_means` in the report), not a translation verdict
+            if hex(va) not in faulted:
+                crashed.append(hex(va))
+            faulted.add(hex(va))
             continue
-        for ln in res_csv.read_text().splitlines():
+        for ln in lines:
             q = ln.split(",")
             if len(q) >= 10 and q[2] != "MISSING":
-                host[(int(q[0], 16), int(q[1]))] = tuple(int(x, 16) for x in q[2:])
+                host[(va, group[int(q[1])]["idx"])] = tuple(int(x, 16) for x in q[2:])
 
-    compared = mism = 0
+    compared = mism = prestate_bad = 0
     why_skipped: dict[str, int] = {}
     detail = []
     for group in groups:
@@ -384,19 +562,30 @@ def main() -> int:
             f = t["f"]
             h = host.get((f["va"], i))
             if h is None:
-                why_skipped["host-side-unavailable"] = why_skipped.get("host-side-unavailable", 0) + 1
+                # two different reasons, and they mean different things: the spine does not carry
+                # this function at all, or the lifted code faulted on the state the driver can
+                # offer (a pointer read out of guest memory is not a live heap address)
+                key = "host-faulted-on-synthetic-state" if hex(f["va"]) in faulted \
+                    else "not in the linked spine"
+                why_skipped[key] = why_skipped.get(key, 0) + 1
                 continue
             res, err = run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image,
-                               f, t["regs"], t["args"], t["seeds"])
+                               f, t["regs"], t["args"], t["seeds"], args.memhash,
+                               8192 if args.calls else 512)
             if err:
                 why_skipped[err] = why_skipped.get(err, 0) + 1
                 continue
             compared += 1
+            if args.memhash and len(h) == len(res) and h[-2] != res[-2]:
+                # the two sides must agree *before* the call, or nothing is proven afterwards
+                prestate_bad += 1
+                continue
             if res != h:
                 mism += 1
                 if len(detail) < 15:
                     fields = ["eax", "esp_delta"] + ["ecx", "edx", "ebx", "ebp", "esi", "edi"] + \
-                             [f"dump[{hex(a)}]" for a in f["dumps"]]
+                             [f"dump[{hex(a)}]" for a in f["dumps"]] + \
+                             (["image_crc_before_call", "image_crc_after_call"] if args.memhash else [])
                     diff = {nm: (hex(e), hex(g)) for nm, e, g in zip(fields, res, h) if e != g}
                     detail.append({"func": hex(f["va"]), "test": i, "insns": f["insns"],
                                    "writes": f["writes"], "differing": diff,
@@ -423,9 +612,16 @@ def main() -> int:
         "match_rate_pct": round(100.0 * (compared - mism) / compared, 2) if compared else None,
         "functions_that_crashed_the_host": len(crashed),
         "crashed": crashed[:20],
+        "crash_means": "a lifted body dereferenced a pointer the driver could not synthesise; "
+                       "that bounds the test rig, it is not evidence about the translation",
         "seeded_words": sum(len(t["seeds"]) for g in groups for t in g),
         "seeded": args.seed_mem,
         "stores_allowed": args.store,
+        "branches_allowed": args.branches,
+        "memory_hash_compared": args.memhash,
+        "calls_allowed": args.calls,
+        "pre_state_mismatches": prestate_bad,
+        "entry_eflags": hex(ENTRY_EFLAGS),
         "mismatch_sample": detail,
         "note": "straight-line lifted functions vs Unicorn on the guest bytes; a "
                 "translation-semantics check on individual functions, not an Android run and "

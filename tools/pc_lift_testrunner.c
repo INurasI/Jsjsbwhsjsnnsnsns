@@ -17,6 +17,12 @@
  *   - `seed_addr/seed_val` pairs are written into guest memory (MEM32) after that preload and
  *     before the call, which is what gives a differential signal for functions that only read an
  *     absolute data word (that word is 0 in the image, so unseeded agreement would be vacuous);
+ *   - with the `memhash` mode the CRC-32 of the whole mapped image is appended (before and after
+ *       the call), which makes it a complete memory-state comparison: any write anywhere in the
+ *       image shows up whether or not the driver thought to dump that address. One test per
+ *       process then, because host memory accumulates writes across tests;
+ *   - `hashonly` maps the image, prints its hash and exits — used to confirm the driver's
+ *       emulator-side memory model reproduces the host mapping before any test runs.
  *   - `dump_addr` words are read back after the call and appended to the result line, giving
  *     store-shaped functions an observable result beyond EAX.
  *
@@ -42,7 +48,7 @@
  *   gcc $FLAGS -c <pcrecomp>/runtime/win32hle/pe_loader.c -o pe_loader.o
  *   gcc $FLAGS -c tools/pc_lift_testrunner.c -o runner.o
  *   gcc $FLAGS runner.o pe_loader.o <spine partial .o> -lpthread -lm -o runner
- * Run:  ./runner <reconstructed-image.exe> tests.csv results.csv
+ * Run:  ./runner <reconstructed-image.exe> tests.csv results.csv [memhash|hashonly]
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -61,6 +67,26 @@
 /* Must match STACK_PATTERN in tools/pc_lift_emu_diff.py, and MEM32(a) = STACK_PATTERN + (a>>2). */
 #define STACK_PATTERN 0xC0FFEE00u
 
+/* Standard reflected CRC-32 (poly 0xEDB88320) — the same function as Python's zlib.crc32, checked
+ * against its 0xcbf43926 value for "123456789". Used to compare the whole mapped guest image, so
+ * a store the driver did not think to dump cannot go unnoticed. zlib.h is not installed here. */
+static uint32_t crc32_tab[256];
+
+static void crc32_init(void) {
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        crc32_tab[i] = c;
+    }
+}
+
+static uint32_t crc32_of(const void *ptr, size_t n) {
+    const uint8_t *b = (const uint8_t *)ptr;
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) c = crc32_tab[(c ^ b[i]) & 0xFFu] ^ (c >> 8);
+    return ~c;
+}
+
 static uint32_t stack_pattern_fill(uint32_t base, uint32_t bytes) {
     for (uint32_t a = base; a < base + bytes; a += 4u) MEM32(a) = STACK_PATTERN + (a >> 2);
     return bytes;
@@ -68,12 +94,18 @@ static uint32_t stack_pattern_fill(uint32_t base, uint32_t bytes) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: %s <image.exe> <tests.csv> <results.csv>\n", argv[0]);
+        fprintf(stderr, "usage: %s <image.exe> <tests.csv> <results.csv> [memhash|hashonly]\n", argv[0]);
         return 2;
     }
+    int memhash = argc > 4 && !strcmp(argv[4], "memhash");
+    int hashonly = argc > 4 && !strcmp(argv[4], "hashonly");
     hle_mem_init();
     pe_image img;
     if (recomp_pe_map(argv[1], &img) != 0) { fprintf(stderr, "map failed\n"); return 3; }
+
+    crc32_init();
+    const uint8_t *image_mem = (const uint8_t *)(uintptr_t)((uint32_t)img.base + (uintptr_t)g_mem_base);
+    if (hashonly) { printf("%08X\n", crc32_of(image_mem, img.span)); return 0; }
 
     uint32_t stack_base = hle_va(hle_alloc(4096));
     if (!stack_base) { fprintf(stderr, "cannot carve a guest stack\n"); return 4; }
@@ -105,7 +137,11 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 8; i++) regs[i] = (uint32_t)strtoul(fields[3 + nargs + i], NULL, 0);
 
         recomp_func_t f = recomp_lookup(fva);
-        if (!f) { fprintf(out, "%08X,%d,MISSING,0\n", fva, idx); skipped++; continue; }
+        if (!f) {
+            fprintf(out, "%08X,%d,NOFUNCTION,0\n", fva, idx);   /* distinct from a lost line */
+            fflush(out);
+            skipped++; continue;
+        }
 
         /* explicit counts: without them a trailing dump address is indistinguishable from a
          * seed address, which silently turns a compared word into a seed write */
@@ -141,13 +177,17 @@ int main(int argc, char **argv) {
 
         for (int i = 0; i < nseed; i++) MEM32(seed_addr[i]) = seed_val[i];
 
+        uint32_t pre = memhash ? crc32_of(image_mem, img.span) : 0u;
         f();
+        uint32_t post = memhash ? crc32_of(image_mem, img.span) : 0u;
 
         fprintf(out, "%08X,%d,%08X,%08X,%08X,%08X,%08X,%08X,%08X,%08X",
                 fva, idx, g_eax, (uint32_t)(g_esp - esp_in),
                 g_ecx, g_edx, g_ebx, g_ebp, g_esi, g_edi);
         for (int i = 0; i < ndump; i++) fprintf(out, ",%08X", MEM32(dump[i]));
+        if (memhash) fprintf(out, ",%08X,%08X", pre, post);
         fputc('\n', out);
+        fflush(out);        /* a fault in the next test must not swallow this line */
         done++;
         if (done % 500 == 0) fprintf(stderr, "[runner] %lu tests\n", done);
     }
