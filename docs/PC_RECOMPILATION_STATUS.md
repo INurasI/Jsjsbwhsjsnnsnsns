@@ -10,7 +10,7 @@
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
 - **Executed lifted code.** 18 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 18/18 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
-- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 49 of 1,818 lifted functions are comparable, 147 tests generated, **131 compared against Unicorn on the guest's own bytes, 0 mismatches**, with an 8-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — and disabling the synthetic heap costs coverage without changing any verdict. The 16 untested cases are 8 functions whose lifted code faults on synthetic pointers even with the shared heap, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
+- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees, faults compared as part of the state): 49 of 1,818 lifted functions are comparable, **147 tests generated, 147 compared against Unicorn on the guest's own bytes, 0 mismatches, 0 left untested**. The 16 cases that used to be skipped because the lifted code crashed on synthetic pointers are verdicts now: both sides have to fault at the same guest address, and a fault appearing or disappearing on one side is a difference. `sh tools/pc_lift_emu_controls.sh` runs an 11-row control suite in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — disabling the synthetic heap costs 11 executed tests without changing any verdict, disabling fault comparison sends the 16 back to untested, and two controls aimed at the fault path itself (move the fault by one page; remove the fault on the host only) are caught. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
 - **arm64 build portability (compilation only).** 207 of 207 translation units — the 203 generated lift files, the three hand-written host units and the generated dispatch table — compile with 0 errors for `aarch64-linux-gnu`, `x86_64-linux-gnu` and `aarch64-linux-musl`, and link into a shared object per target with 0 unresolved lifted references; aarch64 then needs 96 POSIX/libc symbols and no Win32 or x86 ones (`tools/pc_aarch64_portability.py`). This is evidence that the instruction set is not the blocker; it is not an Android-ABI build, and nothing was executed on arm64.
 - **Body/image anchoring (static).** Of the 1,818 lifted functions, **850 (46.8%) match the reconstructed image instruction for instruction**, 863 match at their entry and drift later (in 830 of those the only disagreement is a bound-import call/jmp immediate), and 105 do not match at their entry at all; counting the import-immediate cases as anchored gives 1,635 (89.93%). Instruction level: 73,374 of 94,937 claimed (77.29%). Every function the emulator differential compares is in the exactly-anchored class, and 801 exactly-anchored functions are still out of its reach. `tools/pc_lift_anchor_audit.py`.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
@@ -185,11 +185,14 @@ Both sides get the same machine, not just the same inputs:
   compared, 12 skipped) exactly, so the window is the only variable.
 * EFLAGS starts at `0x46` on the emulator side, which is what `recomp_eflags()` means by a fresh
   frame (`FK_NONE` with `a = b = 0` → ZF=1, PF=1, CF=SF=OF=AF=0). Anything else and every body that
-  branches before its first flag-writing instruction diverges for a reason that is an artefact.
+  branches before its first flag-writing instruction diverges for a reason that is an artefact;
+* with `--fault-equiv` (on by default) a *fault* is part of that machine state rather than the end of
+  the test — see "Fault equivalence" below.
 
 What is compared: EAX, the other seven GPRs, the ESP delta, the 16-byte windows around every store
-the analysis could name, and — with `--memhash` — a CRC-32 of the whole 89 MB mapped image taken
-immediately before *and* after the call. The pre-call hash is the precondition of the whole method:
+the analysis could name, a CRC-32 of the whole 89 MB mapped image taken immediately before *and*
+after the call (`--memhash`), and — since the fault-equivalence round — the four words that say how the
+body ended: whether it returned or faulted, and at which guest address. The pre-call hash is the precondition of the whole method:
 if the two sides do not agree before the call, nothing after it is evidence (reported separately as
 `pre_state_mismatches`, measured 0). `hashonly` mode on the host and the driver's own memory build
 produce the same value (`0xD8D0B99A`), which is how the emulator-side model was checked against the
@@ -197,8 +200,8 @@ loader rather than assumed.
 
 Selection is narrow on purpose and every rejection is counted. Full configuration
 (`--functions 2000 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 128
---dag-jumps 5 --dispatch recomp_dispatch.c --heap`, one runner process per test, ~105 s per run;
-147 generated, **131 compared, 0 mismatches**, 16 skipped):
+--dag-jumps 5 --dispatch recomp_dispatch.c --heap`, one runner process per test, ~110 s per run;
+147 generated, **147 compared, 0 mismatches, 0 skipped**):
 
 | bucket | lifted functions |
 | --- | --- |
@@ -208,19 +211,23 @@ Selection is narrow on purpose and every rejection is counted. Full configuratio
 | guest bytes are not straight-line to a plain `ret` | 302 |
 | trap / coprocessor / rep string op in body | 117 |
 
-Controls, `docs/artifacts/pc_lift_emu_diff_*.json` (8 rows, `sh tools/pc_lift_emu_controls.sh <work-dir>`,
-~13 min for the suite):
+Controls, `docs/artifacts/pc_lift_emu_diff*.json` (11 rows, `sh tools/pc_lift_emu_controls.sh
+<work-dir>`, ~23 min for the suite; every row now compares all 147 tests, so `compared` no longer
+discriminates between rows and `mismatches` plus `fault_verdicts` carry the meaning):
 
 | run | mismatches | match | why this row exists |
 | --- | --- | --- | --- |
-| clean spine | 0 | 100.0% | the result itself, 131 of 147 tests |
-| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.71% | caught via EAX |
-| `store_width`: byte store lifted as a dword store | 3 | 97.71% | EAX identical — the store window sees it |
-| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.71% | EAX identical — the GPR set sees it |
-| `far_store`: stores to a different global than the guest does | 3 | 97.71% | the store window sees it; `--memhash` also reports the image CRC |
-| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% (131) | an equal rewrite must not be reported |
-| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% (132 compared) | without seeding, a wrong getter passes clean |
-| `heap_off`: clean spine with `--no-heap` | 0 | 100.0% (120 compared, 27 skipped) | the heap must only add coverage: fewer tests, and identical verdicts on the tests both runs reach |
+| clean spine | 0 | 100.0% (147 compared, 0 skipped) | the result itself: 131 both-returned, 16 both-faulted, nothing untested |
+| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.96% | caught via EAX |
+| `store_width`: byte store lifted as a dword store | 3 | 97.96% | EAX identical — the store window sees it |
+| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.96% | EAX identical — the GPR set sees it |
+| `far_store`: stores to a different global than the guest does | 3 | 97.96% | the store window sees it; `--memhash` also reports the image CRC |
+| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% | an equal rewrite must not be reported |
+| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% | without seeding, a wrong getter passes clean; 132 both-returned / 15 both-faulted |
+| `heap_off`: clean spine with `--no-heap` | 0 | 100.0% | identical verdicts on all 147, but 120 both-returned and 27 both-faulted: the heap's contribution is now visible as *11 tests that actually run instead of both sides agreeing on where they die* |
+| `fault_move`: the faulting dereference aimed one page later | 3 | 97.96% | the fault address alone catches the test that really faults — the control that keeps compared faults from being two sides agreeing to give up |
+| `fault_hide`: pointer load replaced by a live heap address so the host returns while the guest faults | 3 | 97.96% | absence of a fault as a signal: `fault_verdicts` records `emu-only-fault: 1` |
+| `no_fault`: clean spine with `--no-fault-equiv` | 0 | 100.0% (131 compared, 16 skipped) | isolates what the fault path added: the same 131 verdicts, and the 16 back to untested |
 
 Two traps found wiring this up, both general:
 
@@ -232,7 +239,9 @@ Two traps found wiring this up, both general:
   that store from the comparison. `accesses()` is a balanced-paren scanner, and the per-rule counters
   above are what makes a silently shrinking test set visible.
 
-What the widening experiments measured, so it does not have to be guessed again:
+#### What the widening experiments measured
+
+So the numbers below do not have to be guessed again:
 
 * allowing local branches alone bought **+1** function (32 → 33): the branchy bodies are mostly also
   the ones that store through registers or call out.
@@ -243,7 +252,10 @@ What the widening experiments measured, so it does not have to be guessed again:
   numbers are kept deliberately: they show the mechanism pays more the longer the body is, which is
   also why widening the window without the heap would have been a worse trade, not a better one. The
   four mutants are still caught at the same rate (3 mismatches each), so the coverage did not buy
-  vacuity.
+  vacuity. With faults compared (next section) the same control reads better still: `heap_off` and
+  `clean` now both compare 147 tests with 0 mismatches, and the heap's contribution is that 131 tests
+  are *executed* verdicts instead of 120 — the other 11 move from "both sides die at the same address"
+  to "both sides ran the body". More knowledge, same verdicts.
 * two further pointer widenings were tried and **rejected on measurement**: relocating the stack-page
   filler into the heap bought +0 (the same 125/7), and aiming the entry registers at the heap instead
   of at image data lost one test (124/8). `gptr()`/`STACK_PATTERN` therefore stay as they were — the
@@ -253,12 +265,102 @@ What the widening experiments measured, so it does not have to be guessed again:
   --dag-jumps 5`**, +5 functions and +6 compared tests over 48/3, with nothing further at 192 or 256.
   Adopted as the shipped configuration because the new selection is a strict superset of the old one
   (checked by set comparison: 0 functions lost), and verified against the audit: every function it
-  lets in is also exactly anchored. The honest price is **9 more skips** (7 → 16) — longer bodies
-  chase more pointers and still fault. The window is not where the coverage is hiding: 801 exactly
+  lets in is also exactly anchored. The honest price was **9 more skips** (7 → 16) — longer bodies
+  chase more pointers and still fault — and those 16 are compared verdicts now, not skips, because of
+  the fault-equivalence round below. The window is not where the coverage is hiding: 801 exactly
   anchored functions stay unreachable, which is a shape-and-API problem, not a decoding one.
 * the real blocker is still the 769 bodies with `RECOMP_ICALL`/tail jumps — indirect targets depend on
-  runtime memory, i.e. on a vtable and code-address model that does not exist yet. The remaining 7
-  skips are the same shape: a pointer that must name *executable* memory, not a data window.
+  runtime memory, i.e. on a vtable and code-address model that does not exist yet. There are no
+  leftover skips to blame: with faults compared, every test the selection generates gets a verdict.
+
+#### Fault equivalence: comparing the crashes instead of skipping them
+
+The wide configuration ended the previous round with 16 tests that could not be judged: a body chases a
+pointer that the rig cannot synthesise, the host dies before printing anything, the driver reports
+`host-faulted-on-synthetic-state`. That framing threw information away twice over. A crash is a
+machine-state outcome, so "the lifted code faulted at guest address X" is comparable; and because the
+host's death was invisible, a translation that *stopped* faulting — dropping a dereference, hoisting a
+load, quietly returning early — would also have produced no line and been counted as a skip, i.e. as
+nothing at all. Absence of a fault was not a signal.
+
+Both sides now report the same four words about how the body ended:
+
+* **host.** The runner installs an async-signal-safe `SIGSEGV`/`SIGBUS` handler (`SA_SIGINFO`,
+  `SA_NODEFER`, re-armed to `SIG_DFL` on entry so a second fault inside the handler terminates instead
+  of recursing). It writes the same line a normal return would produce — registers, ESP delta, the dump
+  windows, the image CRC — plus `kind=1`, the faulting guest address, `access kind`, `access size`. No
+  stdio and no `printf` in there: the result `FILE*` is made unbuffered with `setvbuf(_IONBF)` and the
+  line goes out through a hand-rolled hex writer to the raw fd, then `_exit(0)`, because the line is
+  the whole point and a nonzero exit would make the driver distrust the file. The guest address is
+  recovered as `si_addr - g_mem_base` (the mapping is one host page per guest byte, so `si_addr` is
+  `guest VA + base`), and the *pre-call* image CRC is stashed in a global before the call so a fault
+  line carries a real precondition instead of a zero.
+* **emulator.** Unicorn does not raise a usable fault address, so the driver installs
+  `UC_HOOK_MEM_UNMAPPED | UC_HOOK_MEM_PROT`, records the same four words from the hook and returns
+  `False` to stop the run; the registers and the CRC are then read after the stop. A hook that fires
+  also suppresses the old `emu-did-not-return` skip, which would otherwise hide the result.
+* **comparison.** `states_equal()` compares every state field as before, then requires the fault kind
+  and the faulting guest address to be equal. Access kind and access width are compared *only when the
+  host knows them*: x86-64 `siginfo_t` carries the address but not whether the access was a read or a
+  write or how wide it was, so the host writes 0 and the driver treats 0 as "unknown". That asymmetry
+  is stated rather than papered over — it is the one part of the fault this method cannot check, and an
+  arm64 host (or a `ptrace`/`sigaction` variant that reads the CR2-equivalent) could close it.
+* **normal returns** carry `0,0,0,0`, so "returned" is compared too, not assumed.
+
+Measured at the shipped configuration (seed 20261115, `docs/artifacts/pc_lift_emu_diff_clean.json`):
+147 generated, **147 compared, 0 skipped, 0 mismatches**, `fault_verdicts = {both-returned: 131,
+both-faulted: 16}` — all 16 agreeing on the faulting guest address — and the 8 functions that used to
+crash the host now exit 0 with a line. `--no-fault-equiv` on the same binaries reproduces the previous
+131 compared / 16 skipped / 0 mismatches exactly — checked key by key against the report from *before*
+this change existed, where the only difference in the whole JSON is the explanatory `crash_means`
+sentence and the three new fault keys, and the same 8 functions are still listed as having crashed the
+host. So the delta is the mechanism and nothing else. `tools/pc_lift_controls_compare.py` is what does
+that comparison (whole report, every key, two suite directories); 10 of the 11 rows have been run twice
+and agree on all 30 keys.
+
+The addresses are specific, which is the part that has to be checked before "both sides faulted" means
+anything: `fault_examples` in the report pairs each side's number, e.g. `0x4284e0` dying at `251382A3`
+(a seeded word read as a pointer), `0x4284e0` at `0FB8F845`, `0x60b4d0` at `5F30589F`, `0x60a1b0` at
+`1390E173` — and `0x4285a0` three times at `0000000C`, a null-ish base plus a field offset, which is
+the lift reproducing the guest's own habit of dereferencing an uninitialised object. Unicorn also says
+what kind of access it was (`1@4` = read of 4, `1@2` = read of 2); the host cannot, and that is the one
+field left out of the comparison.
+
+Two controls were built for this specifically, because "both sides agreed" is worthless if both sides
+agreed to give up. Both are one-sentence edits of `sub_0060A1B0`, which loads a pointer from
+`[esp+4]` and dereferences it — the first lifted body where the fault *is* the result:
+
+* `fault_move` retargets the dereference one page later (`MEM32(eax + 0x58)` → `MEM32(eax + 0x158)`,
+  both the load and the store, so the mutant cannot be caught by accident). 3 mismatches. On test 0,
+  where the pointer really is unmapped, both sides fault and **the only differing compared field is
+  `fault_va`** (`1390E273` vs the guest's `1390E173`) — no register, no store window, no image CRC can
+  move, because the body stops before it writes anything on either side; `fault_verdicts` adds
+  `both-faulted-different-VA: 1`. Tests 1 and 2 of the same body never fault at all (their seeded
+  pointer lands inside the heap window), and they are caught the ordinary way — `ecx` differs, and the
+  moved store shows up in `image_crc_after_call`. That split is the honest picture: the same mutation is
+  a fault-only difference on one input and a normal memory difference on two others.
+* `fault_hide` replaces the pointer *load* with a constant inside the synthetic heap window
+  (`eax = MEM32(esp + 0x4)` → `eax = 0x05001000`), so the lifted body runs to completion while the
+  guest bytes still die on the unmapped target. 3 mismatches, and `fault_verdicts` classifies the
+  interesting one as `emu-only-fault: 1`, with `fault_kind` among the differing fields next to the
+  registers the replacement also changes. A rig whose only fault signal was "did it crash" would have
+  reported this as 2 skips and 1 mismatch; it reports 0 skips and 3 mismatches.
+
+A protocol guard came out of wiring this. The four fault words lengthen the state tuple, so a runner
+built without the flag and a driver with it disagree about field count — and the first version of that
+comparison silently truncated/shifted fields, which is how an earlier round manufactured 73 fake
+"mismatches" out of a shape error. Now `len(h) != len(res)` is reported as
+`protocol:tuple-length-mismatch` and never compared. The runner's option words (`memhash`, `heap`,
+`faultcmp`) were positional for the same reason and are now order-insensitive: the driver only appends
+`heap` when the heap is on, so `--no-heap` slid `faultcmp` into the wrong slot and disarmed the fault
+reporter for the `heap_off` row — 120 tests came back as protocol mismatches. Found by the control
+suite failing, not by the numbers looking wrong.
+
+What this does *not* buy: it does not make the guest's crash meaningful. The guest bytes fault under
+Unicorn because the rig has nothing mapped there, not because the game would have died; what the
+comparison establishes is that the translation fails in exactly the same place as the original, which is
+the strongest available statement while no heap/vtable model exists. Selection is still 49 of 1,818
+functions — 769 bodies stay out for indirect-call reasons that fault equivalence does not touch.
 
 Scope of the claim: 49 functions, each a few instructions, on one host. Nothing is said about the
 other 1,769 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
@@ -386,13 +488,17 @@ what it actually buys, measured rather than estimated:
    fills a 256 KiB window that both sides write identically and seeds half the words / half the
    arguments with pointers into it, buying +5 tests at the old configuration (120 → 125, 4 functions
    out of 12 skips) and **+11 in the shipped wide one (120 → 131, skips 27 → 16 across 8 functions)**,
-   without weakening any control row. The residual skips need a pointer that names
-   *code*, not data: the next mechanism is therefore **fault equivalence**, i.e. a `SIGSEGV` handler in
-   the runner that dumps `g_eax..g_edi` and the faulting guest VA (`si_addr - g_mem_base`) and exits
-   0, matched against Unicorn's `UC_ERR_*` + last-EIP. A body that faults identically on both sides is
-   a real comparison rather than a skip, which is the only way to reach the 769 indirect-call bodies
-   without modelling a vtable. It needs care: the handler must flush before `_exit`, and the two sides
-   must agree on *which* access faulted, not merely that one did.
+   without weakening any control row. The residual skips needed a pointer that names *code*, not data,
+   and that gap is closed differently: **fault equivalence** is now in (`--fault-equiv`, on by
+   default) — a `SIGSEGV`/`SIGBUS` handler in the runner that reports `g_eax..g_edi`, the dump windows,
+   the image CRC and the faulting guest VA (`si_addr - g_mem_base`) and exits 0, matched against the
+   same four words from a Unicorn memory hook. It turned all 16 residual skips into compared verdicts
+   (0 skipped) and made a one-sided fault a mismatch; `fault_move`/`fault_hide` in the control suite
+   exist to show that is evidence and not two sides agreeing to give up. What it does *not* do is reach
+   the 769 indirect-call bodies: they are rejected at *selection*, before any test is generated, and
+   the missing thing there is a model of what a code address points at, not a way to observe a crash.
+   The access kind and width remain unchecked, because x86-64 `siginfo` does not carry them — the one
+   field of the fault this method cannot compare, stated in the section above rather than hidden.
 3. **Calls between lifted functions** — `--calls` is in: a body is selectable when every direct
    `RECOMP_CALL` target, transitively to depth 4, is itself lifted and call-clean, and the emulator
    just runs the guest bytes across the edge. It currently adds a handful of two- and three-function
@@ -416,7 +522,8 @@ what it actually buys, measured rather than estimated:
    claim addresses where the section has no instruction at all: those are holes in the
    reconstruction, they are what makes the byte-coverage heuristics untrustworthy, and until they are
    filled no denominator over code bytes means anything. Ranked by consequence: 137 holes > 801
-   shape-unreachable anchored functions > 769 indirect-call bodies (needs the fault-equivalence work
-   in item 2) > 830 renamed immediates.
+   shape-unreachable anchored functions > 769 indirect-call bodies (needs a code-address/vtable model;
+   the fault-equivalence work that item 2 proposed is done and does not substitute for it) > 830
+   renamed immediates.
 6. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
    argument construction path and keep unknown pointer-table slots explicit (do not execute the game).

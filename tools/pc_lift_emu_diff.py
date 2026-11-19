@@ -390,6 +390,28 @@ def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=N
     return picked
 
 
+def states_equal(res, h, faultcmp: bool) -> bool:
+    """Compare two state tuples, tolerating the one field the host cannot know.
+
+    With --fault-equiv the last four fields are (kind, faulting VA, access type, access size). The
+    runner leaves type and size at 0 because x86-64 siginfo reports the faulting address but not
+    whether the access was a read or a write or how wide it was, so a host-side 0 means "unknown"
+    and is not compared. The fact of faulting and the faulting guest address are compared, because
+    both sides can state those.
+    """
+    if len(res) != len(h):
+        return False
+    if not faultcmp:
+        return res == h
+    if res[:-4] != h[:-4]:
+        return False
+    if res[-4] != h[-4] or res[-3] != h[-3]:         # kind, faulting guest VA
+        return False
+    if h[-2] != 0 or h[-1] != 0:                     # host knew the access kind: compare it too
+        return res[-2:] == h[-2:]
+    return True
+
+
 def line_for(t, idx):
     f, r = t["f"], t["regs"]
     order = [r[0], r[1], r[2], STACK_TOP, r[3], r[4], r[5], r[6]]
@@ -431,14 +453,16 @@ def _heap_pattern() -> bytes:
 
 
 def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args_, seeds,
-             memhash=False, emu_max_insns=512, heap=False):
+             memhash=False, emu_max_insns=512, heap=False, faultcmp=False):
     """Execute one lifted function's guest bytes under Unicorn.
 
     Returns the state tuple the runner prints (eax, esp_delta, six GPRs, dumps[, pre-crc,
-    post-crc]), or (None, why).
+    post-crc][, fault kind, fault VA, access type, access size]) so the two sides agree on field
+    order, or (None, why).
     """
     va = f["va"]
     uc = Uc(UC_ARCH_X86, UC_MODE_32)
+    mem_fault = {}          # filled by the hook below; empty means "no fault"
     uc.mem_map(IMAGE_BASE, IMAGE_SPAN)
     uc.mem_write(IMAGE_BASE, image["raw"][:HDR_LEN])
     uc.mem_write(SEC_VA, image["sec"][:SEC_LEN])
@@ -460,12 +484,32 @@ def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args
         uc.reg_write(x86[name], val & 0xFFFFFFFF)
     uc.reg_write(x86["EFLAGS"], ENTRY_EFLAGS)
 
+    if faultcmp:
+        # A guest access to unmapped memory is a *result*, not an infrastructure failure: the host
+        # side faults on the very same state, and comparing which address each side died on is what
+        # turns the last skips into verdicts. Unicorn wants a hook for this; without one the fault
+        # only shows up as an exception with no address.
+        from unicorn.unicorn_const import (UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_PROT, UC_MEM_READ_UNMAPPED,
+                                          UC_MEM_WRITE_UNMAPPED, UC_MEM_FETCH_UNMAPPED, UC_MEM_READ_PROT,
+                                          UC_MEM_WRITE_PROT, UC_MEM_FETCH_PROT)
+        kinds = {UC_MEM_READ_UNMAPPED: 1, UC_MEM_READ_PROT: 1, UC_MEM_WRITE_UNMAPPED: 2,
+                 UC_MEM_WRITE_PROT: 2, UC_MEM_FETCH_UNMAPPED: 3, UC_MEM_FETCH_PROT: 3}
+
+        def _hook(uc, mem_type, address, size, value, user):
+            mem_fault["type"] = kinds.get(mem_type, 0)
+            mem_fault["addr"] = address & 0xFFFFFFFF
+            mem_fault["size"] = size & 0xFFFFFFFF
+            return False        # stop here; the registers/CRC are read after the stop
+
+        uc.hook_add(UC_HOOK_MEM_UNMAPPED | UC_HOOK_MEM_PROT, _hook)
+
     pre = _emu_image_crc(uc) if memhash else None
     try:
         uc.emu_start(va, RETADDR, timeout=5_000_000, count=emu_max_insns)
     except Exception as exc:
-        return None, f"emu-error:{type(exc).__name__}"
-    if uc.reg_read(x86["EIP"]) != RETADDR:
+        if faultcmp and not mem_fault:
+            return None, f"emu-error:{type(exc).__name__}"
+    if uc.reg_read(x86["EIP"]) != RETADDR and not mem_fault:
         return None, "emu-did-not-return"
     delta = (uc.reg_read(x86["ESP"]) - esp) & 0xFFFFFFFF
     others = [uc.reg_read(x86[n]) & 0xFFFFFFFF for n in ("ECX", "EDX", "EBX", "EBP", "ESI", "EDI")]
@@ -474,6 +518,15 @@ def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args
     # flat, in the runner's column order: eax, esp_delta, ecx, edx, ebx, ebp, esi, edi, dumps...,
     # then the pre/post hashes when --memhash is on
     tail = list(dumps) + ([pre, post] if memhash else [])
+    if faultcmp:
+        # kind / faulting VA / access type / access size, in the runner's field order. kind 0 means
+        # "returned normally", so a body that faults on one side and returns on the other differs
+        # here even when every register and every dumped word happens to agree. type and size are
+        # what Unicorn saw; the host cannot report them on x86-64 (siginfo carries the address
+        # only), so states_equal() treats the host's 0 as "unknown" rather than letting the
+        # asymmetry turn into a fake finding.
+        tail += [1 if mem_fault else 0, mem_fault.get("addr", 0),
+                 mem_fault.get("type", 0), mem_fault.get("size", 0)]
     return (uc.reg_read(x86["EAX"]) & 0xFFFFFFFF, delta, *others, *tail), None
 
 
@@ -499,6 +552,15 @@ def main() -> int:
                          "sides and seed half the words and half the arguments with pointers into "
                          "it, so bodies that chase a loaded pointer can be compared instead of "
                          "skipped (needs a runner built with the matching HEAP_BASE/HEAP_BYTES)")
+    ap.add_argument("--fault-equiv", action=argparse.BooleanOptionalAction, default=True,
+                    help="compare faults as part of the machine state. The host runner installs an "
+                         "async-signal-safe handler that reports the registers, the dump windows, the "
+                         "image hash and the faulting guest VA, and Unicorn reports the same through a "
+                         "memory hook. Turns 'the lifted code crashed on this state' from a skip into a "
+                         "verdict, and makes a fault appearing or disappearing on one side a mismatch "
+                         "instead of an untested case. Needs a runner built to accept the faultcmp "
+                         "argument; if it is missing the tuple lengths differ and the tests are reported "
+                         "as protocol:tuple-length-mismatch rather than compared or called wrong.")
     ap.add_argument("--dag-jumps", type=int, default=3,
                     help="maximum forward jumps a branchy body may contain (bounded_dag budget); "
                          "wider than 3 lets in more functions but also longer emulation")
@@ -620,9 +682,12 @@ def main() -> int:
         if res_csv.exists():
             res_csv.unlink()
         cmd = [str(args.runner), str(args.image), str(csv_in), str(res_csv)]
-        cmd.append("memhash" if args.memhash else "plain")   # argv[5] only exists if argv[4] does
+        # free-form option words, order-insensitive on the runner side (see its main())
+        cmd.append("memhash" if args.memhash else "plain")
         if args.heap:
             cmd.append("heap")
+        if args.fault_equiv:
+            cmd.append("faultcmp")
         rc = None
         try:
             rc = subprocess.run(cmd, capture_output=True, text=True, timeout=120).returncode
@@ -639,9 +704,13 @@ def main() -> int:
         for ln in lines:
             q = ln.split(",")
             if len(q) >= 10 and q[2] != "MISSING":
+                # q[0] is the function VA and q[1] the test index; the compared state tuple is
+                # everything after them, whose last four fields are the fault descriptor
                 host[(va, group[int(q[1])]["idx"])] = tuple(int(x, 16) for x in q[2:])
 
     compared = mism = prestate_bad = 0
+    fault_tally: dict[str, int] = {}      # how each side ended: both-returned / emu-only / host-only
+    fault_examples: list[dict] = []       # both-faulted cases with the address each side named
     why_skipped: dict[str, int] = {}
     detail = []
     for group in groups:
@@ -658,21 +727,51 @@ def main() -> int:
                 continue
             res, err = run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image,
                                f, t["regs"], t["args"], t["seeds"], args.memhash,
-                               8192 if args.calls else 512, args.heap)
+                               8192 if args.calls else 512, args.heap, args.fault_equiv)
             if err:
                 why_skipped[err] = why_skipped.get(err, 0) + 1
                 continue
+            if len(h) != len(res):
+                # A rig/protocol disagreement, never a translation finding: an earlier round turned
+                # exactly this into 73 fake "mismatches", so the shapes are checked before comparing.
+                why_skipped["protocol:tuple-length-mismatch"] = \
+                    why_skipped.get("protocol:tuple-length-mismatch", 0) + 1
+                continue
             compared += 1
-            if args.memhash and len(h) == len(res) and h[-2] != res[-2]:
-                # the two sides must agree *before* the call, or nothing is proven afterwards
+            # The two sides must agree *before* the call, or nothing is proven afterwards. The hash
+            # sits two slots from the end when faults are not compared and six when they are, because
+            # the fault descriptor is the last four fields.
+            tail_off = 4 if args.fault_equiv else 0
+            if args.memhash and h[-2 - tail_off] != res[-2 - tail_off]:
                 prestate_bad += 1
                 continue
-            if res != h:
+            if args.fault_equiv:
+                # how each side ended, which is the part a fault verdict is really about: "both
+                # faulted at the same guest address" is the agreement that used to be a skip
+                hf, ef = h[-4] == 1, res[-4] == 1
+                if hf or ef:
+                    key = "both-faulted" if hf == ef else ("emu-only-fault" if ef else "host-only-fault")
+                    fault_tally[key] = fault_tally.get(key, 0) + 1
+                    if hf and ef and h[-3] != res[-3]:
+                        fault_tally["both-faulted-different-VA"] = \
+                            fault_tally.get("both-faulted-different-VA", 0) + 1
+                else:
+                    fault_tally["both-returned"] = fault_tally.get("both-returned", 0) + 1
+                if hf and ef and len(fault_examples) < 8:
+                    # a couple of concrete addresses to look at, because "both sides faulted" is only
+                    # worth something if the address is real and specific rather than both zero
+                    fault_examples.append({"func": hex(f["va"]), "test": i,
+                                           "host_fault_va": f"{h[-3]:08X}",
+                                           "emu_fault_va": f"{res[-3]:08X}",
+                                           "emu_access": f"{res[-2]}@{res[-1]}"})
+            if not states_equal(res, h, args.fault_equiv):
                 mism += 1
                 if len(detail) < 15:
                     fields = ["eax", "esp_delta"] + ["ecx", "edx", "ebx", "ebp", "esi", "edi"] + \
                              [f"dump[{hex(a)}]" for a in f["dumps"]] + \
-                             (["image_crc_before_call", "image_crc_after_call"] if args.memhash else [])
+                             (["image_crc_before_call", "image_crc_after_call"] if args.memhash else []) + \
+                             (["fault_kind", "fault_va", "emu_access_type", "emu_access_size"]
+                              if args.fault_equiv else [])
                     diff = {nm: (hex(e), hex(g)) for nm, e, g in zip(fields, res, h) if e != g}
                     detail.append({"func": hex(f["va"]), "test": i, "insns": f["insns"],
                                    "writes": f["writes"], "differing": diff,
@@ -697,10 +796,17 @@ def main() -> int:
         "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
         "mismatches": mism,
         "match_rate_pct": round(100.0 * (compared - mism) / compared, 2) if compared else None,
+        "fault_comparison": args.fault_equiv,
+        # what each side did, on every compared test: the useful part of a fault verdict is not that
+        # the numbers matched but that both sides died at the same guest address
+        "fault_verdicts": dict(sorted(fault_tally.items(), key=lambda kv: -kv[1])) if args.fault_equiv
+                            else None,
+        "fault_examples": fault_examples,
         "functions_that_crashed_the_host": len(crashed),
         "crashed": crashed[:20],
-        "crash_means": "a lifted body dereferenced a pointer the driver could not synthesise; "
-                       "that bounds the test rig, it is not evidence about the translation",
+        "crash_means": "with --fault-equiv a host crash is recorded and compared, so a nonzero exit "
+                       "here means the runner died somewhere the fault handler was not yet armed; the "
+                       "count is the number of functions that did that",
         "seeded_words": sum(len(t["seeds"]) for g in groups for t in g),
         "seeded": args.seed_mem,
         "stores_allowed": args.store,

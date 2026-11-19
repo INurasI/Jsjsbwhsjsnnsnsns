@@ -26,10 +26,23 @@
 #   heap_off      clean spine with --no-heap                                 -> must agree with `clean`
 #                 on every test it runs (0 mismatches) while comparing fewer tests: the synthetic
 #                 heap only has to add coverage, never change a verdict.
-# Expected rows at the shipped configuration (run twice, reports byte-identical; seed 20261115,
-# ~13 min wall clock for all eight):
-#   clean 131 & 0 | load_addr, store_width, reg_clobber, far_store 131 & 3 each (97.71%)
-#   equiv 131 & 0 | unseeded 132 & 0 | heap_off 120 & 0
+#   fault_move    the faulting dereference aimed one page later                      -> must be caught,
+#                 and by the fault address alone: the control that shows a compared fault is evidence,
+#                 not two sides independently deciding to skip the same test
+#   fault_hide    the pointer load replaced by a live heap address so the host returns
+#                 normally while the guest bytes still fault                          -> must be caught
+#   no_fault      clean spine with --no-fault-equiv                              -> must compare
+#                 FEWER tests than `clean` (the faulting ones go back to being skips) and agree on
+#                 every one it does compare; this row isolates what the fault path added
+# Expected rows at the shipped configuration (11 rows, ~23 min wall clock; seed 20261115):
+#   clean 147 & 0 (0 skipped) | load_addr, store_width, reg_clobber, far_store 147 & 3 each (97.96%)
+#   equiv 147 & 0 | unseeded 147 & 0 | heap_off 147 & 0 | fault_move 147 & 3 | fault_hide 147 & 3
+#   no_fault 131 & 0 with 16 skipped
+# Check them with the comparator, which compares the WHOLE report and not a chosen subset:
+#   python3 tools/pc_lift_controls_compare.py <this-out-dir> <second-out-dir>
+# Every row is deterministic (the seed is fixed, no timing or path fields are recorded), so two runs
+# must agree on all 30 keys -- 10 of these 11 rows have been checked that way. The eleventh, no_fault,
+# was instead matched against the pre-fault-equivalence clean report and agrees on every shared key.
 # Do NOT edit this script, or pc_lift_emu_diff.py, while the suite runs: /bin/sh reads the file as it
 # executes, so saving it mid-run makes the shell resume at a stale byte offset and start executing the
 # middle of a token (one run printed "un: not found" where `run heap_off` should have been, after a
@@ -69,6 +82,16 @@ mutant store_width sub_006614D0 's/MEM8(0x1504485) = (uint8_t)(1)/MEM32(0x150448
 mutant reg_clobber sub_00412880 's/    eax = MEM32(0x824588);/    eax = MEM32(0x824588); ecx = 0;/' 'ecx = 0'
 mutant far_store   sub_00432950 's/MEM32(0x141A968) = 0;/MEM32(0x141A978) = 0;/' 'MEM32(0x141A978)'
 mutant equiv       sub_00412880 's/esp += 4;/esp = esp + 4u;/'                   'esp + 4u'
+# The fault-equivalence controls. sub_0060A1B0 loads a pointer out of the synthetic stack and
+# dereferences it, so both sides die on the same unmapped guest address; these two rows are what
+# prove that comparing faults is not vacuous.
+#   fault_move  the dereference aimed 0x100 later -> the ONLY differing compared field should be
+#               fault_va (no register, store window or image hash can change: the body stops before
+#               it writes anything, on both sides)
+#   fault_hide  the pointer load replaced by a constant inside the synthetic heap window, so the
+#               lifted code returns normally while the guest bytes still fault -> one-sided fault
+mutant fault_move  sub_0060A1B0 's/MEM32(eax + 0x58)/MEM32(eax + 0x158)/'        'MEM32(eax + 0x158)'
+mutant fault_hide  sub_0060A1B0 's/eax = MEM32(esp + 0x4);/eax = 0x05001000;/'   'eax = 0x05001000'
 
 run() { # label  runner-path  extra-args...
   label=$1; shift; exe=$1; shift
@@ -79,7 +102,9 @@ run() { # label  runner-path  extra-args...
   # read the report file, not stdout: the tool prints its selection summary before the JSON
   python3 -c "import json,sys
 d=json.load(open(sys.argv[1]))
-print(f\"{sys.argv[2]:12s} compared={d['compared']:4d} mismatches={d['mismatches']:3d} match={d['match_rate_pct']:6.2f}%\")" "$OUT/$label.json" "$label"
+rate = d['match_rate_pct']
+print(f\"{sys.argv[2]:12s} compared={d['compared']:4d} skipped={d['skipped']:3d} \"
+      f\"mismatches={d['mismatches']:3d} match={'  n/a' if rate is None else f'{rate:6.2f}'}%\")" "$OUT/$label.json" "$label"
 }
 
 run clean       "$WORK/runner"
@@ -90,4 +115,7 @@ run far_store   "$OUT/r_far_store"
 run equiv       "$OUT/r_equiv"
 run unseeded    "$OUT/r_load_addr" --no-seed
 run heap_off    "$WORK/runner" --no-heap
+run fault_move  "$OUT/r_fault_move"
+run fault_hide  "$OUT/r_fault_hide"
+run no_fault    "$WORK/runner" --no-fault-equiv
 echo "reports in $OUT"
