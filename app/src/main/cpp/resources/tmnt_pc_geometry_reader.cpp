@@ -1,0 +1,182 @@
+#include "tmnt_pc_geometry_reader.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <new>
+
+namespace tmnt::resources {
+namespace {
+uint32_t readLe32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+uint16_t readLe16(const uint8_t* p) {
+    return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+}
+float readLeFloat(const uint8_t* p) {
+    const uint32_t bits = readLe32(p);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+bool take(size_t& offset, size_t bytes, size_t size) {
+    if (offset > size || bytes > size - offset) return false;
+    offset += bytes;
+    return true;
+}
+
+void includeBounds(ObjMesh& mesh, const float p[3], bool first) {
+    for (size_t axis = 0; axis < 3; ++axis) {
+        if (first) {
+            mesh.boundsMin[axis] = p[axis];
+            mesh.boundsMax[axis] = p[axis];
+        } else {
+            mesh.boundsMin[axis] = std::min(mesh.boundsMin[axis], p[axis]);
+            mesh.boundsMax[axis] = std::max(mesh.boundsMax[axis], p[axis]);
+        }
+    }
+}
+
+void faceNormal(const float a[3], const float b[3], const float c[3], float out[3]) {
+    const float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const float vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    out[0] = uy * vz - uz * vy;
+    out[1] = uz * vx - ux * vz;
+    out[2] = ux * vy - uy * vx;
+    const float length = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+    if (length > 1.0e-20f && std::isfinite(length)) {
+        out[0] /= length; out[1] /= length; out[2] /= length;
+    } else {
+        out[0] = 0.0f; out[1] = 0.0f; out[2] = 1.0f;
+    }
+}
+}
+
+bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
+                                 TmntPcGeometryDiagnostics& diagnostics,
+                                 std::string& error) const {
+    out = ObjMesh{};
+    diagnostics = TmntPcGeometryDiagnostics{};
+    error.clear();
+    const auto fail = [&](const char* message) {
+        out = ObjMesh{};
+        diagnostics = TmntPcGeometryDiagnostics{};
+        error = message;
+        return false;
+    };
+    if (!data || size < 44) return fail("PC geometry is shorter than its revision-13 header");
+
+    const uint32_t payloadType = readLe32(data);
+    const uint32_t revision = readLe32(data + 4);
+    if (payloadType != kPayloadType || revision != kRevision)
+        return fail("unsupported PC geometry payload type or revision");
+
+    const uint32_t vertexCount = readLe32(data + 16);
+    const uint32_t colorCount = readLe32(data + 20);
+    const uint32_t hasColors = readLe32(data + 24);
+    const uint32_t uvCount = readLe32(data + 28);
+    const uint32_t groupCount = readLe32(data + 32);
+    const uint32_t metadata = readLe32(data + 36);
+    if (vertexCount == 0 || vertexCount > kMaxVertices ||
+        colorCount > vertexCount || hasColors != 0 || uvCount > kMaxVertices ||
+        groupCount == 0 || groupCount > kMaxGroups || metadata != 0)
+        return fail("PC geometry counts or optional sections are outside the supported static subset");
+
+    size_t offset = 40;
+    uint64_t totalTriangles = 0;
+    const uint32_t normalFlag = readLe32(data + offset);
+    if (normalFlag > 1) return fail("unsupported PC geometry normal-section flag");
+    if (!take(offset, 4, size)) return fail("truncated PC geometry normal flag");
+
+    std::vector<std::array<float, 3>> positions;
+    std::vector<std::array<float, 3>> normals;
+    std::vector<std::array<float, 2>> uvs;
+    try {
+        positions.resize(vertexCount);
+        if (normalFlag) normals.resize(vertexCount);
+        uvs.resize(uvCount);
+        const size_t positionBytes = size_t(vertexCount) * 3 * sizeof(float);
+        if (!take(offset, positionBytes, size)) return fail("truncated PC geometry positions");
+        const size_t positionOffset = offset - positionBytes;
+        for (uint32_t i = 0; i < vertexCount; ++i) {
+            for (size_t axis = 0; axis < 3; ++axis) {
+                positions[i][axis] = readLeFloat(data + positionOffset + (size_t(i) * 3 + axis) * 4);
+                if (!std::isfinite(positions[i][axis])) return fail("non-finite PC geometry position");
+            }
+        }
+        if (normalFlag) {
+            const size_t normalBytes = size_t(vertexCount) * 3 * sizeof(float);
+            if (!take(offset, normalBytes, size)) return fail("truncated PC geometry normals");
+            const size_t normalOffset = offset - normalBytes;
+            for (uint32_t i = 0; i < vertexCount; ++i)
+                for (size_t axis = 0; axis < 3; ++axis) {
+                    normals[i][axis] = readLeFloat(data + normalOffset + (size_t(i) * 3 + axis) * 4);
+                    if (!std::isfinite(normals[i][axis])) return fail("non-finite PC geometry normal");
+                }
+        }
+        const size_t uvBytes = size_t(uvCount) * 2 * sizeof(float);
+        if (!take(offset, uvBytes, size)) return fail("truncated PC geometry UV coordinates");
+        const size_t uvOffset = offset - uvBytes;
+        for (uint32_t i = 0; i < uvCount; ++i)
+            for (size_t axis = 0; axis < 2; ++axis) {
+                uvs[i][axis] = readLeFloat(data + uvOffset + (size_t(i) * 2 + axis) * 4);
+                if (!std::isfinite(uvs[i][axis])) return fail("non-finite PC geometry UV coordinate");
+            }
+
+        for (uint32_t group = 0; group < groupCount; ++group) {
+            if (!take(offset, 8, size)) return fail("truncated PC geometry group table");
+            const uint32_t count = readLe32(data + offset - 8);
+            const int32_t materialSlot = static_cast<int32_t>(readLe32(data + offset - 4));
+            if (count == 0 || materialSlot < 0) return fail("invalid PC geometry group count or material slot");
+            totalTriangles += count;
+            if (totalTriangles > kMaxTriangles) return fail("PC geometry triangle count exceeds the limit");
+        }
+        const size_t indexCount = static_cast<size_t>(totalTriangles) * 8;
+        if (indexCount > (std::numeric_limits<size_t>::max() / sizeof(uint16_t)))
+            return fail("PC geometry index table size overflow");
+        const size_t faceBytes = indexCount * sizeof(uint16_t);
+        if (!take(offset, faceBytes, size)) return fail("truncated PC geometry face table");
+        const size_t faceOffset = offset - faceBytes;
+
+        out.vertices.reserve(static_cast<size_t>(totalTriangles) * 3 * 6);
+        for (uint64_t face = 0; face < totalTriangles; ++face) {
+            uint16_t vi[3]{};
+            uint16_t ti[3]{};
+            for (size_t corner = 0; corner < 3; ++corner) {
+                vi[corner] = readLe16(data + faceOffset + (static_cast<size_t>(face) * 8 + corner) * 2);
+                ti[corner] = readLe16(data + faceOffset + (static_cast<size_t>(face) * 8 + 3 + corner) * 2);
+                if (vi[corner] >= vertexCount) return fail("PC geometry position index is out of range");
+                if (uvCount != 0 && ti[corner] >= uvCount)
+                    return fail("PC geometry UV index is out of range");
+            }
+            const float* a = positions[vi[0]].data();
+            const float* b = positions[vi[1]].data();
+            const float* c = positions[vi[2]].data();
+            float normal[3];
+            faceNormal(a, b, c, normal);
+            const uint16_t ids[3] = {vi[0], vi[1], vi[2]};
+            for (uint16_t id : ids) {
+                const auto& p = positions[id];
+                out.vertices.insert(out.vertices.end(),
+                    {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
+                includeBounds(out, p.data(), out.vertices.size() == 6);
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        return fail("PC geometry allocation failed");
+    } catch (...) {
+        return fail("PC geometry parsing failed unexpectedly");
+    }
+
+    out.sourceVertexCount = vertexCount;
+    out.triangleCount = totalTriangles;
+    diagnostics.sourceVertexCount = vertexCount;
+    diagnostics.sourceTriangleCount = static_cast<uint32_t>(totalTriangles);
+    diagnostics.opaqueTailBytes = size - offset;
+    return true;
+}
+
+} // namespace tmnt::resources

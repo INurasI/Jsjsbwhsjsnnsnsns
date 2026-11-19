@@ -1,0 +1,218 @@
+#include "tmnt_pc_scene_reader.h"
+
+#include "tmnt_pc_geometry_reader.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <new>
+#include <unordered_map>
+
+namespace tmnt::resources {
+namespace {
+constexpr uint32_t kGaoType = 0x6f61672e; // ".gao" in little-endian bytes
+constexpr size_t kGaoHeaderBytes = 20;
+constexpr size_t kGaoMatrixBytes = 64;
+constexpr uint32_t kGaoExtendedLinkFlag = 0x00080000;
+
+uint32_t readLe32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+float readLeFloat(const uint8_t* p) {
+    const uint32_t bits = readLe32(p);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+bool checkedRange(size_t offset, size_t bytes, size_t total) {
+    return offset <= total && bytes <= total - offset;
+}
+
+bool validName(const uint8_t* p, size_t bytes) {
+    if (bytes < 5 || p[bytes - 1] != 0) return false;
+    if (std::memcmp(p + bytes - 5, ".gao", 4) != 0) return false;
+    for (size_t i = 0; i + 1 < bytes; ++i)
+        if (p[i] < 0x20 || p[i] > 0x7e) return false;
+    return true;
+}
+
+bool readPlacement(const uint8_t* object, size_t objectBytes, uint32_t nameBytes,
+                   uint32_t flags, float matrix[16]) {
+    const size_t matrixOffset = static_cast<size_t>(nameBytes) + 30;
+    const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
+        ((flags & kGaoExtendedLinkFlag) ? 24 : 0);
+    if (!checkedRange(matrixOffset, kGaoMatrixBytes, objectBytes) ||
+        !checkedRange(linkOffset, 8, objectBytes)) return false;
+    for (size_t i = 0; i < 16; ++i) {
+        matrix[i] = readLeFloat(object + matrixOffset + i * 4);
+        if (!std::isfinite(matrix[i])) return false;
+    }
+    // The observed PC static placement is a column-major affine 3x4 matrix.
+    // Some static GAOs serialize a zero in the unused final homogeneous lane;
+    // accepting only 0 or 1 avoids treating arbitrary data as a transform.
+    constexpr float kAffineTolerance = 1.0e-4f;
+    if (std::fabs(matrix[3]) > kAffineTolerance ||
+        std::fabs(matrix[7]) > kAffineTolerance ||
+        std::fabs(matrix[11]) > kAffineTolerance ||
+        (std::fabs(matrix[15]) > kAffineTolerance &&
+         std::fabs(matrix[15] - 1.0f) > kAffineTolerance)) return false;
+    return true;
+}
+
+bool transformPoint(const float matrix[16], const float in[3], float out[3]) {
+    out[0] = matrix[0] * in[0] + matrix[4] * in[1] + matrix[8] * in[2] + matrix[12];
+    out[1] = matrix[1] * in[0] + matrix[5] * in[1] + matrix[9] * in[2] + matrix[13];
+    out[2] = matrix[2] * in[0] + matrix[6] * in[1] + matrix[10] * in[2] + matrix[14];
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+}
+
+void normalForTriangle(const float* a, const float* b, const float* c, float normal[3]) {
+    const float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const float vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    normal[0] = uy * vz - uz * vy;
+    normal[1] = uz * vx - ux * vz;
+    normal[2] = ux * vy - uy * vx;
+    const float length = std::sqrt(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
+    if (length > 1.0e-20f && std::isfinite(length)) {
+        normal[0] /= length; normal[1] /= length; normal[2] /= length;
+    } else {
+        normal[0] = 0.0f; normal[1] = 0.0f; normal[2] = 1.0f;
+    }
+}
+
+bool expandInstance(const ObjMesh& source, const float matrix[16], ObjMesh& combined) {
+    std::vector<float> expanded;
+    expanded.reserve(source.vertices.size());
+    float instanceMin[3]{}, instanceMax[3]{};
+    for (size_t tri = 0; tri < source.vertices.size() / 18; ++tri) {
+        float points[3][3]{};
+        for (size_t corner = 0; corner < 3; ++corner) {
+            const float* v = source.vertices.data() + tri * 18 + corner * 6;
+            if (!transformPoint(matrix, v, points[corner])) return false;
+        }
+        float normal[3];
+        normalForTriangle(points[0], points[1], points[2], normal);
+        for (size_t corner = 0; corner < 3; ++corner) {
+            for (size_t axis = 0; axis < 3; ++axis) {
+                if (expanded.empty()) {
+                    instanceMin[axis] = points[corner][axis];
+                    instanceMax[axis] = points[corner][axis];
+                } else {
+                    instanceMin[axis] = std::min(instanceMin[axis], points[corner][axis]);
+                    instanceMax[axis] = std::max(instanceMax[axis], points[corner][axis]);
+                }
+            }
+            expanded.insert(expanded.end(), {points[corner][0], points[corner][1], points[corner][2],
+                                             normal[0], normal[1], normal[2]});
+        }
+    }
+    if (combined.vertices.empty()) {
+        std::copy(instanceMin, instanceMin + 3, combined.boundsMin);
+        std::copy(instanceMax, instanceMax + 3, combined.boundsMax);
+    } else {
+        for (size_t axis = 0; axis < 3; ++axis) {
+            combined.boundsMin[axis] = std::min(combined.boundsMin[axis], instanceMin[axis]);
+            combined.boundsMax[axis] = std::max(combined.boundsMax[axis], instanceMax[axis]);
+        }
+    }
+    combined.vertices.insert(combined.vertices.end(), expanded.begin(), expanded.end());
+    combined.sourceVertexCount += source.sourceVertexCount;
+    combined.triangleCount += source.triangleCount;
+    return true;
+}
+}
+
+bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
+                                            size_t decodedBytes,
+                                            ObjMesh& combinedMesh,
+                                            TmntPcSceneDiagnostics& diagnostics,
+                                            std::string& error) const {
+    combinedMesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
+    error.clear();
+    const auto fail = [&](const char* message) {
+        combinedMesh = ObjMesh{};
+        diagnostics = TmntPcSceneDiagnostics{};
+        error = message;
+        return false;
+    };
+    if (!decodedEntries || decodedBytes == 0) return fail("decoded PC resource is empty");
+
+    std::vector<TmntPcFileEntry> entries;
+    TmntPcFileEntryReader entryReader;
+    if (!entryReader.read(decodedEntries, decodedBytes, entries, error)) return false;
+    diagnostics.fileEntries = entries.size();
+
+    try {
+        std::unordered_map<uint32_t, std::vector<const TmntPcFileEntry*>> byKey;
+        byKey.reserve(entries.size());
+        for (const auto& entry : entries) byKey[entry.key].push_back(&entry);
+
+        const auto unique = [&](uint32_t key) -> const TmntPcFileEntry* {
+            const auto found = byKey.find(key);
+            return found != byKey.end() && found->second.size() == 1 ? found->second.front() : nullptr;
+        };
+        TmntPcGeometryReader geometryReader;
+        for (const auto& objectEntry : entries) {
+            if (objectEntry.type != kGaoType || objectEntry.payloadSize < kGaoHeaderBytes) continue;
+            const uint8_t* object = decodedEntries + objectEntry.payloadOffset;
+            const size_t objectBytes = objectEntry.payloadSize;
+            if (readLe32(object + 4) != 13) continue;
+            const uint32_t flags = readLe32(object + 12);
+            const uint32_t nameBytes = readLe32(object + 16);
+            if (nameBytes == 0 || !checkedRange(kGaoHeaderBytes, nameBytes, objectBytes) ||
+                !validName(object + kGaoHeaderBytes, nameBytes)) continue;
+            ++diagnostics.version13Objects;
+
+            const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
+                ((flags & kGaoExtendedLinkFlag) ? 24 : 0);
+            if (!checkedRange(linkOffset, 8, objectBytes)) continue;
+            const uint32_t geometryKey = readLe32(object + linkOffset);
+            const uint32_t materialKey = readLe32(object + linkOffset + 4);
+            if (geometryKey == 0xffffffffu || materialKey == 0) continue;
+            const TmntPcFileEntry* geometryEntry = unique(geometryKey);
+            const TmntPcFileEntry* materialEntry = unique(materialKey);
+            if (!geometryEntry || !materialEntry ||
+                geometryEntry->type != TmntPcGeometryReader::kPayloadType) continue;
+
+            float matrix[16]{};
+            if (!readPlacement(object, objectBytes, nameBytes, flags, matrix)) continue;
+            ++diagnostics.linkedObjects;
+            ObjMesh sourceMesh;
+            TmntPcGeometryDiagnostics geometryDiagnostics;
+            std::string geometryError;
+            const uint8_t* geometry = decodedEntries + geometryEntry->payloadOffset;
+            if (!geometryReader.parse(geometry, geometryEntry->payloadSize,
+                                      sourceMesh, geometryDiagnostics, geometryError)) {
+                ++diagnostics.rejectedGeometry;
+                continue;
+            }
+            if (sourceMesh.vertices.empty() ||
+                sourceMesh.vertices.size() / 6 > kMaxExpandedVertices - combinedMesh.vertices.size() / 6) {
+                ++diagnostics.rejectedGeometry;
+                continue;
+            }
+            if (diagnostics.renderedObjects >= kMaxInstances)
+                return fail("PC static scene exceeds the object-count limit");
+            if (!expandInstance(sourceMesh, matrix, combinedMesh)) {
+                ++diagnostics.rejectedGeometry;
+                continue;
+            }
+            ++diagnostics.renderedObjects;
+            diagnostics.geometryOpaqueTailBytes += geometryDiagnostics.opaqueTailBytes;
+        }
+    } catch (const std::bad_alloc&) {
+        return fail("PC static scene allocation failed");
+    } catch (...) {
+        return fail("PC static scene assembly failed unexpectedly");
+    }
+
+    if (diagnostics.renderedObjects == 0 || combinedMesh.vertices.empty())
+        return fail("no supported linked PC static geometry was found in this decoded resource");
+    diagnostics.triangles = combinedMesh.triangleCount;
+    return true;
+}
+
+} // namespace tmnt::resources

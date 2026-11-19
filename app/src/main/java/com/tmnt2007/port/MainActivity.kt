@@ -679,12 +679,40 @@ class MainActivity : ComponentActivity() {
                         .setPositiveButton("Показать в GLES") { _, _ -> loadPcBig42Obj(archive, entry) }
                         .setNegativeButton("Болдырмау", null)
                         .show()
+                } else if (entry.path.endsWith(".bin", ignoreCase = true)) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Статическая геометрия PC")
+                        .setMessage("Ресурс будет ограниченно распакован в памяти. Показать только геометрию revision 13 с проверенными ссылками? Материалы, текстуры и игровая логика не загружаются; файлы не экспортируются.")
+                        .setPositiveButton("Показать геометрию") { _, _ -> loadPcBig42Scene(archive, entry) }
+                        .setNegativeButton("Отмена", null)
+                        .show()
                 } else {
-                    appendReport("Ресурс #${entry.index}: ${entry.path} (${formatBytes(entry.payloadSize)}). Декодер PC-ресурса пока не подтвержден; содержимое не читалось и не экспортировалось.")
+                    appendReport("Ресурс #${entry.index}: ${entry.path} (${formatBytes(entry.payloadSize)}). Для этого типа PC-ресурса семантический декодер пока не реализован; содержимое не экспортировалось.")
                 }
             }
             .setNegativeButton("Закрыть", null)
             .show()
+    }
+
+    private fun loadPcBig42Scene(archive: Uri, entry: PcBig42Entry) {
+        reportView.text = "Ограниченно декодирую PC-ресурс и ищу поддерживаемую статическую геометрию…"
+        scanExecutor.execute {
+            val result = try {
+                contentResolver.openFileDescriptor(archive, "r")?.use { pfd ->
+                    nativeLoadPcBig42Scene(pfd.fd, pfd.statSize, entry.index)
+                } ?: "PC scene preview failed: архив не открылся"
+            } catch (e: Exception) {
+                Log.e(TAG, "PC BIG v42 static scene preview failed", e)
+                "PC scene preview failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    reportView.text = result
+                    recordDiagnosticEvent("PC static geometry: ${result.lineSequence().firstOrNull().orEmpty()}")
+                    if (result.startsWith("Loaded PC static-geometry preview:")) showOriginalMeshViewer()
+                }
+            }
+        }
     }
 
     private fun loadPcBig42Obj(archive: Uri, entry: PcBig42Entry) {
@@ -1923,7 +1951,7 @@ class MainActivity : ComponentActivity() {
         val scanSummary = latestScanLog.orEmpty().lineSequence()
             .filter { line ->
                 line.startsWith("files=") || line.startsWith("entries_listed=") ||
-                    line.startsWith("wow_candidates_probed=") || line.startsWith("Candidate headers/")
+                    line.startsWith("payload_semantics=") || line.startsWith("Candidate headers/")
             }
             .take(12)
             .toList()
@@ -2001,6 +2029,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeScanFolderEntries(entries: String): String
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeListPcBig42Resources(fd: Int, size: Long): String
+    external fun nativeLoadPcBig42Scene(fd: Int, size: Long, entryIndex: Int): String
     external fun nativeLoadPcBig42Obj(fd: Int, size: Long, entryIndex: Int): String
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String

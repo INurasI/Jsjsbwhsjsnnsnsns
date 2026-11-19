@@ -12,9 +12,11 @@
 | `virtus_reader.h/.cpp` | 5.x | `data.virtus` probe-only reader — size, magic scan, signature candidates, RE diagnostics (layout unknown until real file) |
 | `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
 | `tmnt_big42_reader.h/.cpp` | PC bootstrap | Bounded BIG v42 candidate index: one descriptor, 8-byte listing records, 0x7c metadata records, folder chains, size-prefix validation and capped resource prefixes |
-| `tmnt_pc_world_reader.h/.cpp` | PC resource probe | Parses candidate PC Jade `.wow` v3 world header fields from a bounded 184-byte prefix; this hypothesis failed on the sampled TMNT entries and is not used as a decoder |
+| `tmnt_pc_world_reader.h/.cpp` | isolated hypothesis/test only | Candidate cross-game `.wow` v3 header parser; not used by the PC archive UI/runtime because stored BIG payloads must first be decoded and the layout is unconfirmed for TMNT |
 | `tmnt_pc_resource_decoder.h/.cpp` | PC resource decoder | Bounded 128 KiB block envelope and LZO1X decoding, validated against 1,702 original PC `.bin` resources; opaque stored tails are preserved |
 | `tmnt_pc_file_entry_reader.h/.cpp` | PC resource reader | Bounds-checked 12-byte FileEntry framing in decoded PC resource streams; returns offsets/types without copying payload data |
+| `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset into the shared mesh buffer; UVs and trailing bytes are not rendered/interpreted |
+| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves only unique version-13 GAO candidate links to sibling geometry/material entries and assembles finite affine placements; no world membership, materials, animation, collision, or gameplay |
 
 ## BF reader
 
@@ -44,11 +46,15 @@ resource ranges; sample names and 0x800-aligned offsets are plausible, which is
 strong evidence the index interpretation matches this archive, though keep it
 labeled a candidate until the user confirms the current build's fresh report.
 
-For candidate files whose indexed name contains `_wow`, JNI reads at most 184
-payload bytes and attempts a PC `.wow` v3 header parse. This layout is cross-game
-Jade PC evidence (JadeView documents it for BGE PC), not yet proof for TMNT:
-https://github.com/karozero/jadeview . No geometry, textures or other payload
-bytes are decoded or extracted.
+The index-only JNI report does not inspect payload prefixes as world headers.
+The indexed name (including `_wow`) is not proof of an on-disk structure, and
+BIG entries expose stored block envelopes until a bounded resource decoder has
+run. The older cross-game `.wow` v3 header hypothesis (JadeView documents it for
+BGE PC) failed to establish TMNT compatibility and remains isolated from runtime:
+https://github.com/karozero/jadeview . Geometry, textures, and world semantics
+remain unsupported by this index browser. A selected `.bin` can now be block-decoded
+in memory and passed to the separate conservative static-geometry preview reader;
+that preview is not a world loader or a playable port.
 
 ## Virtus reader (data.virtus)
 

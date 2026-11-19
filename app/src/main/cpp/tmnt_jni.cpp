@@ -30,7 +30,8 @@
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
 #include "resources/tmnt_big42_reader.h"
-#include "resources/tmnt_pc_world_reader.h"
+#include "resources/tmnt_pc_resource_decoder.h"
+#include "resources/tmnt_pc_scene_reader.h"
 #include "resources/virtus_reader.h"
 #include "resources/installshield_reader.h"
 #include "resources/ps2_fat_reader.h"
@@ -146,7 +147,7 @@ static bool readFdBounded(int fd, uint64_t bytes, uint64_t maximum,
     return true;
 }
 
-static const char* kVersion = "TMNT2007 original GEO mesh renderer milestone 0.4.0 | GLES2 | arm64-v8a";
+static const char* kVersion = "TMNT2007 PC static-geometry preview milestone 0.5.0 | GLES2 | arm64-v8a";
 
 #ifdef __ANDROID__
 static GLuint compileGameShader(GLenum type, const char* source) {
@@ -1434,6 +1435,67 @@ Java_com_tmnt2007_port_MainActivity_nativeListPcBig42Resources(JNIEnv* env, jobj
     return env->NewStringUTF(listing.str().c_str());
 }
 
+// Decode a selected PC .bin and assemble only directly linked, bounded
+// revision-13 static geometry. Unknown materials and world/gameplay data stay opaque.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject /*thiz*/,
+                                                            jint fd, jlong size, jint entryIndex) {
+    if (entryIndex < 0) return env->NewStringUTF("PC scene preview failed: invalid entry index.");
+    try {
+        tmnt::resources::TmntBig42Reader archive;
+        std::string error;
+        if (!archive.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
+            return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
+        tmnt::resources::TmntBig42Index index;
+        if (!archive.readIndex(index, error) || index.version != 42 ||
+            static_cast<size_t>(entryIndex) >= index.entries.size())
+            return env->NewStringUTF(("PC scene preview failed: " + (error.empty() ? "invalid BIG v42 entry" : error)).c_str());
+        const auto& entry = index.entries[static_cast<size_t>(entryIndex)];
+        std::string extension = entry.name.size() >= 4 ? entry.name.substr(entry.name.size() - 4) : "";
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (extension != ".bin")
+            return env->NewStringUTF("PC scene preview failed: resource name is not a .bin file.");
+
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        if (!archive.readPayload(entry, stored, error))
+            return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
+        tmnt::resources::TmntPcDecodeStats decodeStats;
+        tmnt::resources::TmntPcResourceDecoder decoder;
+        constexpr size_t kMaxPcPreviewDecodedBytes = 32u * 1024u * 1024u;
+        if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
+                            kMaxPcPreviewDecodedBytes))
+            return env->NewStringUTF(("PC scene preview failed: bounded resource decode: " + error).c_str());
+
+        tmnt::resources::ObjMesh candidate;
+        tmnt::resources::TmntPcSceneDiagnostics sceneStats;
+        tmnt::resources::TmntPcSceneReader sceneReader;
+        if (!sceneReader.decodeStaticGeometry(decoded.data(), decoded.size(), candidate, sceneStats, error))
+            return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
+
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles({});
+        g_nativeGameplay.resetPlayer();
+        std::ostringstream message;
+        message << "Loaded PC static-geometry preview from BIG v42 #" << entryIndex
+                << ": " << sceneStats.renderedObjects << " linked objects, "
+                << sceneStats.triangles << " triangles (" << sceneStats.fileEntries
+                << " FileEntries); " << sceneStats.rejectedGeometry << " linked geometry records rejected."
+                << " Materials/textures, animation, visibility, world logic and gameplay are not loaded.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("PC scene preview failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("PC scene preview failed safely: unknown error.");
+    }
+}
+
 // Decode a stored BIG v42 entry only when it is explicitly named as Wavefront
 // OBJ, then hand the recognized triangle mesh to the same GLES viewer path.
 JNIEXPORT jstring JNICALL
@@ -1529,37 +1591,11 @@ Java_com_tmnt2007_port_MainActivity_nativeInspectBfFd(JNIEnv* env, jobject /*thi
                     if (!entry.dataRangeValid) pcReport << " invalid=" << entry.diagnostic;
                     pcReport << "\n";
                 }
-                size_t wowProbes = 0;
-                size_t parsedWowHeaders = 0;
-                for (const auto& entry : pcIndex.entries) {
-                    if (wowProbes >= 24) break;
-                    if (!entry.dataRangeValid || entry.name.find("_wow") == std::string::npos) continue;
-                    ++wowProbes;
-                    std::vector<uint8_t> prefix;
-                    std::string prefixError;
-                    if (!pcCandidate.readPayloadPrefix(entry, tmnt::resources::TmntPcWorldReader::kHeaderBytes,
-                                                       prefix, prefixError)) {
-                        pcReport << "WOW candidate [" << entry.index << "] read_failed=" << prefixError << "\n";
-                        continue;
-                    }
-                    tmnt::resources::TmntPcWowHeader world{};
-                    std::string worldError;
-                    if (tmnt::resources::TmntPcWorldReader::parseWowHeader(prefix.data(), prefix.size(),
-                                                                           world, worldError)) {
-                        ++parsedWowHeaders;
-                        pcReport << "WOW [" << entry.index << "] key=0x" << std::hex << entry.key << std::dec
-                                 << " file=" << entry.name << " name=" << world.name
-                                 << " version=" << world.version
-                                 << " grid1=0x" << std::hex << world.worldGrid1Key
-                                 << " grid2=0x" << world.worldGrid2Key
-                                 << " object_group=0x" << world.gameObjectGroupKey << std::dec << "\n";
-                    } else {
-                        pcReport << "WOW candidate [" << entry.index << "] file=" << entry.name
-                                 << " header_parse=" << worldError << "\n";
-                    }
-                }
-                pcReport << "wow_candidates_probed=" << wowProbes
-                         << " pc_wow_v3_headers=" << parsedWowHeaders << "\n";
+                // The index reader exposes stored payload envelopes, not decoded
+                // resource bodies. Do not interpret a filename containing "_wow"
+                // or a stored-byte prefix as a .wow header; semantic parsing must
+                // happen only after the bounded block decoder and FileEntry reader.
+                pcReport << "payload_semantics=not_parsed; .wow names are not format proof\n";
                 return env->NewStringUTF(pcReport.str().c_str());
             }
             if (pcIndex.version == 42) {

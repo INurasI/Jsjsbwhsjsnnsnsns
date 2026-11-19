@@ -94,7 +94,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 Android package. PC BIG v42 browsing is index-metadata only; original game resources are not exported or written elsewhere. Explicitly named Wavefront OBJ entries may be parsed in memory for the existing GLES viewer. Proprietary PC model/world/material formats remain unconfirmed, and this build is not a playable port."
+            --notes "ARM64 Android package. A user-selected PC BIG v42 .bin resource can be decoded in memory for a bounded, untextured static-geometry preview; no proprietary game assets are exported, embedded, or written elsewhere. World membership, materials/textures, animation, collision, and gameplay remain unsupported, so this is not a playable port."
 
       - name: Gzip build log
         if: always()
@@ -183,6 +183,17 @@ jobs:
       - name: Compile tools
         run: python3 -m py_compile tools/*.py
 
+      - name: Compile bounded PC scene probe
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_scene_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp -o /tmp/tmnt_pc_scene_probe
+
       - name: Run Python archive reader tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
 
@@ -211,6 +222,12 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp tests/test_tmnt_pc_file_entry_reader.cpp \
             -o /tmp/test_tmnt_pc_file_entry_reader
           /tmp/test_tmnt_pc_file_entry_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            tests/test_tmnt_pc_geometry_reader.cpp -o /tmp/test_tmnt_pc_geometry_reader
+          /tmp/test_tmnt_pc_geometry_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
             app/src/main/cpp/resources/tmnt_pc_world_reader.cpp tests/test_tmnt_pc_world_reader.cpp \
             -o /tmp/test_tmnt_pc_world_reader

@@ -988,11 +988,15 @@ One initial 0x5c candidate and the first candidates deviating from the common wo
 |fe 56 00 00|1|
 |ff ff ff ff|1|
 
-## WOW candidate probe
+## Rejected raw-prefix `.wow` probe
 
-- `_wow` names checked: 748
-- Expected `.wow` v3 headers parsed: 0
-- WOW magic mismatches: 748
+An earlier scan attempted the cross-game `.wow` v3 parser on stored BIG payload
+prefixes selected by `_wow` filenames: 748 checks, zero apparent headers. This is
+not a valid format test because those prefixes are stored resource envelopes, not
+decoded bodies. The runtime index report no longer performs that parse or implies
+that a filename establishes a resource type. The cross-game hypothesis remains
+unconfirmed for TMNT; world parsing must begin after bounded resource decoding and
+be supported by direct PC corpus evidence.
 
 ## Named geometry, material, and world candidates plus 0x5c-prefix samples (first 16 payload bytes only)
 

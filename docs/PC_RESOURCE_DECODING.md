@@ -33,7 +33,7 @@ The read-only `tools/tmnt_pc_resource_probe` pass examined only `.bin` resources
 | FileEntry records checked | 242,983
 | Recognized FileEntry type tags | 748 `.wow`, 47,329 `.gao`
 
-All decoded bytes were held transiently in memory and then discarded. The seven unaccepted `.bin` entries include metadata/non-level categories; the decoder deliberately does not guess an alternate layout. `.mgb`, `.mft`, audio, texture payloads, and actual geometry semantics are not decoded by this pass.
+All decoded bytes were held transiently in memory and then discarded. The seven unaccepted `.bin` entries include metadata/non-level categories; the decoder deliberately does not guess an alternate layout. `.mgb`, `.mft`, audio, and texture payloads are not decoded by this pass. A separate, deliberately narrow static-geometry path described below now handles one observed PC geometry subset.
 
 Reproduce against a locally available original PC archive (host compiler required):
 
@@ -51,6 +51,68 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
 
 Synthetic boundary, malformed-input, raw-block, compressed-block, tail-preservation, and FileEntry tests are `tests/test_tmnt_pc_resource_decoder.cpp` and `tests/test_tmnt_pc_file_entry_reader.cpp`. They do not require proprietary files.
 
+## Narrow native PC static-geometry preview (2026-11-15)
+
+A new C++ path connects the bounded block decoder, FileEntry reader, revision-13
+geometry reader, and existing GLES mesh viewer for a user-selected `.bin` entry.
+It does not export the original or decoded bytes. Per-resource input and output
+are capped at 16 MiB stored and 32 MiB decoded; each geometry is capped at
+150,000 triangles and an assembled preview at 450,000 expanded vertices. It only
+accepts unskinned geometry with payload type 1 / revision 13, the color-present
+flag off, bounded position/UV/group/face tables, valid indices, and finite values
+(the adjacent color-count candidate is range-checked but not interpreted when
+the color-present flag is off). UVs are checked but not rendered;
+unknown geometry-tail bytes are counted and left uninterpreted.
+
+The static assembler accepts a version-13 `.gao` only when its bounded name and
+candidate placement fields are valid and the candidate link pair resolves uniquely
+to a sibling type-1 geometry record plus a sibling material record. It then
+assembles the supported geometry using the observed finite affine placement.
+Material identifiers are used only for link validation: no material or texture
+payload is decoded, and object visibility or membership in a displayed world is
+not inferred.
+
+Validation on the user's original PC archive used entry #45,
+`ROOT/0708_Jungle_wow_ff000be7.bin`: 2,149,490 decoded bytes, 916 bounded
+FileEntries, 252 version-13 GAOs, 85 uniquely linked geometry/material candidates,
+76 supported static objects rendered (10,827 triangles), and 9 linked geometry
+records outside/rejected by the implemented subset. The supported geometry had
+306,182 trailing bytes across parsed records, reported only as opaque counts. A
+second pass over all 748 `_wow`-named `.bin` resources in the same archive found
+that all 748 passed block decoding and FileEntry framing; 256 produced at least
+one supported static object. Across those outputs the reader assembled 13,002
+object placements and 2,913,466 triangles, with 1,482 linked geometry candidates
+outside/rejected by the implemented subset. These are raw corpus counts
+(placements can repeat across resources), not unique scene-object counts or proof
+of world membership. This is direct corpus evidence, not a complete format
+specification or proof that the selected objects are the complete/visible level.
+
+Reproduce the read-only host probe against a locally available original archive:
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
+  -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+  tools/tmnt_pc_scene_probe.cpp \
+  app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+  app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+  app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+  -o /tmp/tmnt_pc_scene_probe
+/tmp/tmnt_pc_scene_probe /path/to/turtles.bf --entry 45
+/tmp/tmnt_pc_scene_probe /path/to/turtles.bf --scan-wow
+```
+
+The tool outputs metadata counts only and writes no resource files.
+
+Synthetic malformed-input and transform tests live in
+`tests/test_tmnt_pc_geometry_reader.cpp`; the file is added to native CI. The
+Android UI now offers “Показать геометрию” for a selected `.bin`, loading the
+combined static mesh into the existing native viewer. Animation, textures,
+collision, world linkage, input-to-gameplay integration, level progression,
+saves, audio, and device playtesting remain unimplemented or unverified.
+
 ## What this does not prove / next gate
 
-This is a real decoder milestone, but **not** a playable-port milestone. It establishes bounded decompression and record framing on the PC archive only. It does not yet parse `.gao`/`.wow` internals into a level mesh, resolve materials/textures, render a real PC level, or connect gameplay. The next gate is to identify and parse the PC world/geometry records with direct corpus evidence, then render one original PC scene on-device. Do not revive the rejected PC `.wow` v3 header guess solely from extension/name, and do not use PS2 assets or coordinate assumptions for that work.
+This is meaningful native PC geometry support, but **not** a playable-port milestone. The selected resource's linked static subset now renders as an untextured preview; `.wow` world membership/visibility and a complete level are not established. Materials, textures, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to validate scene/world linking and broader PC model/material formats from direct corpus evidence, then build and test on an Android ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.

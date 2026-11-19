@@ -1,0 +1,143 @@
+#include "resources/tmnt_pc_geometry_reader.h"
+#include "resources/tmnt_pc_scene_reader.h"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace tmnt::resources;
+
+static void put32(std::vector<uint8_t>& out, uint32_t value) {
+    out.push_back(static_cast<uint8_t>(value));
+    out.push_back(static_cast<uint8_t>(value >> 8));
+    out.push_back(static_cast<uint8_t>(value >> 16));
+    out.push_back(static_cast<uint8_t>(value >> 24));
+}
+static void put16(std::vector<uint8_t>& out, uint16_t value) {
+    out.push_back(static_cast<uint8_t>(value));
+    out.push_back(static_cast<uint8_t>(value >> 8));
+}
+static void putFloat(std::vector<uint8_t>& out, float value) {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    put32(out, bits);
+}
+static void set32(std::vector<uint8_t>& out, size_t at, uint32_t value) {
+    assert(at + 4 <= out.size());
+    for (unsigned i = 0; i < 4; ++i) out[at + i] = static_cast<uint8_t>(value >> (i * 8));
+}
+
+static std::vector<uint8_t> geometryPayload() {
+    std::vector<uint8_t> out;
+    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, 1, 0};
+    for (uint32_t value : header) put32(out, value);
+    put32(out, 0); // no serialized normals
+    const float positions[] = {0,0,0, 1,0,0, 0,1,0};
+    for (float value : positions) putFloat(out, value);
+    const float uvs[] = {0,0, 1,0, 0,1};
+    for (float value : uvs) putFloat(out, value);
+    put32(out, 1); // one triangle in the group
+    put32(out, 0); // material slot
+    const uint16_t face[8] = {0,1,2, 0,1,2, 0,0};
+    for (uint16_t value : face) put16(out, value);
+    out.insert(out.end(), {'O','P','A','Q'}); // deliberately opaque tail
+    return out;
+}
+
+static std::vector<uint8_t> gaoPayload(uint32_t geometryKey, uint32_t materialKey) {
+    const std::string name = "Triangle.gao";
+    const uint32_t nameBytes = static_cast<uint32_t>(name.size() + 1);
+    const size_t linkOffset = nameBytes + 122;
+    std::vector<uint8_t> out(linkOffset + 8, 0);
+    std::memcpy(out.data(), ".gao", 4);
+    set32(out, 4, 13);
+    set32(out, 8, 8);
+    set32(out, 12, 0x17100);
+    set32(out, 16, nameBytes);
+    std::memcpy(out.data() + 20, name.data(), name.size());
+    out[20 + name.size()] = 0;
+    const size_t matrixOffset = nameBytes + 30;
+    const float matrix[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 10,20,30,0};
+    for (size_t i = 0; i < 16; ++i) {
+        uint32_t bits;
+        std::memcpy(&bits, &matrix[i], sizeof(bits));
+        set32(out, matrixOffset + i * 4, bits);
+    }
+    set32(out, linkOffset, geometryKey);
+    set32(out, linkOffset + 4, materialKey);
+    return out;
+}
+
+static void appendEntry(std::vector<uint8_t>& out, uint32_t key,
+                        const std::vector<uint8_t>& payload) {
+    put32(out, static_cast<uint32_t>(payload.size()));
+    put32(out, TmntPcFileEntryReader::kObservedMagic);
+    put32(out, key);
+    out.insert(out.end(), payload.begin(), payload.end());
+}
+
+static void testGeometry() {
+    auto bytes = geometryPayload();
+    TmntPcGeometryReader reader;
+    ObjMesh mesh;
+    TmntPcGeometryDiagnostics diagnostics;
+    std::string error;
+    assert(reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(mesh.triangleCount == 1 && mesh.sourceVertexCount == 3);
+    assert(mesh.vertices.size() == 18);
+    assert(diagnostics.opaqueTailBytes == 4);
+    assert(mesh.boundsMin[0] == 0 && mesh.boundsMax[0] == 1);
+    assert(mesh.boundsMin[1] == 0 && mesh.boundsMax[1] == 1);
+    assert(std::fabs(mesh.vertices[5] - 1.0f) < 1e-6f);
+
+    bytes[4] = 12;
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(mesh.vertices.empty());
+
+    bytes = geometryPayload();
+    bytes[112] = 3; // first position index equals vertexCount
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(mesh.vertices.empty());
+
+    bytes = geometryPayload();
+    bytes.resize(127); // truncate the final position/UV index table, not its opaque tail
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+}
+
+static void testScene() {
+    constexpr uint32_t kGaoKey = 0x10001234;
+    constexpr uint32_t kGeometryKey = 0x10001235;
+    constexpr uint32_t kMaterialKey = 0x2c001234;
+    std::vector<uint8_t> stream;
+    appendEntry(stream, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(stream, kGeometryKey, geometryPayload());
+    appendEntry(stream, kMaterialKey, std::vector<uint8_t>{4,0,0,0,0xaa});
+
+    TmntPcSceneReader reader;
+    ObjMesh mesh;
+    TmntPcSceneDiagnostics diagnostics;
+    std::string error;
+    assert(reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
+    assert(diagnostics.fileEntries == 3);
+    assert(diagnostics.version13Objects == 1);
+    assert(diagnostics.linkedObjects == 1 && diagnostics.renderedObjects == 1);
+    assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
+    assert(mesh.boundsMin[0] == 10 && mesh.boundsMax[0] == 11);
+    assert(mesh.boundsMin[1] == 20 && mesh.boundsMax[1] == 21);
+    assert(mesh.boundsMin[2] == 30 && mesh.boundsMax[2] == 30);
+
+    // An unresolved key must not be reinterpreted as geometry.
+    set32(stream, 12 + (13 + 122), 0xdeadbeef);
+    assert(!reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
+    assert(mesh.vertices.empty());
+}
+
+int main() {
+    testGeometry();
+    testScene();
+    std::cout << "TMNT PC geometry/scene reader tests passed\n";
+}
