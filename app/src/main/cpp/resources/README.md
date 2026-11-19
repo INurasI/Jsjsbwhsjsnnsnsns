@@ -16,7 +16,7 @@
 | `tmnt_pc_resource_decoder.h/.cpp` | PC resource decoder | Bounded 128 KiB block envelope and LZO1X decoding, validated against 1,702 original PC `.bin` resources; opaque stored tails are preserved |
 | `tmnt_pc_file_entry_reader.h/.cpp` | PC resource reader | Bounds-checked 12-byte FileEntry framing in decoded PC resource streams; returns offsets/types without copying payload data |
 | `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset; retains expanded UVs and raw ordered group ranges/slots |
-| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; supported local type-4 packs provide provisional group keys and bounded local indexed-texture metadata; index/palette buffers are discarded before rendering |
+| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; supported local type-4 packs provide provisional group keys and bounded local indexed-texture data; raw index/palette buffers are retained under an 8 MiB cap but not rendered |
 | `tmnt_pc_material_reader.h/.cpp` | Bounded PC material-reference candidates | Recognizes narrow type-4/type-5/60-byte structural subsets and exposes observed reference words only; does not decode images or render materials |
 | `tmnt_pc_indexed_texture_reader.h/.cpp` | Bounded PC indexed-texture subset | Validates exact 60-byte header + mip-index extent and a linked 1,028-byte palette candidate; retains palette bytes raw and does not decide channel order or render |
 

@@ -34,6 +34,23 @@ struct ObjMesh {
         std::vector<AnimationTrack> tracks;
     };
 
+    struct IndexedTextureMip {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint64_t byteOffset = 0;
+        uint64_t byteCount = 0;
+    };
+    struct IndexedTextureCandidate {
+        uint32_t key = 0;
+        uint32_t paletteKey = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t maxMipLevel = 0;
+        std::array<uint8_t, 1024> paletteBytes{};
+        std::vector<uint8_t> indices;
+        std::vector<IndexedTextureMip> mipLevels;
+    };
+    std::vector<IndexedTextureCandidate> indexedTextureCandidates;
     std::vector<float> vertices;
     // Optional UV coordinates aligned one-to-one with expanded triangle vertices.
     // Empty when the source geometry has no UV section.
@@ -57,6 +74,8 @@ struct ObjMesh {
         uint32_t candidateTextureMaxMipLevel = 0;
         uint64_t candidateTextureIndexBytes = 0;
         bool hasCandidateIndexedTexture = false;
+        uint32_t indexedTextureCandidateIndex = 0;
+        bool hasRetainedIndexedTexture = false;
     };
     std::vector<GeometryGroup> geometryGroups;
     // RGBA vertex colors aligned with the expanded triangle-vertex stream.

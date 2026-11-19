@@ -18,6 +18,7 @@ constexpr size_t kGaoHeaderBytes = 20;
 constexpr size_t kGaoMatrixBytes = 64;
 constexpr uint32_t kGaoExtendedLinkFlag = 0x00080000;
 constexpr size_t kMaxIndexedTextureCandidateAttempts = 256;
+constexpr uint64_t kMaxRetainedIndexedTextureBytes = 8u * 1024u * 1024u;
 struct IndexedTextureCandidateInfo {
     bool accepted = false;
     uint32_t textureKey = 0;
@@ -26,6 +27,8 @@ struct IndexedTextureCandidateInfo {
     uint32_t height = 0;
     uint32_t maxMipLevel = 0;
     uint64_t indexBytes = 0;
+    uint32_t retainedTextureIndex = 0;
+    bool retained = false;
 };
 
 uint32_t readLe32(const uint8_t* p) {
@@ -232,6 +235,27 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                 candidateInfo.height = texture.height;
                 candidateInfo.maxMipLevel = texture.maxMipLevel;
                 candidateInfo.indexBytes = texture.indices.size();
+                if (candidateInfo.indexBytes <= kMaxRetainedIndexedTextureBytes -
+                        diagnostics.retainedTextureIndexBytes) {
+                    ObjMesh::IndexedTextureCandidate retainedTexture;
+                    retainedTexture.key = texture.key;
+                    retainedTexture.paletteKey = texture.paletteKey;
+                    retainedTexture.width = texture.width;
+                    retainedTexture.height = texture.height;
+                    retainedTexture.maxMipLevel = texture.maxMipLevel;
+                    retainedTexture.paletteBytes = texture.paletteBytes;
+                    retainedTexture.indices = std::move(texture.indices);
+                    retainedTexture.mipLevels.reserve(texture.mipLevels.size());
+                    for (const auto& mip : texture.mipLevels)
+                        retainedTexture.mipLevels.push_back(
+                            {mip.width, mip.height, mip.byteOffset, mip.byteCount});
+                    candidateInfo.retainedTextureIndex = static_cast<uint32_t>(
+                        combinedMesh.indexedTextureCandidates.size());
+                    candidateInfo.retained = true;
+                    combinedMesh.indexedTextureCandidates.push_back(std::move(retainedTexture));
+                    diagnostics.retainedTextureIndexBytes += candidateInfo.indexBytes;
+                    ++diagnostics.indexedTexturesRetained;
+                }
             }
             textureCandidatesByTextureKey.emplace(textureKey, candidateInfo);
             return candidateInfo;
@@ -302,6 +326,8 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                 group.candidateTextureHeight = textureInfo->second.height;
                                 group.candidateTextureMaxMipLevel = textureInfo->second.maxMipLevel;
                                 group.candidateTextureIndexBytes = textureInfo->second.indexBytes;
+                                group.hasRetainedIndexedTexture = textureInfo->second.retained;
+                                group.indexedTextureCandidateIndex = textureInfo->second.retainedTextureIndex;
                                 ++diagnostics.groupIndexedTextureCandidates;
                             }
                         } else {

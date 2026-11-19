@@ -170,6 +170,14 @@ static void testScene() {
     assert(mesh.geometryGroups[0].candidateTextureWidth == 2);
     assert(mesh.geometryGroups[0].candidateTextureHeight == 2);
     assert(mesh.geometryGroups[0].candidateTextureIndexBytes == 4);
+    assert(mesh.geometryGroups[0].hasRetainedIndexedTexture);
+    assert(mesh.geometryGroups[0].indexedTextureCandidateIndex == 0);
+    assert(mesh.indexedTextureCandidates.size() == 1);
+    assert(mesh.indexedTextureCandidates[0].indices == std::vector<uint8_t>({0, 1, 2, 3}));
+    assert(mesh.indexedTextureCandidates[0].paletteBytes[0] == 0);
+    assert(mesh.indexedTextureCandidates[0].mipLevels.size() == 1);
+    assert(diagnostics.indexedTexturesRetained == 1);
+    assert(diagnostics.retainedTextureIndexBytes == 4);
     assert(diagnostics.supportedMaterialPacks == 1);
     assert(diagnostics.groupMaterialKeysCandidateResolved == 1);
     assert(diagnostics.indexedTextureCandidateAttempts == 1);

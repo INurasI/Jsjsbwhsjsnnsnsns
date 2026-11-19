@@ -65,10 +65,10 @@ the color-present flag is off). The expanded mesh now retains UV coordinates and
 the ordered geometry-group triangle ranges with their raw source slot words.
 For locally unique supported type-4 packs, the scene reader attaches a
 provisional zero-based slot-to-key candidate. It follows local type-5 records to
-an exact indexed-texture candidate and stores that candidate's keys/dimensions on
-the group. The raw pixel-index and palette bytes are discarded by this scene
-assembly path; the preview still does not render textures or prove visual
-material assignment. Unknown geometry-tail bytes are counted and left uninterpreted.
+an exact indexed-texture candidate and stores the candidate's keys/dimensions
+and, under an 8 MiB aggregate index-byte cap, raw mip indices/palette bytes in
+the mesh. These CPU buffers are not uploaded to GLES; the preview still does not
+render textures or prove visual material assignment. Unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
@@ -103,9 +103,12 @@ type-5 records into the bounded indexed-texture parser. Across the same 748
 groups whose selected key reached a local exact-mip descriptor/pixel/palette
 candidate, using 5,415 unique descriptor attempts (at most 90 attempts in any
 one scanned resource; runtime cap 256). Groups and keys can repeat across
-placements; these counts do not mean 5,167 unique or visible textures.
-The scene mesh keeps only candidate keys and dimensions, not the decoded index or
-palette buffers, so this does not alter its untextured rendering.
+placements; these counts do not mean 5,167 unique or visible textures. The
+scene-mesh CPU cache retains at most 8 MiB of mip index bytes per selected
+resource (plus bounded palette/mip metadata). Across the 748-resource scan,
+1,045 per-resource texture records were retained, totaling 61,198,464 index
+bytes with repetitions across resources. GLES still ignores these buffers, so
+rendering remains untextured.
 
 Reproduce the read-only host probe against a locally available original archive:
 
@@ -236,11 +239,12 @@ Synthetic malformed-input and transform tests live in
 slot words, and group ranges survive parsing and scene assembly. The Android UI
 now offers “Показать геометрию” for a selected `.bin`, loading the combined
 static mesh into the existing native viewer. The indexed-texture reader now
-validates candidate group chains, but index/palette buffers are discarded before
-rendering; material assignment and textured rendering, animation, collision,
-world linkage, input-to-gameplay integration, level progression, saves, audio,
-and device playtesting remain unimplemented or unverified.
+validates candidate group chains and retains raw indices/palettes in a capped CPU
+cache, but the renderer does not consume them; material assignment and textured
+rendering, animation, collision, world linkage, input-to-gameplay integration,
+level progression, saves, audio, and device playtesting remain unimplemented or
+unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are discarded before GLES, and the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to retain a bounded set of candidate texture buffers, establish palette channel order against direct PC evidence, implement a diagnostic textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are retained only in a bounded CPU cache and are not uploaded to GLES, and the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to establish palette channel order against direct PC evidence, upload the retained indexed textures and implement a diagnostic textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.

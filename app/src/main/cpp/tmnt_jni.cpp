@@ -1492,7 +1492,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
                 << " material references were not present uniquely in this resource; "
                 << sceneStats.groupMaterialKeysCandidateResolved << " geometry groups have candidate material keys; "
                 << sceneStats.groupIndexedTextureCandidates
-                << " groups reach a bounded local indexed-texture candidate."
+                << " groups reach a bounded local indexed-texture candidate; "
+                << sceneStats.indexedTexturesRetained << " unique raw texture candidates retained ("
+                << sceneStats.retainedTextureIndexBytes << " index bytes)."
                 << " Palette channel order is unknown; textures are not rendered. Animation, visibility, world logic and gameplay are not loaded.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {

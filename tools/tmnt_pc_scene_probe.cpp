@@ -30,6 +30,8 @@ struct Counts {
     uint64_t candidateIndexedTextureGroups = 0;
     uint64_t indexedTextureAttempts = 0;
     uint64_t maxIndexedTextureAttemptsPerResource = 0;
+    uint64_t indexedTexturesRetained = 0;
+    uint64_t retainedTextureIndexBytes = 0;
     uint64_t unsupportedGeometry = 0;
 };
 
@@ -93,6 +95,8 @@ bool inspect(tmnt::resources::TmntBig42Reader& archive,
     counts.indexedTextureAttempts += sceneStats.indexedTextureCandidateAttempts;
     counts.maxIndexedTextureAttemptsPerResource = std::max<uint64_t>(
         counts.maxIndexedTextureAttemptsPerResource, sceneStats.indexedTextureCandidateAttempts);
+    counts.indexedTexturesRetained += sceneStats.indexedTexturesRetained;
+    counts.retainedTextureIndexBytes += sceneStats.retainedTextureIndexBytes;
     counts.unsupportedGeometry += sceneStats.rejectedGeometry;
     if (verbose) {
         std::cout << "entry=" << entry.index << " path=" << entry.path
@@ -103,6 +107,8 @@ bool inspect(tmnt::resources::TmntBig42Reader& archive,
                   << " group_material_key_candidates=" << sceneStats.groupMaterialKeysCandidateResolved
                   << " group_indexed_texture_candidates=" << sceneStats.groupIndexedTextureCandidates
                   << " indexed_texture_candidate_attempts=" << sceneStats.indexedTextureCandidateAttempts
+                  << " indexed_textures_retained=" << sceneStats.indexedTexturesRetained
+                  << " retained_index_bytes=" << sceneStats.retainedTextureIndexBytes
                   << " rendered_static_objects=" << sceneStats.renderedObjects
                   << " triangles=" << sceneStats.triangles
                   << " linked_geometry_outside_subset=" << sceneStats.rejectedGeometry
@@ -170,6 +176,8 @@ int main(int argc, char** argv) {
               << " group_indexed_texture_candidates=" << counts.candidateIndexedTextureGroups
               << " indexed_texture_candidate_attempts=" << counts.indexedTextureAttempts
               << " max_indexed_texture_attempts_per_resource=" << counts.maxIndexedTextureAttemptsPerResource
+              << " indexed_textures_retained=" << counts.indexedTexturesRetained
+              << " retained_index_bytes=" << counts.retainedTextureIndexBytes
               << " triangles=" << counts.triangles
               << " linked_geometry_outside_subset=" << counts.unsupportedGeometry << "\n";
     return counts.decodeFailures || counts.fileEntryFailures ? 1 : 0;
