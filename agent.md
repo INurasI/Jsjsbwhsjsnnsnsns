@@ -6,7 +6,8 @@ Last updated: 2026-11-15 (UTC)
 
 - Current branch: `arena/63477e42-tmnt-2007-android-port`; latest pushed head is `e5b7310`. The earlier `e88ed7a` PS2-axis render change and `023a610` unverified POP-LZO decoder were both reverted. Do not reapply the PS2 render change; only revisit PC decompression if supported by direct PC-format evidence.
 - User reiterated: build the actual native PC port; imitation/clone assets, placeholder gameplay, and fake menus are forbidden. This is not permission to inspect or copy proprietary assets into the repository.
-- The user supplied six Google Drive links whose metadata identifies `turtles.zip` (85,514,988 bytes) and split volumes `turtles.z01`–`turtles.z05` (each 104,857,600 bytes). Only Drive metadata was inspected. The archive parts were not downloaded, opened, joined, or extracted; the user-data-on-device / no-extraction rule below still applies.
+- The user supplied six Google Drive links whose metadata identifies `turtles.zip` (85,514,988 bytes) and split volumes `turtles.z01`–`turtles.z05` (each 104,857,600 bytes). Only Drive metadata has been inspected so far; the split set has not been downloaded or opened.
+- The user has explicitly authorized using the `turtles` assets as much as needed for the real native port. This supersedes the earlier user-data-on-device-only restriction for private porting and analysis. Do not commit or publish the game files or bundle them in the APK; keep only runtime support, original-format parsers and non-proprietary tests/code in the repository.
 - Previous app-side observation that a mesh was below ground is not evidence about the PC game renderer. Do not change the PC render transform using PS2 coordinate assumptions. Determine PC format from the user's bounded SAF report or other PC-specific evidence.
 - The PC BIG browser's raw-resource export path has now been removed. The app may inspect validated index metadata and only parse a recognized OBJ in memory for the legacy viewer; it must not save or export proprietary resource payloads. Workflow preview notes were updated to match. Native/Python validation passed on `e5b7310`; Android ARM64 build and Kotlin tests in run `44461264374` were still in progress at the last check.
 
@@ -21,8 +22,8 @@ Last updated: 2026-11-15 (UTC)
 ## Non-negotiable handling rules
 
 - Never run the installer, `setup.exe`, or the Windows game executable. Never use Wine, Winlator, or a PS2 emulator.
-- Do not extract, modify, upload, or commit proprietary game files. Keep user data on their device; only report metadata and bounded analysis results.
-- Read-only indexing only. Use SAF permissions for only the folder the user chooses.
+- The user authorizes private analysis and runtime use of their original `turtles` game assets for the port. Do not commit proprietary game files, publish them, or bundle them in the APK; keep decoded data ephemeral and local to the build/runtime workflow.
+- Keep archive access bounded and read-only: use verified ranges and strict per-file/aggregate limits, and never execute the Windows installer or game binary. Use SAF permissions only for the folder the user chooses when validating on-device.
 - Apply strict per-file and aggregate read limits, traversal limits, archive-entry limits, output size limits, and bounds checks before trusting offsets/counts.
 - Do not claim a format is supported merely from its extension or a public report. Mark it as verified/probable/unknown and distinguish header probes from full decoding.
 - Preserve existing broad worktree changes. Never reset, clean, or force-overwrite files. Work only on branch `arena/63477e42-tmnt-2007-android-port`.
