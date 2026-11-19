@@ -9,8 +9,9 @@
 - **Selected lift batch:** 1,822/1,822 chosen candidate functions translated and compiled into host object code. This is 100% of the selected batch only, not 100% of the game's code.
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
-- **Executed lifted code.** 5 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 16/16 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
+- **Executed lifted code.** 18 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 18/18 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
 - **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 44 of 1,818 lifted functions are comparable, 132 tests generated, **120 compared against Unicorn on the guest's own bytes, 0 mismatches**, with a 7-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, and disabling memory seeding makes a caught bug pass — the evidence that the test has signal. The 12 untested cases are 4 functions whose lifted code faults on synthetic pointers, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
+- **arm64 build portability (compilation only).** 207 of 207 translation units — the 203 generated lift files, the three hand-written host units and the generated dispatch table — compile with 0 errors for `aarch64-linux-gnu`, `x86_64-linux-gnu` and `aarch64-linux-musl`, and link into a shared object per target with 0 unresolved lifted references; aarch64 then needs 96 POSIX/libc symbols and no Win32 or x86 ones (`tools/pc_aarch64_portability.py`). This is evidence that the instruction set is not the blocker; it is not an Android-ABI build, and nothing was executed on arm64.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
 
 Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
@@ -235,6 +236,59 @@ Scope of the claim: 44 functions, each a few instructions, on one host. Nothing 
 other 1,774 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
 and it is not an Android run. Playability stays 0% confirmed.
 
+### Compiling the same spine for arm64 (build study, nothing executed)
+
+The port plan has always assumed that the obstacle is the Windows API layer rather than the
+instruction set. That is checkable without a device, and had never been checked:
+`tools/pc_aarch64_portability.py` compiles every generated translation unit for aarch64 with clang
+(via the `ziglang` wheel, which bundles libc headers for several targets) and compares against the
+x86-64 build of the same sources.
+
+Method, exactly: 207 units = the 203 generated lift files (11 spine parts plus the 192 per-function
+solo-retry files) + the three hand-written host units (`host_lite.c`, `guest_mem.c`, `pe_loader.c`) +
+the generated `recomp_dispatch.c`. Targets `aarch64-linux-gnu`, `x86_64-linux-gnu`,
+`aarch64-linux-musl`, flags `-O0 -fPIC -std=gnu11 -DRECOMP_GENERATED_CODE`. Compile-only, and then the
+15 non-solo objects per target are linked into one shared object so that the *undefined* symbol set
+can be diffed across targets — that diff is what separates "needs a libc that provides `mmap`" from
+"needs an x86 facility".
+
+| target | units compiled | errors | link rc | `.so` bytes | platform symbols still needed | unresolved lifted `sub_*` |
+|---|---|---|---|---|---|---|
+| `aarch64-linux-gnu` | 207/207 | 0 | 0 | 33 999 424 | 96 | 0 |
+| `x86_64-linux-gnu` | 207/207 | 0 | 0 | 30 176 192 | 103 | 0 |
+| `aarch64-linux-musl` | 207/207 | 0 | 0 | 33 799 696 | 93 | 0 |
+
+What the run says:
+
+* **No unit fails on aarch64 that compiles on x86-64**, and none the other way. The generated code
+  contains no inline asm, no x86 intrinsics and no `long double`; a token scan of the 207 units
+  found exactly one architecture-flavoured construct, the four `__atomic_*` builtins in
+  `host_lite.c`, which are portable and compiled fine. `recomp_types.h` guards its single x86 dependency (`__rdtsc`) with a
+  `clock_gettime` fallback for non-x86 hosts, and that fallback really does compile.
+* Consistent with that, x87/`cpuid` instructions appear **only** in the x86-64 shared object (582 of
+  them, all host-side), never in the AArch64 one, whose `readelf` header says `AArch64`.
+* The aarch64 link closes over the spine the way the x86-64 link does: **0 unresolved lifted `sub_*`
+  references** on both, so the 1 822 dispatch entries and their callees need nothing
+  architecture-specific to be reached.
+* What aarch64 demands from the platform is 96 names, **all POSIX/libc/pthread** — `mmap64`,
+  `openat64`, `pthread_cond_timedwait`, `statx`, and so on. No Win32 symbol appears in the list,
+  because the lift never emits one: every OS call goes through the shim. The 103-vs-96 delta is libc
+  spelling, not capability (`fopen`→`fopen64`, `fstat`→`__fxstat`, `nearbyint` inlined); musl, whose
+  API shape is closer to bionic's, needs 93 and drops the LFS aliases in favour of plain
+  `open`/`lseek`/`fstat`. 83 names are demanded by all three targets — that set, not an ISA, is the
+  Android to-do list.
+
+What this does **not** say, and must not be quoted as saying: it is not a build for the Android ABI.
+zig ships no bionic headers, so `-target aarch64-linux-androideabi` dies at `stdio.h`, and no NDK is
+installable in this sandbox — a real NDK `arm64-v8a` build is still outstanding. Nothing was executed:
+there is no qemu-aarch64 and no device here, so there is no arm64 correctness result, and the
+differential rig above has only ever been run on x86-64. Two portability caveats are worth carrying
+forward: the x87 stack is emulated as host `double`s, which is *portable* but not 80-bit-faithful, so a
+function that depends on extended precision would silently differ off x86; and `CPUID_impl` is
+MSVC-only, so the three `cpuid` sites read zeros — already true on Linux x86-64, not a new arm64
+problem. Reproduce with the command recorded in `docs/artifacts/pc_aarch64_portability.json`, which
+also carries the three symbol lists.
+
 ## Android port boundary
 
 A native ARM64 implementation still needs, at minimum:
@@ -263,8 +317,15 @@ estimated:
    just runs the guest bytes across the edge. It currently adds a handful of two- and three-function
    closures with 0 mismatches; the ceiling is bucket 1 above (769 bodies with indirect calls), not
    this mechanism.
-4. **Same driver on arm64.** Build the spine and runner with the Android NDK and run the clean
-   comparison there: it turns a host-side semantics check into an Android-side one without needing
-   the game to run. This is the step that touches the actual port target.
+4. ~~Is the arm64 obstacle the ISA?~~ — measured (build study): **no**. 207/207 units compile for
+   `aarch64-linux-gnu` and `aarch64-linux-musl` with 0 errors, the spine links into an `AArch64`
+   shared object with 0 unresolved lifted references, and the 96 remaining undefineds are POSIX/libc
+   names, not Win32 or x86 ones. See the section above for what that does not cover. The real next
+   step is therefore the part this sandbox cannot do: build the runner and spine with the Android NDK
+   for `arm64-v8a` and run the *same* clean comparison on device or under `qemu-aarch64`, which turns a
+   host-side semantics check into an Android-side one without needing the game to run. CPUID/`rdtsc`
+   need the same treatment there (both are currently no-ops or `clock_gettime` off MSVC), and the x87
+   `double` stack should be checked against a real 80-bit-dependent function before trusting
+   float-heavy bodies.
 5. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
    argument construction path and keep unknown pointer-table slots explicit (do not execute the game).
