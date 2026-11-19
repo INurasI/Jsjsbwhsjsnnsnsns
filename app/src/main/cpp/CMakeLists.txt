@@ -23,6 +23,7 @@ add_library(tmnt2007 SHARED
     resources/ps2_fat_reader.cpp
     resources/ps2_big_reader.cpp
     resources/ps2_resource_decoder.cpp
+    resources/pop_lzo_stream.cpp
     resources/ps2_iso_reader.cpp
     resources/wavefront_obj_reader.cpp
     resources/ps2_geo_mesh_reader.cpp

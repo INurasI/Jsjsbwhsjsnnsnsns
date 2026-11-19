@@ -204,6 +204,11 @@ jobs:
             -o /tmp/test_tmnt_big42_reader
           /tmp/test_tmnt_big42_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            -Iapp/src/main/cpp/vendor/lzokay app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            app/src/main/cpp/resources/pop_lzo_stream.cpp tests/test_pop_lzo_stream.cpp \
+            -o /tmp/test_pop_lzo_stream
+          /tmp/test_pop_lzo_stream
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
             app/src/main/cpp/resources/tmnt_pc_world_reader.cpp tests/test_tmnt_pc_world_reader.cpp \
             -o /tmp/test_tmnt_pc_world_reader
           /tmp/test_tmnt_pc_world_reader
