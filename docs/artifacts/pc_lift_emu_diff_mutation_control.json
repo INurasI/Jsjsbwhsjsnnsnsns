@@ -1,0 +1,130 @@
+{
+  "functions_selected": 33,
+  "tests_generated": 198,
+  "host_results": 180,
+  "compared": 180,
+  "skipped": 18,
+  "eax_or_esp_mismatches": 6,
+  "match_rate_pct": 96.67,
+  "functions_that_crashed_the_host": 0,
+  "crashed": [],
+  "seeded_words": 84,
+  "seeded": true,
+  "mismatch_sample": [
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 0,
+      "emu_eax": "0x7ea46701",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x2da8bd4",
+        "0xf268c0",
+        "0x1ee0840",
+        "0x1049584",
+        "0x867958",
+        "0x38224d0",
+        "0x55d4c50"
+      ],
+      "args": []
+    },
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 1,
+      "emu_eax": "0x1f3eb093",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x101d4f4",
+        "0x3cf1f14",
+        "0x5575814",
+        "0x3d7834c",
+        "0x3075b40",
+        "0x48d6dd4",
+        "0x13d92f8"
+      ],
+      "args": []
+    },
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 2,
+      "emu_eax": "0x28bab3c3",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x2221158",
+        "0x12769b0",
+        "0x126b1e0",
+        "0x2b9ca8c",
+        "0x53371e8",
+        "0x2460ee4",
+        "0x522b8ec"
+      ],
+      "args": []
+    },
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 3,
+      "emu_eax": "0x48780d37",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x30d24ac",
+        "0x577ed60",
+        "0x421a28",
+        "0x6cbcc8",
+        "0x25ab7e0",
+        "0x150a320",
+        "0x2bfce40"
+      ],
+      "args": []
+    },
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 4,
+      "emu_eax": "0x40cb785d",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x2912504",
+        "0x5596924",
+        "0x1742e6c",
+        "0x4e097c8",
+        "0x57ee41c",
+        "0x17cb7e8",
+        "0x2c4e818"
+      ],
+      "args": []
+    },
+    {
+      "func": "0x412880",
+      "insns": 2,
+      "test": 5,
+      "emu_eax": "0x47e89203",
+      "lift_eax": "0x0",
+      "emu_esp_delta": 4,
+      "lift_esp_delta": 4,
+      "regs": [
+        "0x17b9c70",
+        "0x54a390c",
+        "0x490e800",
+        "0x496b460",
+        "0x1904070",
+        "0x2e19be4",
+        "0x479a9ec"
+      ],
+      "args": []
+    }
+  ],
+  "note": "straight-line read-only lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage"
+}

@@ -1,0 +1,18 @@
+{
+  "functions_selected": 33,
+  "tests_generated": 198,
+  "host_results": 180,
+  "compared": 180,
+  "skipped": 18,
+  "skip_reasons": {
+    "host-side-unavailable": 18
+  },
+  "eax_or_esp_mismatches": 0,
+  "match_rate_pct": 100.0,
+  "functions_that_crashed_the_host": 0,
+  "crashed": [],
+  "seeded_words": 84,
+  "seeded": true,
+  "mismatch_sample": [],
+  "note": "straight-line read-only lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage"
+}
