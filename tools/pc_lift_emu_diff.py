@@ -246,7 +246,7 @@ def accesses(body):
 
 def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=None,
            allow_branches=False, memhash=False, allow_calls=False, callable_va=None,
-           bodies=None):
+           bodies=None, dag_jumps=3):
     """Pick lifted bodies whose exact machine state we can reproduce on both sides.
 
     Rules, and why:
@@ -343,7 +343,9 @@ def select(paths, image, cap, limit, min_insns, allow_store, max_len=40, stats=N
             ins, end = [], va
         else:
             if allow_branches and "goto" in body:
-                ins = bounded_dag(image, va, cap, window=max_len + 8)
+                # window and jump budget are the two knobs that decide how much branchy code is
+                # reachable; both are exposed as flags because the trade is measured, not guessed
+                ins = bounded_dag(image, va, cap, window=max_len + 8, max_jumps=dag_jumps)
                 if not ins:
                     no('branchy body is not a bounded loop-free DAG in the window')
                     continue
@@ -497,6 +499,11 @@ def main() -> int:
                          "sides and seed half the words and half the arguments with pointers into "
                          "it, so bodies that chase a loaded pointer can be compared instead of "
                          "skipped (needs a runner built with the matching HEAP_BASE/HEAP_BYTES)")
+    ap.add_argument("--dag-jumps", type=int, default=3,
+                    help="maximum forward jumps a branchy body may contain (bounded_dag budget); "
+                         "wider than 3 lets in more functions but also longer emulation")
+    ap.add_argument("--select-only", action="store_true",
+                    help="stop after selection and print the per-rule rejection counters")
     ap.add_argument("--min-insns", type=int, default=2,
                     help="skip one-instruction bodies; --min-insns 1 includes pure getters")
     ap.add_argument("--no-store", dest="store", action="store_false",
@@ -533,9 +540,28 @@ def main() -> int:
     stats: dict[str, int] = {}
     picked = select(args.lift, image["sec"], cap, args.functions, args.min_insns, args.store,
                     args.max_bytes, stats, args.branches, args.memhash, args.calls,
-                    dispatch_set(args.dispatch))
+                    dispatch_set(args.dispatch), dag_jumps=args.dag_jumps)
     n_store = sum(1 for f in picked if f["writes"])
     print(f"eligible lifted functions: {len(picked)} ({n_store} of them write guest memory)")
+    if args.select_only:
+        # selection is a few seconds; running it alone is how each knob's cost/benefit gets
+        # measured before committing to a full ~2-minute (or 15-minute) execution pass
+        print(json.dumps({"config": " ".join(sys.argv[1:]),
+                          "functions_selected": len(picked),
+                          "functions_writing_memory": n_store,
+                          "insns_total": sum(f["insns"] for f in picked),
+                          "bytes_total": sum(f["len"] for f in picked),
+                          "scanned": stats.get("_scanned", 0),
+                          "excluded_by_rule": {k: v for k, v in stats.items() if not k.startswith("_")},
+                          "longest_body_bytes": max((f["len"] for f in picked), default=0)},
+                         indent=2))
+        if args.report:
+            Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.report).write_text(json.dumps({"functions_selected": len(picked),
+                                                     "excluded_by_rule": {k: v for k, v in stats.items()
+                                                                          if not k.startswith("_")}},
+                                                    indent=2))
+        return 0
     if not picked:
         return 1
 

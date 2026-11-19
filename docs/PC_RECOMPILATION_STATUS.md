@@ -10,8 +10,9 @@
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
 - **Executed lifted code.** 18 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 18/18 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
-- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 44 of 1,818 lifted functions are comparable, 132 tests generated, **125 compared against Unicorn on the guest's own bytes, 0 mismatches**, with an 8-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — and disabling the synthetic heap costs coverage without changing any verdict. The 7 untested cases are 4 functions whose lifted code faults on synthetic pointers even with the shared heap, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
+- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 49 of 1,818 lifted functions are comparable, 147 tests generated, **131 compared against Unicorn on the guest's own bytes, 0 mismatches**, with an 8-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — and disabling the synthetic heap costs coverage without changing any verdict. The 16 untested cases are 8 functions whose lifted code faults on synthetic pointers even with the shared heap, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
 - **arm64 build portability (compilation only).** 207 of 207 translation units — the 203 generated lift files, the three hand-written host units and the generated dispatch table — compile with 0 errors for `aarch64-linux-gnu`, `x86_64-linux-gnu` and `aarch64-linux-musl`, and link into a shared object per target with 0 unresolved lifted references; aarch64 then needs 96 POSIX/libc symbols and no Win32 or x86 ones (`tools/pc_aarch64_portability.py`). This is evidence that the instruction set is not the blocker; it is not an Android-ABI build, and nothing was executed on arm64.
+- **Body/image anchoring (static).** Of the 1,818 lifted functions, **850 (46.8%) match the reconstructed image instruction for instruction**, 863 match at their entry and drift later (in 830 of those the only disagreement is a bound-import call/jmp immediate), and 105 do not match at their entry at all; counting the import-immediate cases as anchored gives 1,635 (89.93%). Instruction level: 73,374 of 94,937 claimed (77.29%). Every function the emulator differential compares is in the exactly-anchored class, and 801 exactly-anchored functions are still out of its reach. `tools/pc_lift_anchor_audit.py`.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
 
 Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
@@ -195,32 +196,31 @@ produce the same value (`0xD8D0B99A`), which is how the emulator-side model was 
 loader rather than assumed.
 
 Selection is narrow on purpose and every rejection is counted. Full configuration
-(`--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch
-recomp_dispatch.c --heap`, one runner process per test, ~95 s per run; 132 generated, **125 compared,
-0 mismatches**, 7 skipped):
+(`--functions 2000 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 128
+--dag-jumps 5 --dispatch recomp_dispatch.c --heap`, one runner process per test, ~105 s per run;
+147 generated, **131 compared, 0 mismatches**, 16 skipped):
 
 | bucket | lifted functions |
 | --- | --- |
-| selected for comparison | **44** (5 of them write guest memory) |
+| selected for comparison | **49** (6 of them write guest memory) |
 | indirect call / trap in body (needs runtime pointer targets) | 769 |
-| branchy body is not a bounded loop-free DAG in the window | 585 |
+| branchy body is not a bounded loop-free DAG in the window | 581 |
 | guest bytes are not straight-line to a plain `ret` | 302 |
 | trap / coprocessor / rep string op in body | 117 |
-| body longer than `--max-bytes` | 1 |
 
 Controls, `docs/artifacts/pc_lift_emu_diff_*.json` (8 rows, `sh tools/pc_lift_emu_controls.sh <work-dir>`,
 ~13 min for the suite):
 
 | run | mismatches | match | why this row exists |
 | --- | --- | --- | --- |
-| clean spine | 0 | 100.0% | the result itself, 125 tests |
-| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.6% | caught via EAX |
-| `store_width`: byte store lifted as a dword store | 3 | 97.6% | EAX identical — the store window sees it |
-| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.6% | EAX identical — the GPR set sees it |
-| `far_store`: stores to a different global than the guest does | 3 | 97.6% | the store window sees it; `--memhash` also reports the image CRC |
-| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% | an equal rewrite must not be reported |
-| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% (123 compared) | without seeding, a wrong getter passes clean |
-| `heap_off`: clean spine with `--no-heap` | 0 | 100.0% (120 compared) | the heap must only add coverage: fewer tests, and identical verdicts on the tests both runs reach |
+| clean spine | 0 | 100.0% | the result itself, 131 of 147 tests |
+| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.71% | caught via EAX |
+| `store_width`: byte store lifted as a dword store | 3 | 97.71% | EAX identical — the store window sees it |
+| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.71% | EAX identical — the GPR set sees it |
+| `far_store`: stores to a different global than the guest does | 3 | 97.71% | the store window sees it; `--memhash` also reports the image CRC |
+| `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% (131) | an equal rewrite must not be reported |
+| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% (132 compared) | without seeding, a wrong getter passes clean |
+| `heap_off`: clean spine with `--no-heap` | 0 | 100.0% (120 compared, 27 skipped) | the heap must only add coverage: fewer tests, and identical verdicts on the tests both runs reach |
 
 Two traps found wiring this up, both general:
 
@@ -238,19 +238,30 @@ What the widening experiments measured, so it does not have to be guessed again:
   the ones that store through registers or call out.
 * whole-image hashing bought **+9** (35 → 44) and removed the class of bug where an unmodelled store
   hides outside the dumped windows.
-* the shared synthetic heap bought **+5 tests** (120 → 125 compared, skips 12 → 7) and is what the
-  last four "faults on synthetic pointers" functions needed to be reachable at all; the four mutants
-  are still caught at the same rate, so the extra coverage did not buy vacuity.
+* the shared synthetic heap bought **+5 tests** at the old `--max-bytes 48` configuration (120 → 125
+  compared, skips 12 → 7) and **+11 tests** in the shipped wide one (120 → 131, skips 27 → 16). Both
+  numbers are kept deliberately: they show the mechanism pays more the longer the body is, which is
+  also why widening the window without the heap would have been a worse trade, not a better one. The
+  four mutants are still caught at the same rate (3 mismatches each), so the coverage did not buy
+  vacuity.
 * two further pointer widenings were tried and **rejected on measurement**: relocating the stack-page
   filler into the heap bought +0 (the same 125/7), and aiming the entry registers at the heap instead
   of at image data lost one test (124/8). `gptr()`/`STACK_PATTERN` therefore stay as they were — the
   heap window only earns its keep for values that are *loaded and then dereferenced*.
+* widening the DAG shape rules was measured over a grid (`--max-bytes` 48/64/96/128/192/256 ×
+  `--dag-jumps` 3/5/8, selection only, seconds per cell): it **saturates at `--max-bytes 128
+  --dag-jumps 5`**, +5 functions and +6 compared tests over 48/3, with nothing further at 192 or 256.
+  Adopted as the shipped configuration because the new selection is a strict superset of the old one
+  (checked by set comparison: 0 functions lost), and verified against the audit: every function it
+  lets in is also exactly anchored. The honest price is **9 more skips** (7 → 16) — longer bodies
+  chase more pointers and still fault. The window is not where the coverage is hiding: 801 exactly
+  anchored functions stay unreachable, which is a shape-and-API problem, not a decoding one.
 * the real blocker is still the 769 bodies with `RECOMP_ICALL`/tail jumps — indirect targets depend on
   runtime memory, i.e. on a vtable and code-address model that does not exist yet. The remaining 7
   skips are the same shape: a pointer that must name *executable* memory, not a data window.
 
-Scope of the claim: 44 functions, each a few instructions, on one host. Nothing is said about the
-other 1,774 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
+Scope of the claim: 49 functions, each a few instructions, on one host. Nothing is said about the
+other 1,769 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
 and it is not an Android run. Playability stays 0% confirmed.
 
 ### Compiling the same spine for arm64 (build study, nothing executed)
@@ -306,6 +317,51 @@ MSVC-only, so the three `cpuid` sites read zeros — already true on Linux x86-6
 problem. Reproduce with the command recorded in `docs/artifacts/pc_aarch64_portability.json`, which
 also carries the three symbol lists.
 
+### Are the lifted bodies the bytes they claim? (static audit of all 1,818)
+
+Every emitted line of the lift carries the disassembly it was translated from, as a comment
+(`/* 0x004284E0: mov cx, word ptr [esp + 4] */`). That is a claim about the image, and until now it
+had never been checked in bulk — the emulator differential checks it, but only for the handful of
+functions its shape rules can reach. `tools/pc_lift_anchor_audit.py` re-disassembles the
+reconstructed section at each claimed VA and compares mnemonics and operands:
+
+| class | functions | meaning |
+| --- | --- | --- |
+| anchored — every claimed instruction matches at its VA | **850** (46.8%) | the body is a faithful translation of those bytes |
+| first-insn only — entry matches, body drifts | 863 (47.5%) | see the causes below |
+| not anchored — even the entry disagrees | 105 (5.8%) | the address does not hold that code |
+| (annotation) `RECOMP_ENTER` VA ≠ first claimed insn | 73 | the body is registered under one address and starts at another |
+
+At instruction level, 73 374 of the 94 937 claimed instructions match exactly (77.29%). The
+drift is not what it looks like, which is why the audit classifies *causes*:
+
+* **control-flow immediate differs — 830 bodies.** The mnemonic agrees; the `call`/`jmp` target does
+  not. At `sub_00402080 + 0x18` the lift says `call 0x402080` while the bytes hold
+  `e8 8f 00 10 7c` → `call 0x7c50212c`. Targets in the `0x7c5xxxxx` range are ntdll-era system DLL
+  addresses, i.e. the lift was produced from a view of the image whose imports had already been
+  bound, and the reconstruction on disk keeps the loader-time displacement. Calling these
+  "mis-anchored" would be wrong: they are anchored in shape. Counting them with the exact matches
+  gives **1 635 structurally anchored bodies, 89.93% of the batch**.
+* **no such instruction at that VA — 137 bodies.** The body claims an address the reconstruction
+  does not cover (truncated or absent bytes), which is a boundary/coverage defect in the image
+  reconstruction, not in the lift.
+* **same mnemonic, different operands — 1 body.**
+
+The cross-check the audit exists for is the last one: `--against-selection` joins the audit with
+the differential's own selection rules, and **all 49 functions the rig compares are in the exact
+"anchored" class** — zero "first-insn only", zero "not anchored". Two independent methods
+(static text comparison against capstone over the file, dynamic comparison of host code against
+Unicorn running those same bytes) agree on the whole overlap, in both directions. And 801 exactly
+anchored bodies are *not* comparable, which is the measure of how much room the shape rules — not
+anchoring, not the image — are costing.
+
+Two caveats. The audit shares capstone with the lift, so a capstone bug is invisible to it. And
+"anchored" is anchored **to this reconstruction**: auditing against the packed original is not
+even measurable, since that file has no bytes at the section offset the lift was built from
+(`SEC_RAW 0x6EE000 + SEC_LEN 0x55D00AD` exceeds its 7 266 304 bytes), so all 1 818 come back as
+"start VA outside the section". The reconstruction is the only anchor available, which is also why
+the section constants are duplicated between the two tools and have to stay in step.
+
 ## Android port boundary
 
 A native ARM64 implementation still needs, at minimum:
@@ -320,16 +376,17 @@ No compatibility layer or Android link/run proof for the lifted game exists yet.
 ## Next research step
 
 Widening the differential, one exclusion at a time, is what turned this from "runs and looks
-plausible" into "matches an oracle". Stores, local branches, lifted callees and whole-image memory
-hashing are all in now; what is left is ranked by what it actually buys, measured rather than
-estimated:
+plausible" into "matches an oracle". Stores, local branches, lifted callees, whole-image memory
+hashing, a shared synthetic heap and a widened DAG window are all in now; what is left is ranked by
+what it actually buys, measured rather than estimated:
 
 1. ~~Flag-setting bodies with a local branch~~ — done and measured: it buys one function, because
    branchy bodies are also the ones with indirect stores. Keep it on (`--branches`) for free coverage.
 2. ~~A shared synthetic heap, so seeded pointers are representative~~ — done and measured: `--heap`
    fills a 256 KiB window that both sides write identically and seeds half the words / half the
-   arguments with pointers into it, buying +5 tests (120 → 125) and taking the 4 faulting functions
-   from 12 skips to 7 without weakening any control row. The residual 7 need a pointer that names
+   arguments with pointers into it, buying +5 tests at the old configuration (120 → 125, 4 functions
+   out of 12 skips) and **+11 in the shipped wide one (120 → 131, skips 27 → 16 across 8 functions)**,
+   without weakening any control row. The residual skips need a pointer that names
    *code*, not data: the next mechanism is therefore **fault equivalence**, i.e. a `SIGSEGV` handler in
    the runner that dumps `g_eax..g_edi` and the faulting guest VA (`si_addr - g_mem_base`) and exits
    0, matched against Unicorn's `UC_ERR_*` + last-EIP. A body that faults identically on both sides is
@@ -351,5 +408,15 @@ estimated:
    need the same treatment there (both are currently no-ops or `clock_gettime` off MSVC), and the x87
    `double` stack should be checked against a real 80-bit-dependent function before trusting
    float-heavy bodies.
-5. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
+5. **Reconstruct the 137 regions the audit finds missing, not the 830 it finds renamed.** The
+   anchoring audit splits the non-exact bodies by cause, and the two halves want opposite work: 830
+   bodies differ only in a `call`/`jmp` immediate that names an import-bound target — that is the
+   reconstruction lacking the loader's IAT view, and it is arguably *correct as is*, so the right
+   move is to teach the audit to accept a bound target rather than to "fix" the image. The other 137
+   claim addresses where the section has no instruction at all: those are holes in the
+   reconstruction, they are what makes the byte-coverage heuristics untrustworthy, and until they are
+   filled no denominator over code bytes means anything. Ranked by consequence: 137 holes > 801
+   shape-unreachable anchored functions > 769 indirect-call bodies (needs the fault-equivalence work
+   in item 2) > 830 renamed immediates.
+6. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
    argument construction path and keep unknown pointer-table slots explicit (do not execute the game).

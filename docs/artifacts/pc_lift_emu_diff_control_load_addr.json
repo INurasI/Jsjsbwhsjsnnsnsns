@@ -1,34 +1,33 @@
 {
   "branches_allowed": true,
   "calls_allowed": true,
-  "compared": 125,
-  "config": "--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch recomp_dispatch.c --heap (default) --seed 20261115",
+  "compared": 131,
+  "config": "--functions 2000 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 128 --dag-jumps 5 --dispatch recomp_dispatch.c --heap --seed 20261115 (mutant r_load_addr)",
   "excluded_by_rule": {
-    "body longer than --max-bytes": 1,
-    "branchy body is not a bounded loop-free DAG in the window": 585,
+    "branchy body is not a bounded loop-free DAG in the window": 581,
     "guest bytes are not straight-line to a plain ret": 302,
     "indirect call or trap in body (needs runtime pointer targets)": 769,
     "trap/coprocessor/rep string op in body": 117
   },
-  "functions_selected": 44,
-  "functions_that_crashed_the_host": 4,
-  "functions_writing_memory": 5,
+  "functions_selected": 49,
+  "functions_that_crashed_the_host": 8,
+  "functions_writing_memory": 6,
   "heap_window": [
     "0x5000000",
     "0x5040000"
   ],
-  "host_results": 125,
-  "match_rate_pct": 97.6,
+  "host_results": 131,
+  "match_rate_pct": 97.71,
   "memory_hash_compared": true,
   "mismatches": 3,
   "pre_state_mismatches": 0,
   "seeded": true,
-  "seeded_words": 138,
+  "seeded_words": 186,
   "skip_reasons": {
-    "host-faulted-on-synthetic-state": 7
+    "host-faulted-on-synthetic-state": 16
   },
-  "skipped": 7,
+  "skipped": 16,
   "stores_allowed": true,
   "synthetic_heap": true,
-  "tests_generated": 132
+  "tests_generated": 147
 }

@@ -1,0 +1,60 @@
+{
+  "against_selection": {
+    "fully_anchored_not_compared": 801,
+    "not_selected_classes": {
+      "anchored": 801,
+      "first-insn only": 863,
+      "not anchored": 105
+    },
+    "selected": 49,
+    "selected_classes": {
+      "anchored": 49
+    }
+  },
+  "caveats": [
+    "shares capstone with the lift, so a capstone bug is not caught",
+    "anchored means anchored to the on-disk reconstruction, not to a runtime image",
+    "the packed original has no bytes at SEC_RAW+SEC_LEN, so it cannot be audited"
+  ],
+  "classes": {
+    "anchored": 850,
+    "entry VA != first claimed insn": 73,
+    "first-insn only": 863,
+    "not anchored": 105
+  },
+  "command": "python3 tools/pc_lift_anchor_audit.py --lift <recomp_candidates.c> --image <TMNTGame_static_unpacked.exe> --against-selection --dispatch <recomp_dispatch.c> --max-bytes 128 --dag-jumps 5",
+  "examples": {
+    "anchored": [],
+    "first-insn only": [],
+    "not anchored": []
+  },
+  "first_mismatch_index_hist": {
+    "1": 56,
+    "10": 26,
+    "11": 45,
+    "12": 49,
+    "2": 58,
+    "3": 37,
+    "4": 35,
+    "5": 41,
+    "6": 37,
+    "7": 34,
+    "8": 37,
+    "9": 28
+  },
+  "first_mismatch_kind": {
+    "control-flow immediate differs": 830,
+    "no such instruction at that VA in the section": 137,
+    "same mnemonic, different operands": 1
+  },
+  "functions_seen": 1818,
+  "instruction_level": {
+    "claimed": 94937,
+    "matching": 73374,
+    "pct": 77.29
+  },
+  "note": "static check that each lifted body's own per-instruction comments match capstone over the image bytes at the claimed VAs; it says nothing about whether the translation of a matched instruction is semantically correct (the emulator differential does that for a small subset) and it shares capstone with the lift",
+  "structurally_anchored": 1635,
+  "structurally_anchored_pct": 89.93,
+  "tool": "tools/pc_lift_anchor_audit.py"
+}

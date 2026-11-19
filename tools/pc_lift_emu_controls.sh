@@ -24,10 +24,17 @@
 #   unseeded      load_addr with seeding disabled                            -> NOT caught, which
 #                 is the evidence that pre-seeding the compared words is what gives the test signal
 #   heap_off      clean spine with --no-heap                                 -> must agree with `clean`
-#                 on every test it runs (0 mismatches) while comparing fewer tests (120 vs 125): the
-#                 synthetic heap only has to add coverage, never change a verdict. Expected rows:
-#                 clean/load_addr/store_width/reg_clobber/far_store/equiv 125 compared, the four
-#                 mutants 3 mismatches each, equiv 0, unseeded 123 & 0, heap_off 120 & 0.
+#                 on every test it runs (0 mismatches) while comparing fewer tests: the synthetic
+#                 heap only has to add coverage, never change a verdict.
+# Expected rows at the shipped configuration (run twice, reports byte-identical; seed 20261115,
+# ~13 min wall clock for all eight):
+#   clean 131 & 0 | load_addr, store_width, reg_clobber, far_store 131 & 3 each (97.71%)
+#   equiv 131 & 0 | unseeded 132 & 0 | heap_off 120 & 0
+# Do NOT edit this script, or pc_lift_emu_diff.py, while the suite runs: /bin/sh reads the file as it
+# executes, so saving it mid-run makes the shell resume at a stale byte offset and start executing the
+# middle of a token (one run printed "un: not found" where `run heap_off` should have been, after a
+# comment was added above it). The rows still came out right, but only because the mis-parse landed
+# past everything that mattered -- do not rely on that. Re-run the suite instead.
 set -eu
 
 WORK=${1:-/tmp/tmnt_pc/harness2}
@@ -36,7 +43,10 @@ IMAGE=${IMAGE:-/tmp/tmnt_pc/TMNTGame_static_unpacked.exe}
 SPINE=${SPINE:-/tmp/tmnt_pc/lift_spine_v2/tmnt_lift_spine_partial.o}
 DISPATCH=${DISPATCH:-/tmp/tmnt_pc/lift_spine_v2/recomp_dispatch.c}
 RUNTIME=${RUNTIME:-/tmp/pcrecomp/runtime}
-DIFF_ARGS=${DIFF_ARGS:---functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48}
+# --max-bytes 128 --dag-jumps 5 is the measured-widest configuration that still selects only
+# fully-anchored bodies (49 functions / 131 compared tests, vs 44 / 125 at --max-bytes 48); widening
+# past 128 adds nothing. See docs/PC_RECOMPILATION_STATUS.md, "What the widening experiments measured".
+DIFF_ARGS=${DIFF_ARGS:---functions 2000 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 128 --dag-jumps 5}
 TOOL=${TOOL:-$(cd "$(dirname "$0")/.." && pwd)/tools/pc_lift_emu_diff.py}
 OUT=${OUT:-$WORK/controls}
 FLAGS="-O1 -std=gnu11 -DRECOMP_GENERATED_CODE -I$RUNTIME/recomp32 -I$RUNTIME/win32hle"
