@@ -57,7 +57,21 @@ Static disassembly also shows module/name lookup patterns, including:
 
 These observations support the dynamic-lookup interpretation, but the obfuscated helpers and their pointer-table initialization have not been fully reconstructed or observed at runtime. They are not yet a complete API call inventory.
 
-The separate launcher `TMNT.exe` is also IA-32 and imports 603 entries across 14 DLLs; `base.dll` and `local.dll` are separate modules. Whether the game EXE can be started directly without launcher-provided setup remains an open question. The launcher contains a `\\TMNTGame.exe` path and imports `CreateProcessA` and `WinExec`, but the exact launch/configuration flow has not yet been established.
+The separate launcher `TMNT.exe` is also IA-32, imports 603 entries across 14 DLLs (MSVCR71/MSVCP71 → Visual Studio .NET 2003 toolchain), and `base.dll` / `local.dll` are separate modules. Static disassembly of its `.text` finds 15 references to the interesting import slots:
+
+| Launcher site | Import | Observation |
+|---|---|---|
+| `0x00401C16`, `0x00404298` | `GetModuleFileNameA` | obtains its own path, used to build the game path |
+| `0x00404809` | — | `push 0x0041C9F8`, the string `"\\TMNTGame.exe"` (append to module directory) |
+| `0x00404378`–`0x00404383` | — | string fragments `hardware.ini` / `ware.ini` / `.ini` (the `%APPDATA%\TMNT\Hardware.ini` config path) |
+| `0x004055B0` | — | `"%s\system32\dxdiag.exe"` (DirectX diagnostic path) |
+| `0x00405DA9` | `CreateProcessA` | STARTUPINFOA with `cb = 0x44` (68), `dwFlags = 1` (`STARTF_USESHOWWINDOW`), `wShowWindow = 1`; `lpProcessSecurity`/`lpThreadSecurity`/handles pushed as 0; two arguments come from `std::string::c_str` via `[0x0041B75C]` (`MSVCP71.dll`) |
+| `0x00405DB3` | `GetLastError` | error branch after a failed `CreateProcessA` |
+| `0x004072A7`, `0x004073B0` | `LoadLibraryA`, `ShellExecuteA` | help/association region: nearby strings `"\\winhlp32.exe"`, `"%1"`, `"...ll\open\command"` |
+| `0x00407464` | `WinExec` | same help/association region (separator string `' '` at `0x0041CC6C`), not the game launch |
+| `0x00417F38`–`0x00418268` | thunks | `jmp [import]` thunks for the APIs above |
+
+Reading: the launcher resolves its own directory, appends `\TMNTGame.exe`, and `CreateProcessA`s it with a `std::string`-built command line and a `STARTUPINFOA`; the hardware/DirectX probing and `Hardware.ini` handling live in the same module. The `WinExec`/`ShellExecuteA` sites belong to the help and file-association code, not to starting the game. **Not established:** the data flow from the `"\\TMNTGame.exe"` push to the `CreateProcessA` arguments is inferred from the same function region and has not been traced instruction-by-instruction, and no command-line arguments, environment or handle inheritance that the game relies on have been recovered. Whether `TMNTGame.exe` can be started without launcher setup therefore remains an open question.
 
 ## Lift/compile experiment
 
@@ -87,16 +101,25 @@ Checks run against the existing analysis artifacts, with no game execution:
 | Whole-TU compile | `gcc -O0 -c` on the 22.7 MB combined source was killed by memory (`cc1` OOM) | Only per-segment translation units build in this sandbox; the combined file is a counting artifact |
 | Function-boundary health of the seeded walk | 1,489 ranges; 1,267 starts fall inside another range; 31 ranges exceed 64 KiB (largest 722,493 bytes); dedup union 1,966,871 bytes (45.3% of the 4,337,664-byte slice); after dropping the >64 KiB outliers: 364,518 bytes (**8.4%** of the slice, 8.9% of non-padding bytes) | Per-function sizes are unusable as a coverage measure; only the outlier-filtered figure is defensible |
 | Denominator probe | `0xCC` padding runs >=8 bytes: 10,145 in the 89,981,101-byte code section, 6,808 followed by a plausible first instruction = **candidate function starts**; 3,116 hits of `55 8B EC` (`push ebp; mov ebp, esp`) | A heuristic denominator, so coverage can be stated: 540 of 6,808 candidates (**7.9%**) are in the lifted set |
+| Image-mapping sanity from the lifted code | 336,916 immediate sites reference addresses inside the image, 336,857 of them in the code section; the 59 remaining point into the 4 KiB header blob (`0x400000`–`0x401000`); **0** of them are `RECOMP_CALL`/`ICALL`/`ITAIL`/`RET_JUMP` targets (they are data immediates inside 30 functions) | No lifted call or jump target lands in the PE headers, so the call-fix rewrite did not produce header-pointing control flow; the 30 functions that read header-blob addresses still need review |
+| Independent rebuild | `tools/pc_lift_build.py` rebuilt the spine from the three segment sources: 11 TUs (segment 0 split into 8 chunks, the failing chunk retried as 192 one-function TUs, 191 built), then dispatch + pcrecomp `host_lite.c`/`guest_mem.c` + `gcc -r` | The same metrics reappear from a single scripted command: **1,822 defined lifted functions, 1,822/1,822 dispatch keys matched, 4,581 direct call relocations, 36 undefined host symbols, 0 dangling `recomp_sub_*`** |
+| Oversized single function | `sub_0077FB64` (13.65 MB of emitted C, 2,931 labels × 112 indirect jumps) is killed by `cc1` even as its own TU; the scoped-lifter variant object is linked in with `--extra-object` | Confirms the earlier scoped-lift finding: the unscoped emitter is not buildable in a small sandbox; scoped bodies are required |
+| Reconstructed PE consistency | `SizeOfImage = 0x55db000` covers `rr01` (VA `0x401000`, size `0x55d00ad`) and `.rsrc` (VA `0x59d3000`), `SizeOfHeaders = 0x1000`, file alignment `0x200`; no relocation and no TLS directory in **both** the packed original and the reconstruction | The reconstructed layout is self-consistent on these header invariants; it is still not a claim that the decoded bytes are the true original image |
 
 Root cause of the naming mismatch: pcrecomp's `tools/lift/lift32.py:1603` emits
 `RECOMP_CALL(recomp_{func_names[target]})` whenever the callee is in the caller-supplied `func_names`
 map, while our generator names the definitions `sub_<VA>`. Either pass `func_names=None` (the emitter then
 writes `RECOMP_CALL(sub_<VA>)` directly) or rename the definitions to `recomp_sub_<VA>`. The rewrite
-verification and metrics are reproducible with `tools/pc_lift_verify.py`.
+verification and metrics are reproducible with `tools/pc_lift_verify.py`, and the whole
+rebuild is scripted in `tools/pc_lift_build.py`.
 
 Consequence: the spine object is internally consistent (table, direct calls, no dangling refs), but the
-lift **input** must be regenerated with the naming fix before the lift can be called reproducible, and no
-lifted function has been observed executing. These are code-translation metrics only.
+lift **input** is regenerated by `tools/pc_lift_build.py`, which applies the rename as a first pass
+(reporting `rewritten_references` per segment: 4,406 in segment 0, 0 in segments 1 and 3), compiles each
+chunk, and links the spine; that rebuild reproduces the dispatch and call-wiring numbers above. What is
+still missing is semantic validation: no lifted function has been observed executing, guest state
+(`fs:[0]` SEH chain, x87/SSE state, flags), the Windows API HLE layer and an ARM64 build are all absent.
+These remain code-translation metrics only.
 
 ## Android port boundary
 
