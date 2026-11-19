@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.util.Log
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,8 +20,10 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -660,41 +664,121 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPcBig42ResourcePicker(archive: Uri, entries: List<PcBig42Entry>) {
-        val labels = entries.map { entry ->
-            val tooLarge = entry.payloadSize > 16L * 1024L * 1024L
-            "#${entry.index}  ${entry.path}  (${formatBytes(entry.payloadSize)})" +
-                if (tooLarge) " — превышен лимит чтения" else ""
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Ресурсы PC BIG v42 — ${entries.size}")
-            .setMessage("Выбор ресурса — только для проверки в памяти. Сырые данные игры не экспортируются.")
-            .setItems(labels) { _, position ->
-                val entry = entries[position]
-                if (entry.payloadSize > 16L * 1024L * 1024L) {
-                    appendReport("Ресурс #${entry.index} превышает лимит 16 MiB; содержимое не читалось.")
-                } else if (entry.path.endsWith(".obj", ignoreCase = true)) {
-                    AlertDialog.Builder(this)
-                        .setTitle(entry.path)
-                        .setMessage("Имя указывает на Wavefront OBJ. Данные будут прочитаны в память и показаны в GLES; файл не сохраняется. Это не означает поддержку полного формата модели или сцены игры.")
-                        .setPositiveButton("Показать в GLES") { _, _ -> loadPcBig42Obj(archive, entry) }
-                        .setNegativeButton("Болдырмау", null)
-                        .show()
-                } else if (entry.path.endsWith(".bin", ignoreCase = true)) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Статическая геометрия PC")
-                        .setMessage("Ресурс будет ограниченно распакован в памяти. Показать только геометрию revision 13 с проверенными ссылками? Материалы, текстуры и игровая логика не загружаются; файлы не экспортируются.")
-                        .setPositiveButton("Показать геометрию") { _, _ -> loadPcBig42Scene(archive, entry) }
-                        .setNegativeButton("Отмена", null)
-                        .show()
-                } else {
-                    appendReport("Ресурс #${entry.index}: ${entry.path} (${formatBytes(entry.payloadSize)}). Для этого типа PC-ресурса семантический декодер пока не реализован; содержимое не экспортировалось.")
-                }
+        // Use a dedicated full-screen page instead of an AlertDialog list: the
+        // report page made the archive look as if inspection had ended, and a
+        // 1,855-row modal chooser was too easy to miss/dismiss.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 12, 16, 8)
+        }
+        val title = TextView(this).apply {
+            text = "Ресурсы PC BIG v42 — ${entries.size}"
+            textSize = 20f
+            setPadding(4, 8, 4, 8)
+        }
+        val explanation = TextView(this).apply {
+            text = "Это список записей turtles.bf. Для просмотра выбирай .bin, например файл с _wow в имени. Не выбирай сам архив в OBJ-просмотрщике."
+            textSize = 14f
+            setPadding(4, 4, 4, 8)
+        }
+        val search = EditText(this).apply {
+            hint = "Поиск по имени или номеру, например 0708_Jungle"
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val count = TextView(this).apply {
+            textSize = 12f
+            setPadding(4, 2, 4, 6)
+        }
+        val list = ListView(this)
+        var visibleEntries = entries
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
+        fun entryLabel(entry: PcBig42Entry): String {
+            val large = entry.payloadSize > 16L * 1024L * 1024L
+            return "#${entry.index}  ${entry.path}  (${formatBytes(entry.payloadSize)})" +
+                if (large) " — больше лимита 16 MiB" else ""
+        }
+        fun applyFilter(query: String) {
+            val normalized = query.trim().lowercase(Locale.ROOT)
+            visibleEntries = if (normalized.isEmpty()) entries else entries.filter { entry ->
+                entry.path.lowercase(Locale.ROOT).contains(normalized) ||
+                    entry.index.toString().contains(normalized)
             }
-            .setNegativeButton("Закрыть", null)
-            .show()
+            adapter.clear()
+            adapter.addAll(visibleEntries.map(::entryLabel))
+            adapter.notifyDataSetChanged()
+            count.text = "Показано ${visibleEntries.size} из ${entries.size}. Нажми на строку, чтобы продолжить."
+        }
+        list.adapter = adapter
+        applyFilter("")
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = applyFilter(s?.toString().orEmpty())
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val entry = visibleEntries.getOrNull(position) ?: return@setOnItemClickListener
+            selectPcBig42Entry(archive, entry, entries)
+        }
+        val back = Button(this).apply {
+            text = "← Главное меню"
+            setOnClickListener { setContentView(homeLayout) }
+        }
+        root.addView(title)
+        root.addView(explanation)
+        root.addView(search)
+        root.addView(count)
+        root.addView(list, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        root.addView(back)
+        setContentView(root)
     }
 
-    private fun loadPcBig42Scene(archive: Uri, entry: PcBig42Entry) {
+    private fun selectPcBig42Entry(
+        archive: Uri,
+        entry: PcBig42Entry,
+        allEntries: List<PcBig42Entry>
+    ) {
+        if (entry.payloadSize > 16L * 1024L * 1024L) {
+            AlertDialog.Builder(this)
+                .setTitle("Ресурс слишком большой")
+                .setMessage("Для одного ресурса установлен лимит 16 MiB. Выбери другую запись в списке.")
+                .setPositiveButton("К списку", null)
+                .show()
+        } else if (entry.path.endsWith(".obj", ignoreCase = true)) {
+            AlertDialog.Builder(this)
+                .setTitle(entry.path)
+                .setMessage("Имя указывает на Wavefront OBJ. Данные будут прочитаны в память и показаны в GLES; файл не сохраняется. Это не означает поддержку полного формата модели или сцены игры.")
+                .setPositiveButton("Показать в GLES") { _, _ -> loadPcBig42Obj(archive, entry) }
+                .setNegativeButton("К списку", null)
+                .show()
+        } else if (entry.path.endsWith(".bin", ignoreCase = true)) {
+            AlertDialog.Builder(this)
+                .setTitle("Статическая геометрия PC")
+                .setMessage("Ограниченно распаковать .bin и попытаться показать поддерживаемую геометрию? Возможные текстуры пока диагностические; файлы не экспортируются, это не игровой запуск.")
+                .setPositiveButton("Показать геометрию") { _, _ ->
+                    loadPcBig42Scene(archive, entry) { result ->
+                        AlertDialog.Builder(this)
+                            .setTitle("Геометрию не удалось показать")
+                            .setMessage(result)
+                            .setPositiveButton("К списку") { _, _ -> showPcBig42ResourcePicker(archive, allEntries) }
+                            .setNegativeButton("Главное меню") { _, _ -> setContentView(homeLayout) }
+                            .show()
+                    }
+                }
+                .setNegativeButton("К списку", null)
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Нет просмотрщика для этого типа")
+                .setMessage("${entry.path}\n\nЭтот тип записи пока можно только увидеть в каталоге.")
+                .setPositiveButton("К списку", null)
+                .show()
+        }
+    }
+
+    private fun loadPcBig42Scene(archive: Uri, entry: PcBig42Entry, onFailure: ((String) -> Unit)? = null) {
         reportView.text = "Ограниченно декодирую PC-ресурс и ищу поддерживаемую статическую геометрию…"
         scanExecutor.execute {
             val result = try {
@@ -709,7 +793,13 @@ class MainActivity : ComponentActivity() {
                 if (!isFinishing && !isDestroyed) {
                     reportView.text = result
                     recordDiagnosticEvent("PC static geometry: ${result.lineSequence().firstOrNull().orEmpty()}")
-                    if (result.startsWith("Loaded PC static-geometry preview:")) showOriginalMeshViewer()
+                    if (result.startsWith("Loaded PC static-geometry preview:")) {
+                        showOriginalMeshViewer()
+                    } else if (onFailure != null) {
+                        onFailure(result)
+                    } else {
+                        setContentView(homeLayout)
+                    }
                 }
             }
         }
@@ -949,10 +1039,15 @@ class MainActivity : ComponentActivity() {
         }
 
         val bfButton = Button(this).apply {
-            text = "Просмотр PC BIG v42 (без экспорта файлов)"
+            text = "PC BIG v42: выбрать turtles.bf"
             setOnClickListener {
                 pickBfArchive.launch(arrayOf("*/*"))
             }
+        }
+        val bfHint = TextView(this).apply {
+            text = "После выбора архива откроется отдельный экран со списком ресурсов. Не выбирай turtles.bf в OBJ-просмотрщике."
+            textSize = 13f
+            setPadding(8, 0, 8, 8)
         }
 
         folderProgressText = TextView(this).apply {
@@ -972,6 +1067,8 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(bfButton)
+            addView(bfHint)
             addView(folderAnalysisButton)
             addView(folderProgressText)
             addView(folderProgressBar, LinearLayout.LayoutParams(
@@ -979,7 +1076,6 @@ class MainActivity : ComponentActivity() {
             ))
             addView(cabButton)
             addView(originalMeshButton)
-            addView(bfButton)
             addView(rarButton)
             addView(exportLogButton)
             addView(scroll, LinearLayout.LayoutParams(
