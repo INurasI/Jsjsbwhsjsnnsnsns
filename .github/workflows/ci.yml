@@ -12,6 +12,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_preview:
+        description: "Publish a prerelease after the APK build; otherwise keep it as a workflow artifact"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,6 +81,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Publish prerelease APK for device testing
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_preview) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-preview]'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
