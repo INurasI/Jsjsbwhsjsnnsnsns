@@ -26,7 +26,7 @@ A bounded PC material-reference reader now records a few measured FileEntry link
 | PC world membership, materials/textures, animation, collision | Not yet implemented or validated for gameplay |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
-| Tests | Latest CI run `44476568634` passed `validate` (including the new native material-reference reader test); the APK job was skipped for that validation-only commit. Prior run `44475562338` passed both `validate` and ARM64 APK build. Physical-device gameplay is untested |
+| Tests | CI run `44476776987` passed both `validate` (including the native material-reference reader tests) and the ARM64 debug APK build; Kotlin SAF tests also passed. Physical-device gameplay remains untested |
 
 ## Active PC milestones
 
