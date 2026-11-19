@@ -2,6 +2,13 @@
 
 Last updated: 2026-11-15 (UTC)
 
+## Latest continuation update
+
+- Current branch: `arena/63477e42-tmnt-2007-android-port`; branch head after the latest scope correction is `e317247` (the earlier `e88ed7a` PS2-axis render change and `023a610` unverified POP-LZO decoder were both reverted). Do not reapply either change.
+- User reiterated: build the actual native PC port; imitation/clone assets, placeholder gameplay, and fake menus are forbidden. This is not permission to inspect or copy proprietary assets into the repository.
+- The user supplied six Google Drive links whose metadata identifies `turtles.zip` (85,514,988 bytes) and split volumes `turtles.z01`–`turtles.z05` (each 104,857,600 bytes). Only Drive metadata was inspected. The archive parts were not downloaded, opened, joined, or extracted; the user-data-on-device / no-extraction rule below still applies.
+- Previous app-side observation that a mesh was below ground is not evidence about the PC game renderer. Do not change the PC render transform using PS2 coordinate assumptions. Determine PC format from the user's bounded SAF report or other PC-specific evidence.
+
 ## Active objective and scope
 
 - Port the **Windows PC release** of TMNT (2007) to native ARM64 Android.
