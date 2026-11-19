@@ -16,7 +16,8 @@
 | `tmnt_pc_resource_decoder.h/.cpp` | PC resource decoder | Bounded 128 KiB block envelope and LZO1X decoding, validated against 1,702 original PC `.bin` resources; opaque stored tails are preserved |
 | `tmnt_pc_file_entry_reader.h/.cpp` | PC resource reader | Bounds-checked 12-byte FileEntry framing in decoded PC resource streams; returns offsets/types without copying payload data |
 | `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset into the shared mesh buffer; UVs and trailing bytes are not rendered/interpreted |
-| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; material links may be external and are counted but not decoded; no world membership, animation, collision, or gameplay |
+| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; unresolved material references are counted; no world membership, animation, collision, or gameplay |
+| `tmnt_pc_material_reader.h/.cpp` | Bounded PC material-reference candidates | Recognizes narrow type-4/type-5/60-byte structural subsets and exposes observed reference words only; does not decode images or render materials |
 
 ## BF reader
 

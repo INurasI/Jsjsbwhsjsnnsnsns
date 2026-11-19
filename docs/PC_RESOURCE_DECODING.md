@@ -66,7 +66,7 @@ unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
-uniquely to a sibling type-1 geometry record; the companion material key need
+to a sibling type-1 geometry record; the companion material key need
 not occur in the same resource and is counted as unresolved when absent/ambiguous.
 It assembles supported geometry using the observed finite affine placement.
 Material identifiers are never decoded, and object visibility or membership in a
@@ -80,7 +80,7 @@ ambiguous within that one resource, and 9 linked geometry records outside/reject
 by the implemented subset. The supported geometry had 319,194 trailing bytes
 across parsed records, reported only as opaque counts. A
 second pass over all 748 `_wow`-named `.bin` resources in the same archive found
-that all 748 passed block decoding and FileEntry framing; 256 produced at least
+that all 748 passed block decoding and FileEntry framing; 269 produced at least
 one supported static object. Across those outputs the reader assembled 14,689
 object placements and 2,951,180 triangles, with 1,688 material references not
 unique within their individual resource and 1,504 linked geometry candidates
@@ -107,6 +107,31 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
 ```
 
 The tool outputs metadata counts only and writes no resource files.
+
+### Material-reference observations (not a texture decoder)
+
+A read-only corpus scan over the decoded FileEntry streams found 36,415 records
+with the observed type-5 / version-9 / 71-byte shape. In that subset, the
+little-endian word at byte 67 points to a candidate record whose first word
+matches the key; 2,975 references resolved to a unique same-key candidate in
+the scanned corpus, 794 resolved candidates were not 60 bytes, and 209 further
+links from 60-byte candidates at byte 56 reached unique 1,028-byte records.
+These are structural coincidences/links observed in the corpus, not proof that
+those bytes are pixels or that the resources are renderable textures. The
+60-byte candidates contain recurring constants and dimension-like values, but
+their field meanings, compression/pixel format, channel order, and sampling
+semantics have not been established. No texture payload is decompressed or
+interpreted by the native reader.
+
+`TmntPcMaterialReader` now accepts only tightly bounded subsets: a type-4
+12-byte header plus an exact little-endian key array when its second word is
+zero (1,562 of 3,950 type-4 records matched this shape in the scan); a type-5,
+version-9, 71-byte record; and a 60-byte candidate with a matching first word.
+Other shapes remain opaque. The 71-byte body is retained verbatim, and only the
+observed reference words at offsets 67 and 56 are exposed; this reader is not
+yet connected to the viewer. It does not promote field labels into an asserted
+format specification. Host tests cover truncation, invalid versions, wrong
+keys, and excessive counts.
 
 Synthetic malformed-input and transform tests live in
 `tests/test_tmnt_pc_geometry_reader.cpp`; the file is added to native CI. The

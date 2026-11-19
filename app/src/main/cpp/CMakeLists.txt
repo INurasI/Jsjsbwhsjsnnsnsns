@@ -21,6 +21,7 @@ add_library(tmnt2007 SHARED
     resources/tmnt_pc_file_entry_reader.cpp
     resources/tmnt_pc_geometry_reader.cpp
     resources/tmnt_pc_scene_reader.cpp
+    resources/tmnt_pc_material_reader.cpp
     resources/folder_scanner.cpp
     resources/virtus_reader.cpp
     resources/installshield_reader.cpp

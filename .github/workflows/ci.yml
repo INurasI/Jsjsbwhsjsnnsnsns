@@ -229,6 +229,10 @@ jobs:
             tests/test_tmnt_pc_geometry_reader.cpp -o /tmp/test_tmnt_pc_geometry_reader
           /tmp/test_tmnt_pc_geometry_reader
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp tests/test_tmnt_pc_material_reader.cpp \
+            -o /tmp/test_tmnt_pc_material_reader
+          /tmp/test_tmnt_pc_material_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
             app/src/main/cpp/resources/tmnt_pc_world_reader.cpp tests/test_tmnt_pc_world_reader.cpp \
             -o /tmp/test_tmnt_pc_world_reader
           /tmp/test_tmnt_pc_world_reader
