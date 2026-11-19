@@ -44,6 +44,10 @@ struct ObjMesh {
         uint64_t firstTriangle = 0;
         uint64_t triangleCount = 0;
         int32_t sourceMaterialSlot = -1;
+        // Candidate zero-based lookup through an observed local type-4 pack.
+        // This is retained for analysis; it is not a rendered material.
+        uint32_t candidateMaterialKey = 0;
+        bool hasCandidateMaterialKey = false;
     };
     std::vector<GeometryGroup> geometryGroups;
     // RGBA vertex colors aligned with the expanded triangle-vertex stream.

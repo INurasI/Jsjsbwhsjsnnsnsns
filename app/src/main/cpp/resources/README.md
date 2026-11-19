@@ -15,8 +15,8 @@
 | `tmnt_pc_world_reader.h/.cpp` | isolated hypothesis/test only | Candidate cross-game `.wow` v3 header parser; not used by the PC archive UI/runtime because stored BIG payloads must first be decoded and the layout is unconfirmed for TMNT |
 | `tmnt_pc_resource_decoder.h/.cpp` | PC resource decoder | Bounded 128 KiB block envelope and LZO1X decoding, validated against 1,702 original PC `.bin` resources; opaque stored tails are preserved |
 | `tmnt_pc_file_entry_reader.h/.cpp` | PC resource reader | Bounds-checked 12-byte FileEntry framing in decoded PC resource streams; returns offsets/types without copying payload data |
-| `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset into the shared mesh buffer; UVs and trailing bytes are not rendered/interpreted |
-| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; unresolved material references are counted; no world membership, animation, collision, or gameplay |
+| `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset; retains expanded UVs and raw ordered group ranges/slots |
+| `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; supported local type-4 packs provide provisional zero-based group-slot key candidates; not rendered or visually verified |
 | `tmnt_pc_material_reader.h/.cpp` | Bounded PC material-reference candidates | Recognizes narrow type-4/type-5/60-byte structural subsets and exposes observed reference words only; does not decode images or render materials |
 | `tmnt_pc_indexed_texture_reader.h/.cpp` | Bounded PC indexed-texture subset | Validates exact 60-byte header + mip-index extent and a linked 1,028-byte palette candidate; retains palette bytes raw and does not decide channel order or render |
 

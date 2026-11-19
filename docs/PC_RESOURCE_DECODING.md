@@ -62,17 +62,21 @@ accepts unskinned geometry with payload type 1 / revision 13, the color-present
 flag off, bounded position/UV/group/face tables, valid indices, and finite values
 (the adjacent color-count candidate is range-checked but not interpreted when
 the color-present flag is off). The expanded mesh now retains UV coordinates and
-the ordered geometry-group triangle ranges with their raw source slot words;
-the preview still does not render textures or resolve those slots to material
-keys. Unknown geometry-tail bytes are counted and left uninterpreted.
+the ordered geometry-group triangle ranges with their raw source slot words.
+For locally unique supported type-4 packs, the scene reader now attaches a
+provisional zero-based slot-to-key candidate; the preview still does not render
+textures or prove that the candidate is the game's visual material assignment.
+Unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
 to a sibling type-1 geometry record; the companion material key need
 not occur in the same resource and is counted as unresolved when absent/ambiguous.
 It assembles supported geometry using the observed finite affine placement.
-Material identifiers are never decoded, and object visibility or membership in a
-displayed world is not inferred.
+A supported local type-4 key array may populate each in-range geometry group's
+`candidateMaterialKey`; other material payloads remain opaque. No material record
+is rendered, and object visibility or membership in a displayed world is not
+inferred.
 
 Validation on the user's original PC archive used entry #45,
 `ROOT/0708_Jungle_wow_ff000be7.bin`: 2,149,490 decoded bytes, 916 bounded
@@ -139,8 +143,24 @@ Of these, 468,781 references resolved to type-5 records (9,395 distinct keys),
 a unique cross-resource match. Every accepted 1,028-byte link resolved within
 the corresponding 60-byte record's resource; ambiguous repeated keys were left
 unresolved. These are reference counts with repeats across GAOs, not counts of unique
-materials or textures. The new `tools/tmnt_pc_material_probe.cpp` prints counts
-only and writes no asset files. Reproduce its scan with:
+materials or textures.
+
+The material probe now also inspects groups from locally linked geometry and
+supported local type-4 packs. Among 12,294 GAO-linked geometry/pack candidates accepted by both bounded readers,
+33,930 group slot words were observed. A provisional zero-based array lookup was
+numerically in range for 33,691 groups (239 were out of range); a one-based lookup
+would apply to 29,390 nonzero groups. Following the zero-based candidate keys
+through the observed type-5 → 60-byte → 1,028-byte chain yielded 4,529 terminal
+references, versus 3,501 under the one-based alternative. Comparing exact
+(resource index, key) pairs with the indexed-texture subset found 884 zero-based
+candidate descriptor records and 854 palette records also present in parsed
+indexed textures; the one-based alternative matched 619 descriptor and 608
+palette records. This favors the zero-based lookup as a useful candidate, but
+these are aggregate structural links, not proof of visual assignment or that
+every group belongs to the displayed scene. The reader stores only a
+`candidateMaterialKey`; texture sampling, channel order, and visual fidelity
+remain unverified. The new `tools/tmnt_pc_material_probe.cpp` prints counts only
+and writes no asset files. Reproduce its scan with:
 
 ```sh
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
@@ -193,10 +213,11 @@ zlib/gzip/DEFLATE/bzip2/XZ/LZMA streams were found in that candidate sample.
 zero (1,562 of 3,950 type-4 records matched this shape in the scan); a type-5,
 version-9, 71-byte record; and a 60-byte candidate with a matching first word.
 Other shapes remain opaque. The 71-byte body is retained verbatim, and only the
-observed reference words at offsets 67 and 56 are exposed; this reader is not
-yet connected to the viewer. It does not promote field labels into an asserted
-format specification. Host tests cover truncation, invalid versions, wrong
-keys, and excessive counts.
+observed reference words at offsets 67 and 56 are exposed. The static scene
+reader uses only the bounded type-4 key array to attach provisional candidate
+keys to in-range geometry groups; no material record or texture is rendered.
+This does not promote field labels into an asserted format specification. Host
+tests cover truncation, invalid versions, wrong keys, and excessive counts.
 
 Synthetic malformed-input and transform tests live in
 `tests/test_tmnt_pc_geometry_reader.cpp`; they verify that UV values, source
@@ -210,4 +231,4 @@ unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry and indexed-texture parsing support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; the new reader's raw indices and palette bytes are not connected to UV/material groups or GLES. `.wow` world membership/visibility and a complete level are not established. Material assignment, textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to preserve and validate PC UV/material-group links, establish palette channel order against direct PC evidence, connect a bounded textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture parsing support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are not connected to GLES, and the `candidateMaterialKey` link has not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to validate the candidate key mapping against an actual PC preview, establish palette channel order from direct PC evidence, connect a bounded textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.

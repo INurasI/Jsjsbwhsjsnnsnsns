@@ -1,6 +1,7 @@
 #include "tmnt_pc_scene_reader.h"
 
 #include "tmnt_pc_geometry_reader.h"
+#include "tmnt_pc_material_reader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -175,6 +176,7 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             return found != byKey.end() && found->second.size() == 1 ? found->second.front() : nullptr;
         };
         TmntPcGeometryReader geometryReader;
+        TmntPcMaterialReader materialReader;
         for (const auto& objectEntry : entries) {
             if (objectEntry.type != kGaoType || objectEntry.payloadSize < kGaoHeaderBytes) continue;
             const uint8_t* object = decodedEntries + objectEntry.payloadOffset;
@@ -194,7 +196,8 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             if (geometryKey == 0xffffffffu || materialKey == 0) continue;
             const TmntPcFileEntry* geometryEntry = unique(geometryKey);
             if (!geometryEntry || geometryEntry->type != TmntPcGeometryReader::kPayloadType) continue;
-            const bool materialUniqueLocally = unique(materialKey) != nullptr;
+            const TmntPcFileEntry* materialEntry = unique(materialKey);
+            const bool materialUniqueLocally = materialEntry != nullptr;
 
             float matrix[16]{};
             if (!readPlacement(object, objectBytes, nameBytes, flags, matrix)) continue;
@@ -208,6 +211,26 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                       sourceMesh, geometryDiagnostics, geometryError)) {
                 ++diagnostics.rejectedGeometry;
                 continue;
+            }
+            if (materialEntry &&
+                materialEntry->type == TmntPcMaterialReader::kMaterialPackType) {
+                std::vector<uint32_t> materialKeys;
+                std::string materialError;
+                if (materialReader.parseMaterialPack(
+                        decodedEntries + materialEntry->payloadOffset,
+                        materialEntry->payloadSize, materialKeys, materialError)) {
+                    ++diagnostics.supportedMaterialPacks;
+                    for (auto& group : sourceMesh.geometryGroups) {
+                        const uint32_t slot = static_cast<uint32_t>(group.sourceMaterialSlot);
+                        if (slot < materialKeys.size()) {
+                            group.candidateMaterialKey = materialKeys[slot];
+                            group.hasCandidateMaterialKey = true;
+                            ++diagnostics.groupMaterialKeysCandidateResolved;
+                        } else {
+                            ++diagnostics.groupMaterialKeysCandidateUnresolved;
+                        }
+                    }
+                }
             }
             if (sourceMesh.vertices.empty() ||
                 sourceMesh.vertices.size() / 6 > kMaxExpandedVertices - combinedMesh.vertices.size() / 6) {

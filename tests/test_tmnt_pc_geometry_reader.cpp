@@ -122,7 +122,11 @@ static void testScene() {
     std::vector<uint8_t> stream;
     appendEntry(stream, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
     appendEntry(stream, kGeometryKey, geometryPayload());
-    appendEntry(stream, kMaterialKey, std::vector<uint8_t>{4,0,0,0,0xaa});
+    std::vector<uint8_t> materialPack(16, 0);
+    set32(materialPack, 0, 4);
+    set32(materialPack, 8, 1);
+    set32(materialPack, 12, 0x12345678);
+    appendEntry(stream, kMaterialKey, materialPack);
 
     TmntPcSceneReader reader;
     ObjMesh mesh;
@@ -135,9 +139,27 @@ static void testScene() {
     assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
     assert(mesh.textureCoordinates.size() == 3);
     assert(mesh.geometryGroups.size() == 1 && mesh.geometryGroups[0].sourceMaterialSlot == 0);
+    assert(mesh.geometryGroups[0].hasCandidateMaterialKey);
+    assert(mesh.geometryGroups[0].candidateMaterialKey == 0x12345678);
+    assert(diagnostics.supportedMaterialPacks == 1);
+    assert(diagnostics.groupMaterialKeysCandidateResolved == 1);
     assert(mesh.boundsMin[0] == 10 && mesh.boundsMax[0] == 11);
     assert(mesh.boundsMin[1] == 20 && mesh.boundsMax[1] == 21);
     assert(mesh.boundsMin[2] == 30 && mesh.boundsMax[2] == 30);
+
+    // A slot outside the supported zero-based key-array range remains raw only.
+    auto outOfRangeGeometry = geometryPayload();
+    set32(outOfRangeGeometry, 108, 1);
+    std::vector<uint8_t> outOfRangeStream;
+    appendEntry(outOfRangeStream, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(outOfRangeStream, kGeometryKey, outOfRangeGeometry);
+    appendEntry(outOfRangeStream, kMaterialKey, materialPack);
+    assert(reader.decodeStaticGeometry(outOfRangeStream.data(), outOfRangeStream.size(),
+                                       mesh, diagnostics, error));
+    assert(mesh.geometryGroups.size() == 1);
+    assert(mesh.geometryGroups[0].sourceMaterialSlot == 1);
+    assert(!mesh.geometryGroups[0].hasCandidateMaterialKey);
+    assert(diagnostics.groupMaterialKeysCandidateUnresolved == 1);
 
     // An unresolved key must not be reinterpreted as geometry.
     set32(stream, 12 + (13 + 122), 0xdeadbeef);
@@ -153,6 +175,8 @@ static void testScene() {
                                        mesh, diagnostics, error));
     assert(diagnostics.renderedObjects == 1);
     assert(diagnostics.materialReferencesUnresolvedLocally == 1);
+    assert(mesh.geometryGroups.size() == 1);
+    assert(!mesh.geometryGroups[0].hasCandidateMaterialKey);
 }
 
 int main() {

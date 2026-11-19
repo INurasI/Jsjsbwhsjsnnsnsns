@@ -2,6 +2,7 @@
 #include "resources/tmnt_pc_file_entry_reader.h"
 #include "resources/tmnt_pc_material_reader.h"
 #include "resources/tmnt_pc_indexed_texture_reader.h"
+#include "resources/tmnt_pc_geometry_reader.h"
 #include "resources/tmnt_pc_resource_decoder.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <set>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -34,6 +36,19 @@ struct MaterialUse {
     uint32_t key = 0;
     uint32_t resourceIndex = 0;
 };
+struct GroupSlotTraceCounts {
+    size_t materialRecords = 0;
+    size_t definitionCandidates = 0;
+    size_t terminalCandidates = 0;
+    size_t ambiguousMaterialKeys = 0;
+    size_t ambiguousDefinitionKeys = 0;
+    size_t ambiguousTerminalKeys = 0;
+    std::set<uint32_t> distinctMaterialKeys;
+    std::set<uint32_t> distinctDefinitionKeys;
+    std::set<uint32_t> distinctTerminalKeys;
+    std::set<std::pair<uint32_t, uint32_t>> definitionRecordsByResource;
+    std::set<std::pair<uint32_t, uint32_t>> terminalRecordsByResource;
+};
 struct Counts {
     size_t resourcesDecoded = 0;
     size_t fileEntryStreams = 0;
@@ -50,6 +65,11 @@ struct Counts {
     size_t indexedTextureAttempts = 0;
     size_t indexedTexturesParsed = 0;
     uint64_t indexedTextureBytes = 0;
+    size_t uniqueGeometryPackLinks = 0;
+    size_t geometryParseAccepts = 0;
+    size_t groupSlotsObserved = 0;
+    size_t groupSlotsWithinPack = 0;
+    size_t groupSlotsOutsidePack = 0;
     size_t ambiguousMaterialKeys = 0;
     size_t ambiguousDefinitionKeys = 0;
     size_t ambiguousTerminalKeys = 0;
@@ -107,9 +127,15 @@ int main(int argc, char** argv) {
     std::map<uint32_t, std::vector<IndexedRecord>> recordsByKey;
     std::map<uint32_t, std::vector<IndexedRecord>> selfKeyRecords;
     std::vector<MaterialUse> materialUses;
+    std::vector<MaterialUse> zeroBasedGroupSlotUses;
+    std::vector<MaterialUse> oneBasedGroupSlotUses;
     std::set<uint32_t> indexedTextureKeys;
+    std::map<uint32_t, uint32_t> indexedTexturePaletteKeys;
+    std::set<std::pair<uint32_t, uint32_t>> indexedTextureRecordsByResource;
+    std::set<std::pair<uint32_t, uint32_t>> indexedPaletteRecordsByResource;
     size_t indexedRecordCount = 0;
     tmnt::resources::TmntPcMaterialReader materialReader;
+    tmnt::resources::TmntPcGeometryReader geometryReader;
     tmnt::resources::TmntPcIndexedTextureReader indexedTextureReader;
     tmnt::resources::TmntPcResourceDecoder decoder;
     tmnt::resources::TmntPcFileEntryReader fileEntryReader;
@@ -164,9 +190,11 @@ int main(int argc, char** argv) {
             const uint64_t linkOffset = static_cast<uint64_t>(nameBytes) + 122 +
                 ((flags & kExtendedLinkFlag) != 0 ? 24 : 0);
             if (linkOffset + 8 > objectEntry.payloadSize) continue;
+            const uint32_t geometryKey = readU32(object + linkOffset);
             const uint32_t materialKey = readU32(object + linkOffset + 4);
             if (materialKey == 0 || materialKey == 0xffffffffu) continue;
             ++counts.version13Gaos;
+            const auto* geometryEntry = localUnique(geometryKey);
             const auto* packEntry = localUnique(materialKey);
             if (!packEntry) continue;
             ++counts.localUniqueMaterialKeys;
@@ -176,6 +204,40 @@ int main(int argc, char** argv) {
             if (!materialReader.parseMaterialPack(decoded.data() + packEntry->payloadOffset,
                                                   packEntry->payloadSize, keys, packError)) continue;
             ++counts.supportedMaterialPacks;
+            if (geometryEntry && geometryEntry->type == tmnt::resources::TmntPcGeometryReader::kPayloadType) {
+                ++counts.uniqueGeometryPackLinks;
+                tmnt::resources::ObjMesh geometryMesh;
+                tmnt::resources::TmntPcGeometryDiagnostics geometryDiagnostics;
+                std::string geometryError;
+                if (geometryReader.parse(decoded.data() + geometryEntry->payloadOffset,
+                                         geometryEntry->payloadSize, geometryMesh,
+                                         geometryDiagnostics, geometryError)) {
+                    ++counts.geometryParseAccepts;
+                    // Compare both index conventions; only the zero-based candidate
+                    // is later attached to the scene mesh, and neither is visual proof.
+                    for (const auto& group : geometryMesh.geometryGroups) {
+                        ++counts.groupSlotsObserved;
+                        const uint32_t sourceSlot = static_cast<uint32_t>(group.sourceMaterialSlot);
+                        if (sourceSlot < keys.size()) {
+                            ++counts.groupSlotsWithinPack;
+                            if (zeroBasedGroupSlotUses.size() >= kMaxMaterialKeyReferences) {
+                                std::cerr << "aggregate zero-based group-slot count exceeds probe limit\n";
+                                return 1;
+                            }
+                            zeroBasedGroupSlotUses.push_back({keys[sourceSlot], archiveEntry.index});
+                        } else {
+                            ++counts.groupSlotsOutsidePack;
+                        }
+                        if (sourceSlot > 0 && sourceSlot <= keys.size()) {
+                            if (oneBasedGroupSlotUses.size() >= kMaxMaterialKeyReferences) {
+                                std::cerr << "aggregate one-based group-slot count exceeds probe limit\n";
+                                return 1;
+                            }
+                            oneBasedGroupSlotUses.push_back({keys[sourceSlot - 1], archiveEntry.index});
+                        }
+                    }
+                }
+            }
             if (keys.size() > kMaxMaterialKeyReferences - materialUses.size()) {
                 std::cerr << "aggregate material-key count exceeds probe limit\n";
                 return 1;
@@ -215,6 +277,9 @@ int main(int argc, char** argv) {
             ++counts.indexedTexturesParsed;
             counts.indexedTextureBytes += texture.indices.size();
             indexedTextureKeys.insert(textureKey);
+            indexedTexturePaletteKeys[textureKey] = texture.paletteKey;
+            indexedTextureRecordsByResource.insert({archiveEntry.index, textureKey});
+            indexedPaletteRecordsByResource.insert({archiveEntry.index, texture.paletteKey});
         }
     }
 
@@ -238,6 +303,59 @@ int main(int argc, char** argv) {
         ambiguous = true;
         return nullptr;
     };
+
+    const auto traceGroupSlotUses = [&](const std::vector<MaterialUse>& uses,
+                                        GroupSlotTraceCounts& trace) {
+        for (const auto& use : uses) {
+            bool ambiguous = false;
+            const IndexedRecord* material =
+                resolveInResourceThenUnique(recordsByKey, use.key, use.resourceIndex, ambiguous);
+            if (!material) {
+                if (ambiguous) ++trace.ambiguousMaterialKeys;
+                continue;
+            }
+            if (material->type != tmnt::resources::TmntPcMaterialReader::kMaterialRecordType ||
+                material->payloadBytes != tmnt::resources::TmntPcMaterialReader::kMaterialRecordBytes)
+                continue;
+            tmnt::resources::TmntPcMaterialRecord parsedMaterial;
+            std::string parseError;
+            if (!materialReader.parseMaterialRecord(material->prefix.data(), material->payloadBytes,
+                                                    parsedMaterial, parseError)) continue;
+            ++trace.materialRecords;
+            trace.distinctMaterialKeys.insert(use.key);
+
+            const IndexedRecord* definition = resolveInResourceThenUnique(
+                selfKeyRecords, parsedMaterial.observedReferenceKey, material->resourceIndex, ambiguous);
+            if (!definition) {
+                if (ambiguous) ++trace.ambiguousDefinitionKeys;
+                continue;
+            }
+            if (definition->type != definition->key || definition->payloadBytes !=
+                tmnt::resources::TmntPcMaterialReader::kLinked60ByteCandidateBytes) continue;
+            tmnt::resources::TmntPcLinked60ByteCandidate parsedDefinition;
+            if (!materialReader.parseLinked60ByteCandidate(definition->prefix.data(),
+                    definition->payloadBytes, parsedMaterial.observedReferenceKey,
+                    parsedDefinition, parseError)) continue;
+            ++trace.definitionCandidates;
+            trace.distinctDefinitionKeys.insert(parsedDefinition.key);
+            trace.definitionRecordsByResource.insert({definition->resourceIndex, parsedDefinition.key});
+
+            const IndexedRecord* terminal = resolveInResourceThenUnique(
+                selfKeyRecords, parsedDefinition.trailingReferenceKey, definition->resourceIndex, ambiguous);
+            if (!terminal) {
+                if (ambiguous) ++trace.ambiguousTerminalKeys;
+                continue;
+            }
+            if (terminal->type != terminal->key || terminal->payloadBytes != 1028 ||
+                readU32(terminal->prefix.data()) != terminal->key) continue;
+            ++trace.terminalCandidates;
+            trace.distinctTerminalKeys.insert(terminal->key);
+            trace.terminalRecordsByResource.insert({terminal->resourceIndex, terminal->key});
+        }
+    };
+    GroupSlotTraceCounts zeroBasedTrace, oneBasedTrace;
+    traceGroupSlotUses(zeroBasedGroupSlotUses, zeroBasedTrace);
+    traceGroupSlotUses(oneBasedGroupSlotUses, oneBasedTrace);
 
     std::set<uint32_t> uniqueMaterialKeys, uniqueDefinitionKeys, uniqueTerminalKeys;
     for (const auto& use : materialUses) {
@@ -293,11 +411,63 @@ int main(int argc, char** argv) {
             ++counts.terminalCandidatesLocal;
     }
 
+    const auto matchingKeys = [](const std::set<uint32_t>& candidates,
+                                 const std::set<uint32_t>& known) {
+        size_t matches = 0;
+        for (const uint32_t key : candidates) if (known.count(key)) ++matches;
+        return matches;
+    };
+    const auto matchingRecords = [](const std::set<std::pair<uint32_t, uint32_t>>& candidates,
+                                    const std::set<std::pair<uint32_t, uint32_t>>& known) {
+        size_t matches = 0;
+        for (const auto& record : candidates) if (known.count(record)) ++matches;
+        return matches;
+    };
+    std::set<uint32_t> indexedPaletteKeys;
+    for (const auto& item : indexedTexturePaletteKeys) indexedPaletteKeys.insert(item.second);
+    const size_t zeroBasedTextureKeyMatches =
+        matchingKeys(zeroBasedTrace.distinctDefinitionKeys, indexedTextureKeys);
+    const size_t oneBasedTextureKeyMatches =
+        matchingKeys(oneBasedTrace.distinctDefinitionKeys, indexedTextureKeys);
+    const size_t zeroBasedPaletteKeyMatches =
+        matchingKeys(zeroBasedTrace.distinctTerminalKeys, indexedPaletteKeys);
+    const size_t oneBasedPaletteKeyMatches =
+        matchingKeys(oneBasedTrace.distinctTerminalKeys, indexedPaletteKeys);
+    const size_t zeroBasedTextureRecordMatches =
+        matchingRecords(zeroBasedTrace.definitionRecordsByResource, indexedTextureRecordsByResource);
+    const size_t oneBasedTextureRecordMatches =
+        matchingRecords(oneBasedTrace.definitionRecordsByResource, indexedTextureRecordsByResource);
+    const size_t zeroBasedPaletteRecordMatches =
+        matchingRecords(zeroBasedTrace.terminalRecordsByResource, indexedPaletteRecordsByResource);
+    const size_t oneBasedPaletteRecordMatches =
+        matchingRecords(oneBasedTrace.terminalRecordsByResource, indexedPaletteRecordsByResource);
+
     std::cout << "decoded_bin_resources=" << counts.resourcesDecoded
               << " fileentry_pass=" << counts.fileEntryStreams
               << " version13_gaos_with_material_key=" << counts.version13Gaos
               << " local_unique_gao_material_keys=" << counts.localUniqueMaterialKeys
               << " supported_type4_packs=" << counts.supportedMaterialPacks
+              << " unique_geometry_pack_links=" << counts.uniqueGeometryPackLinks
+              << " linked_geometry_parse_accepts=" << counts.geometryParseAccepts
+              << " geometry_group_slots_observed=" << counts.groupSlotsObserved
+              << " group_slot_values_in_zero_based_numeric_range=" << counts.groupSlotsWithinPack
+              << " group_slot_values_outside_zero_based_numeric_range=" << counts.groupSlotsOutsidePack
+              << " zero_based_group_slot_uses=" << zeroBasedGroupSlotUses.size()
+              << " zero_based_group_slot_type5_records=" << zeroBasedTrace.materialRecords
+              << " zero_based_group_slot_60_byte_links=" << zeroBasedTrace.definitionCandidates
+              << " zero_based_group_slot_1028_byte_links=" << zeroBasedTrace.terminalCandidates
+              << " one_based_group_slot_uses=" << oneBasedGroupSlotUses.size()
+              << " one_based_group_slot_type5_records=" << oneBasedTrace.materialRecords
+              << " one_based_group_slot_60_byte_links=" << oneBasedTrace.definitionCandidates
+              << " one_based_group_slot_1028_byte_links=" << oneBasedTrace.terminalCandidates
+              << " zero_based_group_slot_keys_matching_parsed_indexed_textures=" << zeroBasedTextureKeyMatches
+              << " one_based_group_slot_keys_matching_parsed_indexed_textures=" << oneBasedTextureKeyMatches
+              << " zero_based_group_slot_palettes_matching_parsed_indexed_textures=" << zeroBasedPaletteKeyMatches
+              << " one_based_group_slot_palettes_matching_parsed_indexed_textures=" << oneBasedPaletteKeyMatches
+              << " zero_based_group_slot_exact_resource_texture_matches=" << zeroBasedTextureRecordMatches
+              << " one_based_group_slot_exact_resource_texture_matches=" << oneBasedTextureRecordMatches
+              << " zero_based_group_slot_exact_resource_palette_matches=" << zeroBasedPaletteRecordMatches
+              << " one_based_group_slot_exact_resource_palette_matches=" << oneBasedPaletteRecordMatches
               << " pack_key_references=" << counts.packKeyReferences
               << " type5_records_resolved=" << counts.materialRecordsResolved
               << " distinct_type5_keys=" << uniqueMaterialKeys.size()

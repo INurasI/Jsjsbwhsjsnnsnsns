@@ -14,6 +14,9 @@ struct TmntPcSceneDiagnostics {
     size_t version13Objects = 0;
     size_t linkedObjects = 0;
     size_t materialReferencesUnresolvedLocally = 0;
+    size_t supportedMaterialPacks = 0;
+    size_t groupMaterialKeysCandidateResolved = 0;
+    size_t groupMaterialKeysCandidateUnresolved = 0;
     size_t renderedObjects = 0;
     size_t rejectedGeometry = 0;
     uint64_t triangles = 0;
@@ -24,10 +27,11 @@ struct TmntPcSceneDiagnostics {
  * Conservative static-geometry assembler for decoded TMNT PC resource streams.
  * It only draws version-13 GAOs whose bounded candidate geometry link resolves
  * uniquely to a type-1 revision-13 geometry record and whose 4x4 placement is
- * finite and affine. The companion material key may live in another resource;
- * it is counted when unresolved locally but never interpreted. Materials, textures, scene
- * membership, animated objects, collision, world/gameplay logic, and unknown
- * GAO/geometry fields are intentionally not interpreted.
+ * finite and affine. For a locally unique supported type-4 pack, it attaches a
+ * provisional zero-based group-slot-to-key candidate to each in-range group;
+ * corpus links support this lookup but do not prove visual material assignment.
+ * It does not render materials/textures or infer scene membership, animated
+ * objects, collision, world/gameplay logic, or unknown GAO/geometry fields.
  */
 class TmntPcSceneReader {
 public:
