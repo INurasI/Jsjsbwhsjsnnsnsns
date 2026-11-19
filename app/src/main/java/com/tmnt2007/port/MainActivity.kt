@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var folderProgressBar: ProgressBar
     private lateinit var folderProgressText: TextView
     private lateinit var homeLayout: LinearLayout
+    private lateinit var toolsLayout: LinearLayout
+    private var selectedTrainingTurtle = 0
     private var gameSurface: NativeGameSurface? = null
     private var gameControls: NativeControlsOverlay? = null
     private var folderScanInProgress = false
@@ -853,8 +855,9 @@ class MainActivity : ComponentActivity() {
 
         reportView = TextView(this).apply {
             text = """
-                TMNT (2007) — нативный Android-порт Windows PC-релиза
-                Активная цель — PC; PS2 не входит в scope. Играбельного PC-порта пока нет.
+                TMNT (2007) — нативный тренировочный прототип Android
+                Демо-сцена работает с собственной тестовой моделью; оригинальные меню, модель и уровни PC-игры пока не декодированы.
+                Импорт PC OBJ и анализ пользовательской папки доступны ниже. PS2-форматы — отдельный экспериментальный путь.
 
                 $version
 
@@ -987,7 +990,7 @@ class MainActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply {
             addView(reportView)
         }
-        homeLayout = LinearLayout(this).apply {
+        toolsLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
             addView(folderAnalysisButton)
@@ -1004,6 +1007,99 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ))
         }
+
+        fun menuButton(label: String, primary: Boolean = false, action: () -> Unit) =
+            Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = if (primary) 18f else 15f
+                setTextColor(Color.WHITE)
+                minHeight = (58 * resources.displayMetrics.density).toInt()
+                setPadding(20, 10, 20, 10)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    if (primary) Color.rgb(38, 129, 70) else Color.rgb(37, 62, 50)
+                )
+                setOnClickListener { action() }
+            }
+
+        val turtleNames = arrayOf("Лео · синяя", "Микки · оранжевая", "Дон · фиолетовая", "Раф · красная")
+        val pickTurtleButton = menuButton("ВЫБРАТЬ ЧЕРЕПАШКУ") {
+            AlertDialog.Builder(this)
+                .setTitle("Тестовый персонаж")
+                .setItems(turtleNames) { _, which -> selectedTrainingTurtle = which }
+                .show()
+        }
+        val toolsBackButton = Button(this).apply {
+            text = "← Главное меню"
+            setOnClickListener { setContentView(homeLayout) }
+        }
+        toolsLayout.addView(toolsBackButton, 0)
+
+        val menuContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(24, 30, 24, 28)
+            addView(TextView(this@MainActivity).apply {
+                text = "TMNT"
+                textSize = 48f
+                letterSpacing = 0.10f
+                typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+                setTextColor(Color.rgb(202, 232, 93))
+                gravity = android.view.Gravity.CENTER
+                setShadowLayer(10f, 0f, 3f, Color.rgb(12, 30, 18))
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(TextView(this@MainActivity).apply {
+                text = "2007  ·  НАТИВНЫЙ ТРЕНИРОВОЧНЫЙ ПРОТОТИП"
+                textSize = 12f
+                letterSpacing = 0.06f
+                setTextColor(Color.rgb(211, 191, 124))
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, 0, 0, 28)
+            })
+            addView(menuButton("НАЧАТЬ ТРЕНИРОВКУ", primary = true) {
+                val loaded = try { nativeGameLoadTrainingTurtle(selectedTrainingTurtle) }
+                    catch (e: UnsatisfiedLinkError) {
+                        Log.e(TAG, "Native training character is unavailable", e)
+                        false
+                    }
+                if (loaded) showOriginalMeshViewer(trainingDemo = true)
+                else Toast.makeText(this@MainActivity, "Не удалось создать нативную тестовую модель", Toast.LENGTH_LONG).show()
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * resources.displayMetrics.density).toInt() })
+            addView(pickTurtleButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * resources.displayMetrics.density).toInt() })
+            addView(menuButton("ЗАГРУЗИТЬ СВОЮ OBJ-МОДЕЛЬ") {
+                pickOriginalObj.launch(arrayOf("*/*"))
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * resources.displayMetrics.density).toInt() })
+            addView(menuButton("ФАЙЛЫ И ИНСТРУМЕНТЫ") {
+                setContentView(toolsLayout)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(TextView(this@MainActivity).apply {
+                text = "Встроенная черепашка — оригинальная тестовая геометрия порта.\nОригинальные PC-модель, текстуры и меню игры ещё не декодированы."
+                textSize = 12f
+                setTextColor(Color.rgb(181, 199, 185))
+                gravity = android.view.Gravity.CENTER
+                setPadding(10, 28, 10, 0)
+            })
+        }
+        homeLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(10, 26, 20))
+            addView(ScrollView(this@MainActivity).apply {
+                isFillViewport = true
+                addView(menuContent)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+        }
         setContentView(homeLayout)
 
         val dm = resources.displayMetrics
@@ -1014,7 +1110,7 @@ class MainActivity : ComponentActivity() {
         catch (e: UnsatisfiedLinkError) { Log.e(TAG, "nativeInit failed", e) }
     }
 
-    private fun showOriginalMeshViewer() {
+    private fun showOriginalMeshViewer(trainingDemo: Boolean = false) {
         recordDiagnosticEvent("Native GLES viewer opened")
         nativeInputReset()
         latestFpsSample = Float.NaN
@@ -1067,6 +1163,7 @@ class MainActivity : ComponentActivity() {
         val candidateClipCount = nativeGameGetCandidateAnimationClipCount()
         var candidateAnimationVisible = false
         val bindSkinToggle = Button(this).apply {
+            visibility = if (trainingDemo) View.GONE else View.VISIBLE
             isEnabled = bindSkinDelta >= 0f
             text = if (isEnabled) "CPU skin: выкл." else "CPU skin: недоступно"
             setOnClickListener {
@@ -1081,6 +1178,7 @@ class MainActivity : ComponentActivity() {
         nativeGameSetBindSkinning(false)
         var skeletonVisible = false
         val skeletonToggle = Button(this).apply {
+            visibility = if (trainingDemo) View.GONE else View.VISIBLE
             text = "Скелет: выкл."
             setOnClickListener {
                 skeletonVisible = !skeletonVisible
@@ -1091,6 +1189,7 @@ class MainActivity : ComponentActivity() {
         nativeGameSetSkeletonOverlay(false)
         nativeGameSetCandidateAnimation(false)
         val candidateAnimationToggle = Button(this).apply {
+            visibility = if (trainingDemo) View.GONE else View.VISIBLE
             isEnabled = candidateClipCount > 0
             text = if (isEnabled) "EVE candidate: выкл. ($candidateClipCount)" else "EVE candidate: недоступно"
             setOnClickListener {
@@ -1099,6 +1198,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val candidateClipButton = Button(this).apply {
+            visibility = if (trainingDemo) View.GONE else View.VISIBLE
             isEnabled = candidateClipCount > 1
             text = if (candidateClipCount > 0) "Следующий клип (1/$candidateClipCount)" else "Клипы недоступны"
             setOnClickListener {
@@ -1110,7 +1210,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val buildStamp = TextView(this).apply {
-            text = "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"
+            text = if (trainingDemo) "TMNT · НАТИВНАЯ ТРЕНИРОВКА" else "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"
             setTextColor(Color.WHITE)
             textSize = 11f
             setPadding(8, 5, 8, 5)
@@ -2061,6 +2161,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeRender()
     external fun nativeRendererInfo(): String
     external fun nativeGameSurfaceCreated()
+    external fun nativeGameLoadTrainingTurtle(variant: Int): Boolean
     external fun nativeGameSetSkeletonOverlay(enabled: Boolean)
     external fun nativeGameSetBindSkinning(enabled: Boolean): Boolean
     external fun nativeGameGetBindSkinningMaxDelta(): Float
