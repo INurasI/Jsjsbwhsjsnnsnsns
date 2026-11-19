@@ -1,0 +1,25 @@
+{
+  "compared": 192,
+  "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
+  "crashed": [],
+  "excluded_by_rule": {
+    "call/branch/trap/coprocessor in body": 1606,
+    "guest bytes are not straight-line to a plain ret": 143,
+    "store through a register-indirect address": 37
+  },
+  "functions_selected": 32,
+  "functions_that_crashed_the_host": 0,
+  "functions_writing_memory": 5,
+  "host_results": 192,
+  "lifted_functions_scanned": 1818,
+  "match_rate_pct": 100.0,
+  "mismatch_sample": [],
+  "mismatches": 0,
+  "note": "straight-line lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage",
+  "seeded": true,
+  "seeded_words": 204,
+  "skip_reasons": {},
+  "skipped": 0,
+  "stores_allowed": true,
+  "tests_generated": 192
+}

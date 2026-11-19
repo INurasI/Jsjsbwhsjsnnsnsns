@@ -1,0 +1,194 @@
+{
+  "compared": 192,
+  "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
+  "crashed": [],
+  "excluded_by_rule": {
+    "call/branch/trap/coprocessor in body": 1606,
+    "guest bytes are not straight-line to a plain ret": 143,
+    "store through a register-indirect address": 37
+  },
+  "functions_selected": 32,
+  "functions_that_crashed_the_host": 0,
+  "functions_writing_memory": 5,
+  "host_results": 192,
+  "lifted_functions_scanned": 1818,
+  "match_rate_pct": 96.88,
+  "mismatch_sample": [
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x639b010f",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x42d487c",
+        "0x8f8af8",
+        "0x156611c",
+        "0x50fbf60",
+        "0x2614400",
+        "0x52cbdec",
+        "0x5092b4"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 0,
+      "writes": 1
+    },
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x655f01af",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x1277680",
+        "0x31aab28",
+        "0x34b1c48",
+        "0xa9c670",
+        "0x3fe24dc",
+        "0x957510",
+        "0x5818a98"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 1,
+      "writes": 1
+    },
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x4d9501d5",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x6d3a28",
+        "0x1ee74c0",
+        "0xa08b34",
+        "0x1859554",
+        "0x37b1c50",
+        "0x312a7e8",
+        "0x597c454"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 2,
+      "writes": 1
+    },
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x6890011f",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x5505cb0",
+        "0xed58b0",
+        "0x3eae038",
+        "0x1f2c664",
+        "0x188035c",
+        "0x15e8444",
+        "0x4bbbac0"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 3,
+      "writes": 1
+    },
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x71fd0105",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x346303c",
+        "0x3f23b18",
+        "0x4c8123c",
+        "0x2500e58",
+        "0x424213c",
+        "0xaaf234",
+        "0x91eed8"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 4,
+      "writes": 1
+    },
+    {
+      "args": [],
+      "differing": {
+        "dump[0x1504484]": [
+          "0x5d9601eb",
+          "0x1"
+        ]
+      },
+      "func": "0x6614d0",
+      "insns": 2,
+      "regs": [
+        "0x3cb8d58",
+        "0x16036a0",
+        "0x3beaf98",
+        "0x2a489fc",
+        "0x1f40c48",
+        "0x416bca4",
+        "0x14b1938"
+      ],
+      "seeds": [
+        "0x1504480",
+        "0x1504484",
+        "0x1504488",
+        "0x150448c"
+      ],
+      "test": 5,
+      "writes": 1
+    }
+  ],
+  "mismatches": 6,
+  "note": "straight-line lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage",
+  "seeded": true,
+  "seeded_words": 204,
+  "skip_reasons": {},
+  "skipped": 0,
+  "stores_allowed": true,
+  "tests_generated": 192
+}

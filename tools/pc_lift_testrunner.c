@@ -1,24 +1,40 @@
 /*
- * pc_lift_testrunner.c — drive lifted functions with explicit guest state and dump results.
+ * pc_lift_testrunner.c — drive lifted functions with an explicit guest state and dump results.
  *
  * Companion to tools/pc_lift_emu_diff.py. Each line of the input CSV is
  *
- *   func_va,test_index,nargs,a0..aN,eax,ecx,edx,esp,ebx,ebp,esi,edi[,seed_addr,seed_val]...
+ *   func_va,test_index,nargs,a0..aN,eax,ecx,edx,esp,ebx,ebp,esi,edi,nseed,(addr,val)*nseed,ndump,addr*ndump
  *
- * Trailing `addr,value` pairs are written into guest memory (MEM32) immediately before the call.
- * That is what gives a differential test signal for functions whose only job is to read an
- * absolute data word: without it both sides read whatever happens to be in the image (usually 0)
- * and agreement would be vacuous.
+ * (hex/decimal accepted). Semantics chosen so a lifted run and an emulated run of the guest's
+ * own bytes see the *same* machine:
  *
- * (hex/decimal accepted). The `esp` column is advisory: the runner takes its own guest stack
- * block from the guest heap so the frame is always writable, pushes the args and a
- * RECOMP_RETADDR sentinel there, and calls the function directly. The runner sets the guest register
- * file, calls the lifted function directly, and writes
+ *   - registers are written into the runtime register file;
+ *   - `esp` is the entry ESP, i.e. [esp] is the return address and [esp+4*(i+1)] the i-th
+ *     argument — exactly what RECOMP_CALL leaves behind. If it is unusable (0, unaligned,
+ *     unreasonably small) the runner carves its own block from the guest heap instead;
+ *   - the stack page(s) around esp are preloaded with a fixed pattern (see STACK_PATTERN) so a
+ *     body that reads or writes [esp+k] has the same input bytes as the emulated one;
+ *   - `seed_addr/seed_val` pairs are written into guest memory (MEM32) after that preload and
+ *     before the call, which is what gives a differential signal for functions that only read an
+ *     absolute data word (that word is 0 in the image, so unseeded agreement would be vacuous);
+ *   - `dump_addr` words are read back after the call and appended to the result line, giving
+ *     store-shaped functions an observable result beyond EAX.
  *
- *   func_va,test_index,eax_after,esp_after
+ * Output CSV, one line per test:
  *
- * to the output CSV. Nothing is emulated and the Windows binary is never executed: the code
- * under test is the lifted host C.
+ *   func_va,test_index,eax,esp_delta,ecx,edx,ebx,ebp,esi,edi[,dump0,dump1,...]
+ *
+ * The whole visible guest state is reported, not just EAX: the lift writes registers straight
+ * into g_ecx/g_ebx/..., so a translation that forgets (or invents) a register write shows up as
+ * a difference even when EAX happens to agree.
+ *
+ * Nothing here emulates x86 and the Windows binary is never executed: the code that runs is the
+ * lifted host C, invoked directly through recomp_lookup() because hle_call_guest() resets the
+ * register file on entry (see the trap note in docs/PC_RECOMPILATION_STATUS.md). Reading the
+ * whole register file after the call is valid for this build: the spine is compiled with
+ * RECOMP_GENERATED_CODE but without RECOMP_LOCAL_REGS, so `eax`/`ecx`/... in a lifted body alias
+ * g_eax/g_ecx/... directly. With RECOMP_LOCAL_REGS only the values flushed by RECOMP_REGS_OUT at
+ * an exit would be observable.
  *
  * Build next to the rebuilt spine object:
  *   FLAGS="-O1 -std=gnu11 -DRECOMP_GENERATED_CODE -I<pcrecomp>/runtime/recomp32 \
@@ -38,8 +54,17 @@
 #include "recomp_types.h"
 
 #define MAX_ARGS 32
-#define MAX_SEEDS 8
-#define MAX_FIELDS (3 + MAX_ARGS + 8 + 2 * MAX_SEEDS)
+#define MAX_SEEDS 64
+#define MAX_DUMPS 64
+#define MAX_FIELDS (3 + MAX_ARGS + 8 + 2 * MAX_SEEDS + MAX_DUMPS)
+
+/* Must match STACK_PATTERN in tools/pc_lift_emu_diff.py, and MEM32(a) = STACK_PATTERN + (a>>2). */
+#define STACK_PATTERN 0xC0FFEE00u
+
+static uint32_t stack_pattern_fill(uint32_t base, uint32_t bytes) {
+    for (uint32_t a = base; a < base + bytes; a += 4u) MEM32(a) = STACK_PATTERN + (a >> 2);
+    return bytes;
+}
 
 int main(int argc, char **argv) {
     if (argc < 4) {
@@ -52,7 +77,7 @@ int main(int argc, char **argv) {
 
     uint32_t stack_base = hle_va(hle_alloc(4096));
     if (!stack_base) { fprintf(stderr, "cannot carve a guest stack\n"); return 4; }
-    uint32_t stack_top = stack_base + 4096u;
+    uint32_t heap_top = stack_base + 4096u;
 
     FILE *in = fopen(argv[2], "r");
     if (!in) { fprintf(stderr, "cannot open %s\n", argv[2]); return 2; }
@@ -66,7 +91,7 @@ int main(int argc, char **argv) {
         if (line[0] == '#' || line[0] == '\n') continue;
         char *fields[MAX_FIELDS] = {0};
         int nf = 0;
-        for (char *t = strtok(line, ","); t && nf < (int)(sizeof fields / sizeof fields[0]); t = strtok(NULL, ","))
+        for (char *t = strtok(line, ",\n"); t && nf < (int)(sizeof fields / sizeof fields[0]); t = strtok(NULL, ",\n"))
             fields[nf++] = t;
         if (nf < 3) { skipped++; continue; }
         uint32_t fva = (uint32_t)strtoul(fields[0], NULL, 0);
@@ -82,29 +107,47 @@ int main(int argc, char **argv) {
         recomp_func_t f = recomp_lookup(fva);
         if (!f) { fprintf(out, "%08X,%d,MISSING,0\n", fva, idx); skipped++; continue; }
 
+        /* explicit counts: without them a trailing dump address is indistinguishable from a
+         * seed address, which silently turns a compared word into a seed write */
+        int pos = 3 + nargs + 8;
+        if (nf < pos + 1) { skipped++; continue; }
+        int nseed = (int)strtol(fields[pos++], NULL, 0);
+        if (nseed < 0 || nseed > MAX_SEEDS || nf < pos + 2 * nseed + 1) { skipped++; continue; }
+        uint32_t seed_addr[MAX_SEEDS], seed_val[MAX_SEEDS];
+        for (int i = 0; i < nseed; i++) {
+            seed_addr[i] = (uint32_t)strtoul(fields[pos + 2 * i], NULL, 0);
+            seed_val[i] = (uint32_t)strtoul(fields[pos + 2 * i + 1], NULL, 0);
+        }
+        pos += 2 * nseed;
+        int ndump = (int)strtol(fields[pos++], NULL, 0);
+        if (ndump < 0 || ndump > MAX_DUMPS || nf < pos + ndump) { skipped++; continue; }
+        uint32_t dump[MAX_DUMPS] = {0};
+        for (int i = 0; i < ndump; i++) dump[i] = (uint32_t)strtoul(fields[pos + i], NULL, 0);
+
         g_eax = regs[0]; g_ecx = regs[1]; g_edx = regs[2];
         g_ebx = regs[4]; g_ebp = regs[5]; g_esi = regs[6]; g_edi = regs[7];
-        /* our own writable guest stack; regs[3] (the CSV esp) is advisory only */
-        g_esp = stack_top - 4u * (uint32_t)(nargs + 2);
-        uint32_t esp0 = g_esp;
 
-        /* stdcall-ish frame: args above the return address, as RECOMP_CALL leaves them */
-        for (int i = nargs - 1; i >= 0; i--) PUSH32(g_esp, args[i]);
-        PUSH32(g_esp, RECOMP_RETADDR);
-        uint32_t esp_at_entry = g_esp;
+        /* Entry ESP: honour the caller's choice when it is usable, else use our own block. */
+        /* NOTE: no local may be named esp/eax/... — recomp_types.h #defines those to g_esp/
+         * g_eax, which would silently rewrite the declaration into a shadowing global. */
+        uint32_t esp_in = regs[3];
+        if (esp_in < img.base || esp_in + 0x1000u > img.base + img.span || (esp_in & 3u))
+            esp_in = heap_top - 4u * (uint32_t)(nargs + 2);
+        g_esp = esp_in;
 
-        /* deterministic pre-state: seed words written right before the call (see header) */
-        uint32_t nseed = ((uint32_t)nf - (3u + (uint32_t)nargs + 8u)) / 2u;
-        if (nseed > MAX_SEEDS) nseed = MAX_SEEDS;
-        for (uint32_t i = 0; i < nseed; i++) {
-            uint32_t a = (uint32_t)strtoul(fields[3 + nargs + 8 + 2 * i], NULL, 0);
-            uint32_t v = (uint32_t)strtoul(fields[3 + nargs + 9 + 2 * i], NULL, 0);
-            MEM32(a) = v;
-        }
+        stack_pattern_fill(esp_in & ~0xFFFu, 0x1000u);
+        MEM32(esp_in) = RECOMP_RETADDR;
+        for (int i = 0; i < nargs; i++) MEM32(esp_in + 4u * (uint32_t)(i + 1)) = args[i];
+
+        for (int i = 0; i < nseed; i++) MEM32(seed_addr[i]) = seed_val[i];
 
         f();
 
-        fprintf(out, "%08X,%d,%08X,%08X\n", fva, idx, g_eax, (uint32_t)(g_esp - esp_at_entry));
+        fprintf(out, "%08X,%d,%08X,%08X,%08X,%08X,%08X,%08X,%08X,%08X",
+                fva, idx, g_eax, (uint32_t)(g_esp - esp_in),
+                g_ecx, g_edx, g_ebx, g_ebp, g_esi, g_edi);
+        for (int i = 0; i < ndump; i++) fprintf(out, ",%08X", MEM32(dump[i]));
+        fputc('\n', out);
         done++;
         if (done % 500 == 0) fprintf(stderr, "[runner] %lu tests\n", done);
     }
