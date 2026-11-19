@@ -683,7 +683,7 @@ class MainActivity : ComponentActivity() {
         }
         val search = EditText(this).apply {
             hint = "Поиск по имени или номеру, например 0708_Jungle"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT
         }
         val count = TextView(this).apply {
