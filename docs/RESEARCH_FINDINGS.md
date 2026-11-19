@@ -4,7 +4,7 @@
 
 **Date:** 2026-11-15
 **Scope:** Native Android port of the Windows PC release; findings combine public sources with bounded inspection of the user's authorized original `turtles.bf`.
-**Status:** The actual PC BIG v42 archive is now verified against its index and CRC, and the observed block decoder/FileEntry framing pass 1,702 original PC `.bin` resources. The PC executable, `.mgb`/`.mft` payloads, world geometry semantics, and on-device rendering remain unverified. Claims below distinguish direct evidence from hypotheses.
+**Status:** The actual PC BIG v42 archive is verified against its index and CRC; bounded block decoding/FileEntry framing passes 1,702 original PC `.bin` resources. A native untextured static-geometry preview now accepts a measured revision-13 subset: on 748 `_wow`-named `.bin` resources, 269 produced preview geometry. PC executable behavior, `.mgb`/`.mft` payloads, world membership/visibility, material/texture rendering, and physical-device operation remain unverified. Claims below distinguish direct evidence from hypotheses.
 
 > This document does not claim that an Android port already works. See `TECHNICAL_BASELINE.md` and this file's open questions before any engine or build decision.
 
@@ -15,7 +15,7 @@
 | EXE architecture | Public sources and earlier user folder reports indicate x86 PE32; the current authorized archive set did not include the PC executable for direct validation in this run. | Inspect the user's PC `TMNTGame.exe` import table and sections before mapping replacement APIs. |
 | Graphics API | Earlier user report lists D3D9/D3DX9 imports from `TMNTGame.exe`; no renderer calls or shader behavior have been decoded. | Map the relevant D3D9 behavior from PC-specific evidence and replace it with native GLES. |
 | Audio / Video | Earlier folder report identifies `sound.big/.fat` and Bink candidates; codecs/index semantics remain unknown. | Parse the PC sound pair and identify the Bink runtime requirements. |
-| Archives | The user's `turtles.bf` directly validates as BIG v42: 1,855/1,855 ranges and size prefixes match. The PC-specific bounded LZO/FileEntry path passes 1,702 `.bin` resources. `data.virtus` remains a separate untested candidate. | Parse confirmed `.wow`/`.gao` world and geometry semantics, then materials/textures; do not conflate with another Jade game's layout. |
+| Archives and static geometry | The user's `turtles.bf` validates as BIG v42: 1,855/1,855 ranges and size prefixes match. Bounded PC LZO/FileEntry passes 1,702 `.bin` resources; the native reader produced static-geometry subsets from 269 of 748 `_wow`-named `.bin` resources. | Establish actual world membership; decode materials/textures and validate the preview on a physical Android device. `data.virtus` remains a separate untested candidate. |
 | Engine | Public interviews identify Jade lineage and TMNT-specific movement/animation. The PC archive provides direct evidence for its own v42, block, and FileEntry subset. | Continue from the actual PC resource corpus; no PoP or PS2 assumptions. |
 | Next gate | Render one fully decoded, original PC level/model asset and its material/texture on Android. | The new decoders have synthetic tests plus corpus validation, but the resource-to-scene path and gameplay are not yet implemented. |
 

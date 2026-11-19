@@ -25,6 +25,7 @@ struct Counts {
     size_t oversize = 0;
     uint64_t instances = 0;
     uint64_t triangles = 0;
+    uint64_t unresolvedMaterials = 0;
     uint64_t unsupportedGeometry = 0;
 };
 
@@ -82,12 +83,14 @@ bool inspect(tmnt::resources::TmntBig42Reader& archive,
     ++counts.scenePass;
     counts.instances += sceneStats.renderedObjects;
     counts.triangles += sceneStats.triangles;
+    counts.unresolvedMaterials += sceneStats.materialReferencesUnresolvedLocally;
     counts.unsupportedGeometry += sceneStats.rejectedGeometry;
     if (verbose) {
         std::cout << "entry=" << entry.index << " path=" << entry.path
                   << " decoded_bytes=" << decoded.size() << " fileentries=" << records.size()
                   << " v13_objects=" << sceneStats.version13Objects
                   << " linked_candidates=" << sceneStats.linkedObjects
+                  << " material_refs_not_unique_locally=" << sceneStats.materialReferencesUnresolvedLocally
                   << " rendered_static_objects=" << sceneStats.renderedObjects
                   << " triangles=" << sceneStats.triangles
                   << " linked_geometry_outside_subset=" << sceneStats.rejectedGeometry
@@ -150,6 +153,7 @@ int main(int argc, char** argv) {
               << " fileentry_failures=" << counts.fileEntryFailures
               << " no_supported_geometry=" << counts.sceneFailures
               << " object_placements=" << counts.instances
+              << " material_refs_not_unique_locally=" << counts.unresolvedMaterials
               << " triangles=" << counts.triangles
               << " linked_geometry_outside_subset=" << counts.unsupportedGeometry << "\n";
     return counts.decodeFailures || counts.fileEntryFailures ? 1 : 0;

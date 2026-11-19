@@ -173,13 +173,13 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             const uint32_t materialKey = readLe32(object + linkOffset + 4);
             if (geometryKey == 0xffffffffu || materialKey == 0) continue;
             const TmntPcFileEntry* geometryEntry = unique(geometryKey);
-            const TmntPcFileEntry* materialEntry = unique(materialKey);
-            if (!geometryEntry || !materialEntry ||
-                geometryEntry->type != TmntPcGeometryReader::kPayloadType) continue;
+            if (!geometryEntry || geometryEntry->type != TmntPcGeometryReader::kPayloadType) continue;
+            const bool materialUniqueLocally = unique(materialKey) != nullptr;
 
             float matrix[16]{};
             if (!readPlacement(object, objectBytes, nameBytes, flags, matrix)) continue;
             ++diagnostics.linkedObjects;
+            if (!materialUniqueLocally) ++diagnostics.materialReferencesUnresolvedLocally;
             ObjMesh sourceMesh;
             TmntPcGeometryDiagnostics geometryDiagnostics;
             std::string geometryError;

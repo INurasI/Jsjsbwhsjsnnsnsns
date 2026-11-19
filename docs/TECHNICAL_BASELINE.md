@@ -2,7 +2,7 @@
 
 > **Active scope:** Native Android port of the Windows PC release. PS2 is out of scope. This baseline records PC evidence and hypotheses; local game files must validate format assumptions before implementation.
 
-**Status:** direct PC BIG v42 and resource-subset validation added, 2026-11-15
+**Status:** direct PC BIG v42, bounded static-geometry subset, and ARM64 CI build validated, 2026-11-15
 **Target:** native ARM64 Android; no emulator/Wine/Winlator  
 **Important:** this document separates public evidence from assumptions. Nothing here proves that an Android port is already working.
 
@@ -18,7 +18,7 @@ The target is the **Windows PC release**, not the Xbox 360, PS2, PSP, DS, or Gam
 | Executable | 32-bit x86 | [PCGamingWiki technical information](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Audio | DirectSound3D | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Video | Bink | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
-| PC resource archive | User-provided `turtles.bf` is BIG v42; 1,855/1,855 ranges and size prefixes validate. Bounded PC LZO/FileEntry decoding passes 1,702 of 1,709 `.bin` resources. | Direct inspection of the authorized archive; details in [PC resource decoding](PC_RESOURCE_DECODING.md) |
+| PC resource archive | User-provided `turtles.bf` is BIG v42; 1,855/1,855 ranges and size prefixes validate. Bounded PC LZO/FileEntry decoding passes 1,702 of 1,709 `.bin` resources; the native static-geometry preview produced outputs from 269 of 748 `_wow`-named `.bin` resources. | Direct inspection of the authorized archive; details and limits in [PC resource decoding](PC_RESOURCE_DECODING.md) |
 | Config | `TMNTConfig.ini`; hardware settings under `%APPDATA%\TMNT\Hardware.ini` | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 
 A developer interview explicitly refers to the Jade engine and says it provided a head start, while noting that the game's movement and animation/input mechanics were adapted for TMNT. That is a warning against assuming that another Jade game's gameplay systems can simply be reused.

@@ -134,6 +134,16 @@ static void testScene() {
     set32(stream, 12 + (13 + 122), 0xdeadbeef);
     assert(!reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
     assert(mesh.vertices.empty());
+
+    // Material keys can be global and absent from this one FileEntry stream;
+    // they must not prevent a directly resolved geometry preview.
+    std::vector<uint8_t> withoutLocalMaterial;
+    appendEntry(withoutLocalMaterial, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(withoutLocalMaterial, kGeometryKey, geometryPayload());
+    assert(reader.decodeStaticGeometry(withoutLocalMaterial.data(), withoutLocalMaterial.size(),
+                                       mesh, diagnostics, error));
+    assert(diagnostics.renderedObjects == 1);
+    assert(diagnostics.materialReferencesUnresolvedLocally == 1);
 }
 
 int main() {

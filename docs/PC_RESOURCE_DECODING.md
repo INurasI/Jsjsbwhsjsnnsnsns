@@ -66,22 +66,24 @@ unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
-to a sibling type-1 geometry record plus a sibling material record. It then
-assembles the supported geometry using the observed finite affine placement.
-Material identifiers are used only for link validation: no material or texture
-payload is decoded, and object visibility or membership in a displayed world is
-not inferred.
+uniquely to a sibling type-1 geometry record; the companion material key need
+not occur in the same resource and is counted as unresolved when absent/ambiguous.
+It assembles supported geometry using the observed finite affine placement.
+Material identifiers are never decoded, and object visibility or membership in a
+displayed world is not inferred.
 
 Validation on the user's original PC archive used entry #45,
 `ROOT/0708_Jungle_wow_ff000be7.bin`: 2,149,490 decoded bytes, 916 bounded
-FileEntries, 252 version-13 GAOs, 85 uniquely linked geometry/material candidates,
-76 supported static objects rendered (10,827 triangles), and 9 linked geometry
-records outside/rejected by the implemented subset. The supported geometry had
-306,182 trailing bytes across parsed records, reported only as opaque counts. A
+FileEntries, 252 version-13 GAOs, 100 geometry-link candidates, 91 supported
+static objects rendered (10,997 triangles), 15 material references absent or
+ambiguous within that one resource, and 9 linked geometry records outside/rejected
+by the implemented subset. The supported geometry had 319,194 trailing bytes
+across parsed records, reported only as opaque counts. A
 second pass over all 748 `_wow`-named `.bin` resources in the same archive found
 that all 748 passed block decoding and FileEntry framing; 256 produced at least
-one supported static object. Across those outputs the reader assembled 13,002
-object placements and 2,913,466 triangles, with 1,482 linked geometry candidates
+one supported static object. Across those outputs the reader assembled 14,689
+object placements and 2,951,180 triangles, with 1,688 material references not
+unique within their individual resource and 1,504 linked geometry candidates
 outside/rejected by the implemented subset. These are raw corpus counts
 (placements can repeat across resources), not unique scene-object counts or proof
 of world membership. This is direct corpus evidence, not a complete format

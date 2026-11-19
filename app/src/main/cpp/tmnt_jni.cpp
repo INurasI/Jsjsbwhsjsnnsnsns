@@ -1486,7 +1486,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
         message << "Loaded PC static-geometry preview from BIG v42 #" << entryIndex
                 << ": " << sceneStats.renderedObjects << " linked objects, "
                 << sceneStats.triangles << " triangles (" << sceneStats.fileEntries
-                << " FileEntries); " << sceneStats.rejectedGeometry << " linked geometry records rejected."
+                << " FileEntries); " << sceneStats.rejectedGeometry << " linked geometry records outside the supported subset; "
+                << sceneStats.materialReferencesUnresolvedLocally
+                << " material references were not present uniquely in this resource."
                 << " Materials/textures, animation, visibility, world logic and gameplay are not loaded.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
