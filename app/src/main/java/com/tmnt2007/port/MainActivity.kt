@@ -918,7 +918,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val originalMeshButton = Button(this).apply {
-            text = "Загрузить GEO-модель из OBJ"
+            text = "Предпросмотр PC OBJ-модели с нативным управлением"
             setOnClickListener { pickOriginalObj.launch(arrayOf("*/*")) }
         }
 
@@ -996,6 +996,7 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             addView(cabButton)
+            addView(originalMeshButton)
             addView(bfButton)
             addView(rarButton)
             addView(exportLogButton)
