@@ -1,6 +1,7 @@
 #include "tmnt_pc_scene_reader.h"
 
 #include "tmnt_pc_geometry_reader.h"
+#include "tmnt_pc_indexed_texture_reader.h"
 #include "tmnt_pc_material_reader.h"
 
 #include <algorithm>
@@ -16,6 +17,16 @@ constexpr uint32_t kGaoType = 0x6f61672e; // ".gao" in little-endian bytes
 constexpr size_t kGaoHeaderBytes = 20;
 constexpr size_t kGaoMatrixBytes = 64;
 constexpr uint32_t kGaoExtendedLinkFlag = 0x00080000;
+constexpr size_t kMaxIndexedTextureCandidateAttempts = 256;
+struct IndexedTextureCandidateInfo {
+    bool accepted = false;
+    uint32_t textureKey = 0;
+    uint32_t paletteKey = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t maxMipLevel = 0;
+    uint64_t indexBytes = 0;
+};
 
 uint32_t readLe32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
@@ -177,6 +188,54 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
         };
         TmntPcGeometryReader geometryReader;
         TmntPcMaterialReader materialReader;
+        TmntPcIndexedTextureReader indexedTextureReader;
+        std::unordered_map<uint32_t, IndexedTextureCandidateInfo> textureCandidatesByMaterialKey;
+        std::unordered_map<uint32_t, IndexedTextureCandidateInfo> textureCandidatesByTextureKey;
+        const auto resolveIndexedTextureCandidate = [&](uint32_t materialKey) {
+            IndexedTextureCandidateInfo candidateInfo;
+            const TmntPcFileEntry* materialRecordEntry = unique(materialKey);
+            if (!materialRecordEntry ||
+                materialRecordEntry->type != TmntPcMaterialReader::kMaterialRecordType ||
+                materialRecordEntry->payloadSize != TmntPcMaterialReader::kMaterialRecordBytes)
+                return candidateInfo;
+            TmntPcMaterialRecord materialRecord;
+            std::string materialRecordError;
+            if (!materialReader.parseMaterialRecord(
+                    decodedEntries + materialRecordEntry->payloadOffset,
+                    materialRecordEntry->payloadSize, materialRecord, materialRecordError))
+                return candidateInfo;
+
+            const uint32_t textureKey = materialRecord.observedReferenceKey;
+            const auto existingTexture = textureCandidatesByTextureKey.find(textureKey);
+            if (existingTexture != textureCandidatesByTextureKey.end()) return existingTexture->second;
+            const auto textureEntries = byKey.find(textureKey);
+            if (textureEntries == byKey.end()) return candidateInfo;
+            size_t descriptorCount = 0;
+            for (const TmntPcFileEntry* entry : textureEntries->second) {
+                if (entry->type == textureKey &&
+                    entry->payloadSize == TmntPcIndexedTextureReader::kDescriptorBytes &&
+                    readLe32(decodedEntries + entry->payloadOffset) == textureKey)
+                    ++descriptorCount;
+            }
+            if (descriptorCount != 1 || diagnostics.indexedTextureCandidateAttempts >=
+                    kMaxIndexedTextureCandidateAttempts) return candidateInfo;
+
+            ++diagnostics.indexedTextureCandidateAttempts;
+            TmntPcIndexedTexture texture;
+            std::string textureError;
+            if (indexedTextureReader.parse(decodedEntries, decodedBytes, textureKey,
+                                           texture, textureError)) {
+                candidateInfo.accepted = true;
+                candidateInfo.textureKey = texture.key;
+                candidateInfo.paletteKey = texture.paletteKey;
+                candidateInfo.width = texture.width;
+                candidateInfo.height = texture.height;
+                candidateInfo.maxMipLevel = texture.maxMipLevel;
+                candidateInfo.indexBytes = texture.indices.size();
+            }
+            textureCandidatesByTextureKey.emplace(textureKey, candidateInfo);
+            return candidateInfo;
+        };
         for (const auto& objectEntry : entries) {
             if (objectEntry.type != kGaoType || objectEntry.payloadSize < kGaoHeaderBytes) continue;
             const uint8_t* object = decodedEntries + objectEntry.payloadOffset;
@@ -226,6 +285,25 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                             group.candidateMaterialKey = materialKeys[slot];
                             group.hasCandidateMaterialKey = true;
                             ++diagnostics.groupMaterialKeysCandidateResolved;
+
+                            auto textureInfo = textureCandidatesByMaterialKey.find(group.candidateMaterialKey);
+                            if (textureInfo == textureCandidatesByMaterialKey.end()) {
+                                const IndexedTextureCandidateInfo candidateInfo =
+                                    resolveIndexedTextureCandidate(group.candidateMaterialKey);
+                                textureInfo = textureCandidatesByMaterialKey.emplace(
+                                    group.candidateMaterialKey, candidateInfo).first;
+                            }
+                            if (textureInfo != textureCandidatesByMaterialKey.end() &&
+                                textureInfo->second.accepted) {
+                                group.hasCandidateIndexedTexture = true;
+                                group.candidateTextureKey = textureInfo->second.textureKey;
+                                group.candidatePaletteKey = textureInfo->second.paletteKey;
+                                group.candidateTextureWidth = textureInfo->second.width;
+                                group.candidateTextureHeight = textureInfo->second.height;
+                                group.candidateTextureMaxMipLevel = textureInfo->second.maxMipLevel;
+                                group.candidateTextureIndexBytes = textureInfo->second.indexBytes;
+                                ++diagnostics.groupIndexedTextureCandidates;
+                            }
                         } else {
                             ++diagnostics.groupMaterialKeysCandidateUnresolved;
                         }

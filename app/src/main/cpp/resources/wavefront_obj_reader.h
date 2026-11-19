@@ -48,6 +48,15 @@ struct ObjMesh {
         // This is retained for analysis; it is not a rendered material.
         uint32_t candidateMaterialKey = 0;
         bool hasCandidateMaterialKey = false;
+        // Metadata-only indexed-texture candidate reached from the group key.
+        // Pixel indices/palette bytes are not retained or rendered by this path.
+        uint32_t candidateTextureKey = 0;
+        uint32_t candidatePaletteKey = 0;
+        uint32_t candidateTextureWidth = 0;
+        uint32_t candidateTextureHeight = 0;
+        uint32_t candidateTextureMaxMipLevel = 0;
+        uint64_t candidateTextureIndexBytes = 0;
+        bool hasCandidateIndexedTexture = false;
     };
     std::vector<GeometryGroup> geometryGroups;
     // RGBA vertex colors aligned with the expanded triangle-vertex stream.

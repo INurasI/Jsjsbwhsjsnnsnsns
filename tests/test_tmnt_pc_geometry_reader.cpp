@@ -1,4 +1,6 @@
 #include "resources/tmnt_pc_geometry_reader.h"
+#include "resources/tmnt_pc_indexed_texture_reader.h"
+#include "resources/tmnt_pc_material_reader.h"
 #include "resources/tmnt_pc_scene_reader.h"
 
 #include <cassert>
@@ -125,24 +127,53 @@ static void testScene() {
     std::vector<uint8_t> materialPack(16, 0);
     set32(materialPack, 0, 4);
     set32(materialPack, 8, 1);
-    set32(materialPack, 12, 0x12345678);
+    constexpr uint32_t kMaterialRecordKey = 0x12345678;
+    constexpr uint32_t kTextureKey = 0x76543210;
+    constexpr uint32_t kPaletteKey = 0x24681357;
+    set32(materialPack, 12, kMaterialRecordKey);
     appendEntry(stream, kMaterialKey, materialPack);
+    std::vector<uint8_t> materialRecord(71, 0);
+    set32(materialRecord, 0, TmntPcMaterialReader::kMaterialRecordType);
+    set32(materialRecord, 4, TmntPcMaterialReader::kObservedMaterialVersion);
+    set32(materialRecord, 67, kTextureKey);
+    appendEntry(stream, kMaterialRecordKey, materialRecord);
+    std::vector<uint8_t> textureDescriptor(TmntPcIndexedTextureReader::kDescriptorBytes, 0);
+    set32(textureDescriptor, 0, kTextureKey);
+    set32(textureDescriptor, 44, 2);
+    set32(textureDescriptor, 48, 2);
+    set32(textureDescriptor, 52, 0);
+    set32(textureDescriptor, 56, kPaletteKey);
+    appendEntry(stream, kTextureKey, textureDescriptor);
+    auto texturePixels = textureDescriptor;
+    texturePixels.insert(texturePixels.end(), {0, 1, 2, 3});
+    appendEntry(stream, kTextureKey, texturePixels);
+    std::vector<uint8_t> palette(TmntPcIndexedTextureReader::kPaletteRecordBytes, 0);
+    set32(palette, 0, kPaletteKey);
+    appendEntry(stream, kPaletteKey, palette);
 
     TmntPcSceneReader reader;
     ObjMesh mesh;
     TmntPcSceneDiagnostics diagnostics;
     std::string error;
     assert(reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
-    assert(diagnostics.fileEntries == 3);
+    assert(diagnostics.fileEntries == 7);
     assert(diagnostics.version13Objects == 1);
     assert(diagnostics.linkedObjects == 1 && diagnostics.renderedObjects == 1);
     assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
     assert(mesh.textureCoordinates.size() == 3);
     assert(mesh.geometryGroups.size() == 1 && mesh.geometryGroups[0].sourceMaterialSlot == 0);
     assert(mesh.geometryGroups[0].hasCandidateMaterialKey);
-    assert(mesh.geometryGroups[0].candidateMaterialKey == 0x12345678);
+    assert(mesh.geometryGroups[0].candidateMaterialKey == kMaterialRecordKey);
+    assert(mesh.geometryGroups[0].hasCandidateIndexedTexture);
+    assert(mesh.geometryGroups[0].candidateTextureKey == kTextureKey);
+    assert(mesh.geometryGroups[0].candidatePaletteKey == kPaletteKey);
+    assert(mesh.geometryGroups[0].candidateTextureWidth == 2);
+    assert(mesh.geometryGroups[0].candidateTextureHeight == 2);
+    assert(mesh.geometryGroups[0].candidateTextureIndexBytes == 4);
     assert(diagnostics.supportedMaterialPacks == 1);
     assert(diagnostics.groupMaterialKeysCandidateResolved == 1);
+    assert(diagnostics.indexedTextureCandidateAttempts == 1);
+    assert(diagnostics.groupIndexedTextureCandidates == 1);
     assert(mesh.boundsMin[0] == 10 && mesh.boundsMax[0] == 11);
     assert(mesh.boundsMin[1] == 20 && mesh.boundsMax[1] == 21);
     assert(mesh.boundsMin[2] == 30 && mesh.boundsMax[2] == 30);

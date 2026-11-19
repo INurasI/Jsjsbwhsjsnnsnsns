@@ -17,6 +17,8 @@ struct TmntPcSceneDiagnostics {
     size_t supportedMaterialPacks = 0;
     size_t groupMaterialKeysCandidateResolved = 0;
     size_t groupMaterialKeysCandidateUnresolved = 0;
+    size_t groupIndexedTextureCandidates = 0;
+    size_t indexedTextureCandidateAttempts = 0;
     size_t renderedObjects = 0;
     size_t rejectedGeometry = 0;
     uint64_t triangles = 0;
@@ -28,10 +30,11 @@ struct TmntPcSceneDiagnostics {
  * It only draws version-13 GAOs whose bounded candidate geometry link resolves
  * uniquely to a type-1 revision-13 geometry record and whose 4x4 placement is
  * finite and affine. For a locally unique supported type-4 pack, it attaches a
- * provisional zero-based group-slot-to-key candidate to each in-range group;
- * corpus links support this lookup but do not prove visual material assignment.
- * It does not render materials/textures or infer scene membership, animated
- * objects, collision, world/gameplay logic, or unknown GAO/geometry fields.
+ * provisional zero-based group-slot-to-key candidate to each in-range group.
+ * It also validates local type-5 → indexed-texture candidates and retains their
+ * metadata on groups, but discards pixel/palette bytes. Corpus links support
+ * these lookups without proving visual assignment. It does not render textures
+ * or infer scene membership, animation, collision, gameplay, or unknown fields.
  */
 class TmntPcSceneReader {
 public:

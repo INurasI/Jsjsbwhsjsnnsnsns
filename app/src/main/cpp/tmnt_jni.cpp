@@ -1435,8 +1435,9 @@ Java_com_tmnt2007_port_MainActivity_nativeListPcBig42Resources(JNIEnv* env, jobj
     return env->NewStringUTF(listing.str().c_str());
 }
 
-// Decode a selected PC .bin and assemble only directly linked, bounded
-// revision-13 static geometry. Unknown materials and world/gameplay data stay opaque.
+// Decode a selected PC .bin and assemble bounded revision-13 static geometry.
+// Local type-4/group/texture chains are surfaced as candidates only; rendering,
+// channel-order semantics, and world/gameplay data remain outside this loader.
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject /*thiz*/,
                                                             jint fd, jlong size, jint entryIndex) {
@@ -1488,8 +1489,11 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
                 << sceneStats.triangles << " triangles (" << sceneStats.fileEntries
                 << " FileEntries); " << sceneStats.rejectedGeometry << " linked geometry records outside the supported subset; "
                 << sceneStats.materialReferencesUnresolvedLocally
-                << " material references were not present uniquely in this resource."
-                << " Materials/textures, animation, visibility, world logic and gameplay are not loaded.";
+                << " material references were not present uniquely in this resource; "
+                << sceneStats.groupMaterialKeysCandidateResolved << " geometry groups have candidate material keys; "
+                << sceneStats.groupIndexedTextureCandidates
+                << " groups reach a bounded local indexed-texture candidate."
+                << " Palette channel order is unknown; textures are not rendered. Animation, visibility, world logic and gameplay are not loaded.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("PC scene preview failed safely: " + std::string(exc.what())).c_str());

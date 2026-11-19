@@ -26,6 +26,10 @@ struct Counts {
     uint64_t instances = 0;
     uint64_t triangles = 0;
     uint64_t unresolvedMaterials = 0;
+    uint64_t candidateMaterialGroups = 0;
+    uint64_t candidateIndexedTextureGroups = 0;
+    uint64_t indexedTextureAttempts = 0;
+    uint64_t maxIndexedTextureAttemptsPerResource = 0;
     uint64_t unsupportedGeometry = 0;
 };
 
@@ -84,6 +88,11 @@ bool inspect(tmnt::resources::TmntBig42Reader& archive,
     counts.instances += sceneStats.renderedObjects;
     counts.triangles += sceneStats.triangles;
     counts.unresolvedMaterials += sceneStats.materialReferencesUnresolvedLocally;
+    counts.candidateMaterialGroups += sceneStats.groupMaterialKeysCandidateResolved;
+    counts.candidateIndexedTextureGroups += sceneStats.groupIndexedTextureCandidates;
+    counts.indexedTextureAttempts += sceneStats.indexedTextureCandidateAttempts;
+    counts.maxIndexedTextureAttemptsPerResource = std::max<uint64_t>(
+        counts.maxIndexedTextureAttemptsPerResource, sceneStats.indexedTextureCandidateAttempts);
     counts.unsupportedGeometry += sceneStats.rejectedGeometry;
     if (verbose) {
         std::cout << "entry=" << entry.index << " path=" << entry.path
@@ -91,6 +100,9 @@ bool inspect(tmnt::resources::TmntBig42Reader& archive,
                   << " v13_objects=" << sceneStats.version13Objects
                   << " linked_candidates=" << sceneStats.linkedObjects
                   << " material_refs_not_unique_locally=" << sceneStats.materialReferencesUnresolvedLocally
+                  << " group_material_key_candidates=" << sceneStats.groupMaterialKeysCandidateResolved
+                  << " group_indexed_texture_candidates=" << sceneStats.groupIndexedTextureCandidates
+                  << " indexed_texture_candidate_attempts=" << sceneStats.indexedTextureCandidateAttempts
                   << " rendered_static_objects=" << sceneStats.renderedObjects
                   << " triangles=" << sceneStats.triangles
                   << " linked_geometry_outside_subset=" << sceneStats.rejectedGeometry
@@ -154,6 +166,10 @@ int main(int argc, char** argv) {
               << " no_supported_geometry=" << counts.sceneFailures
               << " object_placements=" << counts.instances
               << " material_refs_not_unique_locally=" << counts.unresolvedMaterials
+              << " group_material_key_candidates=" << counts.candidateMaterialGroups
+              << " group_indexed_texture_candidates=" << counts.candidateIndexedTextureGroups
+              << " indexed_texture_candidate_attempts=" << counts.indexedTextureAttempts
+              << " max_indexed_texture_attempts_per_resource=" << counts.maxIndexedTextureAttemptsPerResource
               << " triangles=" << counts.triangles
               << " linked_geometry_outside_subset=" << counts.unsupportedGeometry << "\n";
     return counts.decodeFailures || counts.fileEntryFailures ? 1 : 0;

@@ -63,10 +63,12 @@ flag off, bounded position/UV/group/face tables, valid indices, and finite value
 (the adjacent color-count candidate is range-checked but not interpreted when
 the color-present flag is off). The expanded mesh now retains UV coordinates and
 the ordered geometry-group triangle ranges with their raw source slot words.
-For locally unique supported type-4 packs, the scene reader now attaches a
-provisional zero-based slot-to-key candidate; the preview still does not render
-textures or prove that the candidate is the game's visual material assignment.
-Unknown geometry-tail bytes are counted and left uninterpreted.
+For locally unique supported type-4 packs, the scene reader attaches a
+provisional zero-based slot-to-key candidate. It follows local type-5 records to
+an exact indexed-texture candidate and stores that candidate's keys/dimensions on
+the group. The raw pixel-index and palette bytes are discarded by this scene
+assembly path; the preview still does not render textures or prove visual
+material assignment. Unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
@@ -94,6 +96,16 @@ outside/rejected by the implemented subset. These are raw corpus counts
 (placements can repeat across resources), not unique scene-object counts or proof
 of world membership. This is direct corpus evidence, not a complete format
 specification or proof that the selected objects are the complete/visible level.
+
+A refreshed static-scene probe now follows supported local group-slot keys through
+type-5 records into the bounded indexed-texture parser. Across the same 748
+`_wow`-named resources, it found 31,481 in-range group-key candidates and 5,167
+groups whose selected key reached a local exact-mip descriptor/pixel/palette
+candidate, using 5,415 unique descriptor attempts (at most 90 attempts in any
+one scanned resource; runtime cap 256). Groups and keys can repeat across
+placements; these counts do not mean 5,167 unique or visible textures.
+The scene mesh keeps only candidate keys and dimensions, not the decoded index or
+palette buffers, so this does not alter its untextured rendering.
 
 Reproduce the read-only host probe against a locally available original archive:
 
@@ -223,12 +235,12 @@ Synthetic malformed-input and transform tests live in
 `tests/test_tmnt_pc_geometry_reader.cpp`; they verify that UV values, source
 slot words, and group ranges survive parsing and scene assembly. The Android UI
 now offers “Показать геометрию” for a selected `.bin`, loading the combined
-static mesh into the existing native viewer. The indexed-texture reader and its
-corpus probe are not wired into that viewer; material assignment and textured
-rendering, animation, collision, world linkage, input-to-gameplay integration,
-level progression, saves, audio, and device playtesting remain unimplemented or
-unverified.
+static mesh into the existing native viewer. The indexed-texture reader now
+validates candidate group chains, but index/palette buffers are discarded before
+rendering; material assignment and textured rendering, animation, collision,
+world linkage, input-to-gameplay integration, level progression, saves, audio,
+and device playtesting remain unimplemented or unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture parsing support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are not connected to GLES, and the `candidateMaterialKey` link has not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to validate the candidate key mapping against an actual PC preview, establish palette channel order from direct PC evidence, connect a bounded textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are discarded before GLES, and the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to retain a bounded set of candidate texture buffers, establish palette channel order against direct PC evidence, implement a diagnostic textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
