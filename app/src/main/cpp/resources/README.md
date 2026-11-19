@@ -18,6 +18,7 @@
 | `tmnt_pc_geometry_reader.h/.cpp` | PC geometry preview | Parses the observed unskinned/uncolored payload type 1, revision 13 triangle subset into the shared mesh buffer; UVs and trailing bytes are not rendered/interpreted |
 | `tmnt_pc_scene_reader.h/.cpp` | PC static-geometry preview | Resolves unique version-13 GAO geometry candidates and finite affine placements; unresolved material references are counted; no world membership, animation, collision, or gameplay |
 | `tmnt_pc_material_reader.h/.cpp` | Bounded PC material-reference candidates | Recognizes narrow type-4/type-5/60-byte structural subsets and exposes observed reference words only; does not decode images or render materials |
+| `tmnt_pc_indexed_texture_reader.h/.cpp` | Bounded PC indexed-texture subset | Validates exact 60-byte header + mip-index extent and a linked 1,028-byte palette candidate; retains palette bytes raw and does not decide channel order or render |
 
 ## BF reader
 

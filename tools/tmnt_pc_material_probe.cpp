@@ -1,6 +1,7 @@
 #include "resources/tmnt_big42_reader.h"
 #include "resources/tmnt_pc_file_entry_reader.h"
 #include "resources/tmnt_pc_material_reader.h"
+#include "resources/tmnt_pc_indexed_texture_reader.h"
 #include "resources/tmnt_pc_resource_decoder.h"
 
 #include <algorithm>
@@ -46,6 +47,9 @@ struct Counts {
     size_t definitionCandidatesLocal = 0;
     size_t terminalCandidatesResolved = 0;
     size_t terminalCandidatesLocal = 0;
+    size_t indexedTextureAttempts = 0;
+    size_t indexedTexturesParsed = 0;
+    uint64_t indexedTextureBytes = 0;
     size_t ambiguousMaterialKeys = 0;
     size_t ambiguousDefinitionKeys = 0;
     size_t ambiguousTerminalKeys = 0;
@@ -103,8 +107,10 @@ int main(int argc, char** argv) {
     std::map<uint32_t, std::vector<IndexedRecord>> recordsByKey;
     std::map<uint32_t, std::vector<IndexedRecord>> selfKeyRecords;
     std::vector<MaterialUse> materialUses;
+    std::set<uint32_t> indexedTextureKeys;
     size_t indexedRecordCount = 0;
     tmnt::resources::TmntPcMaterialReader materialReader;
+    tmnt::resources::TmntPcIndexedTextureReader indexedTextureReader;
     tmnt::resources::TmntPcResourceDecoder decoder;
     tmnt::resources::TmntPcFileEntryReader fileEntryReader;
 
@@ -146,6 +152,7 @@ int main(int argc, char** argv) {
                 ? found->second.front() : nullptr;
         };
 
+        std::set<uint32_t> packedMaterialKeys;
         for (const auto& objectEntry : entries) {
             if (objectEntry.type != kGaoType || objectEntry.payloadSize < 20) continue;
             const uint8_t* object = decoded.data() + objectEntry.payloadOffset;
@@ -174,7 +181,40 @@ int main(int argc, char** argv) {
                 return 1;
             }
             counts.packKeyReferences += keys.size();
-            for (const uint32_t key : keys) materialUses.push_back({key, archiveEntry.index});
+            for (const uint32_t key : keys) {
+                materialUses.push_back({key, archiveEntry.index});
+                packedMaterialKeys.insert(key);
+            }
+        }
+
+        std::set<uint32_t> localTextureCandidates;
+        for (const uint32_t materialKey : packedMaterialKeys) {
+            const auto* entry = localUnique(materialKey);
+            if (!entry || entry->type != tmnt::resources::TmntPcMaterialReader::kMaterialRecordType ||
+                entry->payloadSize != tmnt::resources::TmntPcMaterialReader::kMaterialRecordBytes) continue;
+            tmnt::resources::TmntPcMaterialRecord record;
+            std::string parseError;
+            if (!materialReader.parseMaterialRecord(decoded.data() + entry->payloadOffset,
+                                                    entry->payloadSize, record, parseError)) continue;
+            const auto candidates = localByKey.find(record.observedReferenceKey);
+            if (candidates == localByKey.end()) continue;
+            const bool hasDescriptor = std::any_of(candidates->second.begin(), candidates->second.end(),
+                [&](const tmnt::resources::TmntPcFileEntry* candidate) {
+                    return candidate->type == record.observedReferenceKey && candidate->payloadSize ==
+                        tmnt::resources::TmntPcIndexedTextureReader::kDescriptorBytes &&
+                        readU32(decoded.data() + candidate->payloadOffset) == record.observedReferenceKey;
+                });
+            if (hasDescriptor) localTextureCandidates.insert(record.observedReferenceKey);
+        }
+        for (const uint32_t textureKey : localTextureCandidates) {
+            ++counts.indexedTextureAttempts;
+            tmnt::resources::TmntPcIndexedTexture texture;
+            std::string textureError;
+            if (!indexedTextureReader.parse(decoded.data(), decoded.size(), textureKey,
+                                            texture, textureError)) continue;
+            ++counts.indexedTexturesParsed;
+            counts.indexedTextureBytes += texture.indices.size();
+            indexedTextureKeys.insert(textureKey);
         }
     }
 
@@ -271,6 +311,10 @@ int main(int argc, char** argv) {
               << " distinct_1028_byte_keys=" << uniqueTerminalKeys.size()
               << " terminal_same_resource=" << counts.terminalCandidatesLocal
               << " terminal_external_unique=" << counts.terminalCandidatesResolved - counts.terminalCandidatesLocal
+              << " indexed_texture_attempts=" << counts.indexedTextureAttempts
+              << " indexed_texture_records_parsed=" << counts.indexedTexturesParsed
+              << " indexed_texture_distinct_keys=" << indexedTextureKeys.size()
+              << " indexed_texture_index_bytes=" << counts.indexedTextureBytes
               << " ambiguous_material_keys=" << counts.ambiguousMaterialKeys
               << " ambiguous_60_byte_keys=" << counts.ambiguousDefinitionKeys
               << " ambiguous_terminal_keys=" << counts.ambiguousTerminalKeys << '\n';

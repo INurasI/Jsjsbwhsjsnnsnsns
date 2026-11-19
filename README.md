@@ -12,9 +12,9 @@ Research and development toward a **native ARM64 Android port of the Windows PC 
 
 ## Current status
 
-**Current milestone: a native PC static-geometry preview is wired into the ARM64 GLES app.** The original archive index is validated; its block decoder and FileEntry reader pass 1,702 of 1,709 `.bin` resources. A bounded geometry/placement reader was checked on 748 `_wow`-named resources: 269 produced a static preview subset (14,689 placements / 2,951,180 triangles across resource outputs). Materials, textures, full world membership, animation, collisions, and gameplay are still unsupported; this is not a playable port. The app's SAF folder inventory and bounded InstallShield-header diagnostic remain separate tools; the full CAB index is still disabled pending bounds review.
+**Current milestone: a native PC static-geometry preview is wired into the ARM64 GLES app.** The original archive index is validated; its block decoder and FileEntry reader pass 1,702 of 1,709 `.bin` resources. A bounded geometry/placement reader was checked on 748 `_wow`-named resources: 269 produced a static preview subset (14,689 placements / 2,951,180 triangles across resource outputs). A bounded reader now parses a directly validated indexed-texture subset into raw mip indices and palette bytes, but color order/material assignment are not implemented in the renderer. World membership, animation, collisions, and gameplay remain unsupported; this is not a playable port. The app's SAF folder inventory and bounded InstallShield-header diagnostic remain separate tools; the full CAB index is still disabled pending bounds review.
 
-A bounded PC material-reference reader and metadata-only host probe now trace a subset of links from version-13 GAOs through type-4 key arrays and type-5/version-9 records to 60-byte and 1,028-byte candidates. The reader leaves material/terminal payloads opaque and does not feed the renderer; this structural chain is not a confirmed texture format. The vendored Unshield reader bounds the common header, caps header allocation at 64 MiB, checks the CAB descriptor span, and validates referenced file-table ranges; synthetic regression cases cover truncated, out-of-range, and oversized inputs. Full CAB indexing is **not enabled**: linked descriptor records, strings, directory/file entries and all parser paths still need complete bounds review. No crash root cause is claimed. Model/audio/script payload decoding, full PC archive support and game execution are not provided; the tool reports evidence and unknowns instead of guessing.
+A bounded PC material-reference probe traces links from version-13 GAO material-key candidates through type-4 key arrays and type-5/version-9 records. A separate native reader accepts only an exact 60-byte header + byte-per-texel mip extent plus a same-resource 1,028-byte palette candidate; it retains palette bytes without deciding channel order, and is not yet wired to the renderer. The vendored Unshield reader bounds the common header, caps header allocation at 64 MiB, checks the CAB descriptor span, and validates referenced file-table ranges; synthetic regression cases cover truncated, out-of-range, and oversized inputs. Full CAB indexing is **not enabled**: linked descriptor records, strings, directory/file entries and all parser paths still need complete bounds review. No crash root cause is claimed. Model/audio/script payload decoding, full PC archive support and game execution are not provided; the tool reports evidence and unknowns instead of guessing.
 
 | Area | Status |
 |---|---|
@@ -23,7 +23,7 @@ A bounded PC material-reference reader and metadata-only host probe now trace a 
 | PC executable | Earlier user reports identify x86 PE32 and D3D9-related imports; executable behavior is not mapped |
 | PC `turtles.bf` | BIG v42 index validated; 1,702 `.bin` resources pass bounded LZO and FileEntry validation |
 | PC static geometry | A subset of version-13 GAO placements and type-1 revision-13 geometry renders untextured from selected `.bin` resources |
-| PC world membership, materials/textures, animation, collision | Not yet implemented or validated for gameplay |
+| PC world membership, material assignment/textured rendering, animation, collision | Not yet implemented or validated for gameplay; the indexed-texture parser is not yet connected to the renderer |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
 | Tests | CI run `44479553092` passed `validate` (including both PC probes and native reader tests) and the ARM64 debug APK build; Kotlin SAF tests also passed. Physical-device gameplay remains untested |
@@ -31,7 +31,7 @@ A bounded PC material-reference reader and metadata-only host probe now trace a 
 ## Active PC milestones
 
 1. Validate which decoded PC resources form active worlds and how `.wow`/GAO objects are selected/visible; do not infer level membership from filenames.
-2. Reverse-engineer the material-pack and texture-reference chain with bounded PC-specific readers, and carry UV/material groups into the renderer without guessing image formats.
+2. Carry the validated indexed-texture mip and palette data through PC UV/material groups, establish palette channel order from direct evidence, and add a textured renderer path without importing another game's assumptions.
 3. Install the new ARM64 build on a physical Android device and verify the static preview, then add confirmed PC textures and world bounds/camera.
 4. Only after full scene rendering, connect PC-specific animation, collision, controls, progression and audio; keep unknown formats explicit. InstallShield/CAB parsing remains separate and disabled until its bounds audit is complete.
 

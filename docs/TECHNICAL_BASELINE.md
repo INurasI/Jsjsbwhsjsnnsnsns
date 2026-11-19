@@ -2,7 +2,7 @@
 
 > **Active scope:** Native Android port of the Windows PC release. PS2 is out of scope. This baseline records PC evidence and hypotheses; local game files must validate format assumptions before implementation.
 
-**Status:** direct PC BIG v42, bounded static-geometry subset, and ARM64 CI build validated, 2026-11-15
+**Status:** direct PC BIG v42, bounded static-geometry and indexed-texture subsets, and ARM64 CI build validated, 2026-11-15
 **Target:** native ARM64 Android; no emulator/Wine/Winlator  
 **Important:** this document separates public evidence from assumptions. Nothing here proves that an Android port is already working.
 
@@ -18,7 +18,7 @@ The target is the **Windows PC release**, not the Xbox 360, PS2, PSP, DS, or Gam
 | Executable | 32-bit x86 | [PCGamingWiki technical information](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Audio | DirectSound3D | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Video | Bink | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
-| PC resource archive | User-provided `turtles.bf` is BIG v42; 1,855/1,855 ranges and size prefixes validate. Bounded PC LZO/FileEntry decoding passes 1,702 of 1,709 `.bin` resources; the native static-geometry preview produced outputs from 269 of 748 `_wow`-named `.bin` resources. | Direct inspection of the authorized archive; details and limits in [PC resource decoding](PC_RESOURCE_DECODING.md) |
+| PC resource archive | User-provided `turtles.bf` is BIG v42; 1,855/1,855 ranges and size prefixes validate. Bounded LZO/FileEntry passes 1,702 of 1,709 `.bin` resources; static geometry appears in 269/748 `_wow` resources. An exact local header/mip/palette check accepts 1,225 indexed-texture records reached by GAO material links. | Direct inspection of the authorized archive; details and limits in [PC resource decoding](PC_RESOURCE_DECODING.md) |
 | Config | `TMNTConfig.ini`; hardware settings under `%APPDATA%\TMNT\Hardware.ini` | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 
 A developer interview explicitly refers to the Jade engine and says it provided a head start, while noting that the game's movement and animation/input mechanics were adapted for TMNT. That is a warning against assuming that another Jade game's gameplay systems can simply be reused.
@@ -33,7 +33,7 @@ A ResHax discussion about the PC release identifies:
 
 Evidence: [ResHax — PC archive discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/); [QuickBMS script index](https://mirror.aluigi.org/quickbms_list.php); [vgmstream discussion of Ubisoft TMNT audio archives](https://hcs64.com/mboard/forumlong.php?showpage=12&showthread=8687).
 
-The actual PC `turtles.bf` now validates as BIG v42, and the bounded PC-specific LZO/FileEntry subset is directly tested on the original archive. See [PC resource decoding](PC_RESOURCE_DECODING.md) for exact counts and limits. **Still not established:** full archive coverage, the seven unaccepted `.bin` layouts, `.mgb`/`.mft` decoding, world/geometry/material/texture semantics, animation, or release-to-release variation. Do not infer support from extensions or reuse another platform's layouts.
+The actual PC `turtles.bf` now validates as BIG v42, and bounded LZO/FileEntry, static-geometry, and one indexed-texture subset are directly checked against the original archive. See [PC resource decoding](PC_RESOURCE_DECODING.md) for exact counts and limits. **Still not established:** full archive coverage, the seven unaccepted `.bin` layouts, `.mgb`/`.mft` decoding, world membership, broader material formats, palette channel order/visual fidelity, animation, or release-to-release variation. Do not infer support from extensions or reuse another platform's layouts.
 
 ## 3. Candidate open-source foundations — assessment
 

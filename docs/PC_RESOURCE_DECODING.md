@@ -136,8 +136,8 @@ Of these, 468,781 references resolved to type-5 records (9,395 distinct keys),
 60-byte links, 155,336 resolved in the type-5 record's resource and 15,721 used
 a unique cross-resource match. Every accepted 1,028-byte link resolved within
 the corresponding 60-byte record's resource; ambiguous repeated keys were left
-unresolved. These are reference counts with repeats across GAOs, not counts
-of unique materials or textures. The new `tools/tmnt_pc_material_probe.cpp` prints counts
+unresolved. These are reference counts with repeats across GAOs, not counts of unique
+materials or textures. The new `tools/tmnt_pc_material_probe.cpp` prints counts
 only and writes no asset files. Reproduce its scan with:
 
 ```sh
@@ -148,6 +148,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
   app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
   app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
   app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
   app/src/main/cpp/vendor/lzokay/lzokay.cpp \
   -o /tmp/tmnt_pc_material_probe
 /tmp/tmnt_pc_material_probe /path/to/turtles.bf --scan-material-chain
@@ -160,8 +161,30 @@ DDS, KTX, BMP, or QOI signature matched at offset 0 or 4. Bounded exact-stream
 attempts for zlib, gzip, raw DEFLATE, bzip2, and XZ/LZMA—with a 64 KiB output
 cap—did not identify a stream. This rejects only those tested encodings for
 that sample; it does not decode or rule out proprietary packing. The terminal
-bytes remain uninterpreted, and no texture payload is currently decoded or
-rendered.
+bytes remain uninterpreted as colors. A stronger direct TMNT check found 1,843
+same-resource records whose 60-byte prefix exactly matches the linked candidate
+and whose total length is exactly 60 plus the mip texel sum derived from the
+candidate words at offsets 44, 48, and 52. Of those, 1,834 also have a unique
+same-resource 1,028-byte palette candidate. This length-and-header agreement
+supports the byte-per-texel mip interpretation for this subset without borrowing
+another game's decoder.
+
+`TmntPcIndexedTextureReader` implements that bounded subset: it requires the
+unique 60-byte descriptor, a same-key record with the identical 60-byte header
+and exact mip extent, and a same-resource palette record of 1,028 bytes whose
+leading key matches. It returns the byte index chain and the palette's 1,024
+body bytes unchanged; it does not select RGBA/BGRA ordering, apply materials, or
+upload textures to GLES. The host material probe parsed 1,225 such resource-local
+records reached from the GAO/type-4/type-5 chain (253 distinct keys across the
+corpus, 65,387,328 index bytes including repetitions). This is not a count of
+unique in-game textures and does not establish their screen visibility.
+
+In 63 globally unique 1,028-byte candidates, grouping the body into 256 four-byte
+tuples yielded a median of 256 distinct tuples; the fourth byte was constant
+within the median candidate, and each of its 256 values was 0 or 255. That is compatible
+with a 256-entry color table but does not establish channel order or visual
+semantics. No PNG/JPEG/DDS/KTX/BMP/QOI signatures or exact bounded
+zlib/gzip/DEFLATE/bzip2/XZ/LZMA streams were found in that candidate sample.
 
 `TmntPcMaterialReader` now accepts only tightly bounded subsets: a type-4
 12-byte header plus an exact little-endian key array when its second word is
@@ -176,10 +199,12 @@ keys, and excessive counts.
 Synthetic malformed-input and transform tests live in
 `tests/test_tmnt_pc_geometry_reader.cpp`; the file is added to native CI. The
 Android UI now offers “Показать геометрию” for a selected `.bin`, loading the
-combined static mesh into the existing native viewer. Animation, textures,
-collision, world linkage, input-to-gameplay integration, level progression,
-saves, audio, and device playtesting remain unimplemented or unverified.
+combined static mesh into the existing native viewer. The indexed-texture
+reader and its corpus probe are not wired into that viewer; material assignment
+and textured rendering, animation, collision, world linkage, input-to-gameplay
+integration, level progression, saves, audio, and device playtesting remain
+unimplemented or unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry support, but **not** a playable-port milestone. The selected resource's linked static subset now renders as an untextured preview; `.wow` world membership/visibility and a complete level are not established. Materials, textures, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to validate scene/world linking and broader PC model/material formats from direct corpus evidence, then build and test on an Android ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry and indexed-texture parsing support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; the new reader's raw indices and palette bytes are not connected to UV/material groups or GLES. `.wow` world membership/visibility and a complete level are not established. Material assignment, textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to preserve and validate PC UV/material-group links, establish palette channel order against direct PC evidence, connect a bounded textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
