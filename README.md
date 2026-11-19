@@ -26,7 +26,7 @@ A bounded PC material-reference reader and metadata-only host probe now trace a 
 | PC world membership, materials/textures, animation, collision | Not yet implemented or validated for gameplay |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
-| Tests | CI run `44476776987` passed both `validate` (including the native material-reference reader tests) and the ARM64 debug APK build; Kotlin SAF tests also passed. Physical-device gameplay remains untested |
+| Tests | CI run `44479553092` passed `validate` (including both PC probes and native reader tests) and the ARM64 debug APK build; Kotlin SAF tests also passed. Physical-device gameplay remains untested |
 
 ## Active PC milestones
 
