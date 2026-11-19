@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <array>
+#include <cstddef>
 #include <cerrno>
 #include <cctype>
 #include <cstdlib>
@@ -75,10 +76,16 @@ static GLuint g_gameProgram = 0;
 static GLint g_gamePosition = -1;
 static GLint g_gameNormal = -1;
 static GLint g_gameVertexColor = -1;
+static GLint g_gameTexCoord = -1;
+static GLint g_gameUseIndexedTexture = -1;
+static GLint g_gameIndexSampler = -1;
+static GLint g_gamePaletteSampler = -1;
+static GLint g_gamePaletteMode = -1;
 static GLint g_gameColor = -1;
 static GLint g_gameMvp = -1;
 static GLint g_gameNormalMatrix = -1;
 static tmnt::resources::ObjMesh g_originalMesh;
+static int g_paletteChannelMode = 0;
 static tmnt::resources::ObjMesh g_candidateAnimatedMesh;
 static bool g_candidateAnimationReady = false;
 static bool g_showCandidateAnimation = false;
@@ -89,8 +96,11 @@ static bool g_levelSceneLoaded = false;
 static uint64_t g_sceneContentGeneration = 1;
 #ifdef __ANDROID__
 struct SceneGpuMesh { GLuint vertexBuffer=0, colorBuffer=0; GLsizei vertexCount=0; };
+struct IndexedTextureGpu { GLuint indexTexture=0, paletteTexture=0; };
 static std::vector<SceneGpuMesh> g_sceneGpuMeshes;
+static std::vector<IndexedTextureGpu> g_indexedTextureGpu;
 static uint64_t g_sceneGpuGeneration = 0;
+static uint64_t g_indexedTextureGpuGeneration = 0;
 #endif
 static tmnt::resources::ObjMesh g_bindSkinnedMesh;
 static std::vector<std::array<float, 6>> g_bindSkeletonSegments;
@@ -147,7 +157,7 @@ static bool readFdBounded(int fd, uint64_t bytes, uint64_t maximum,
     return true;
 }
 
-static const char* kVersion = "TMNT2007 PC static-geometry preview milestone 0.5.0 | GLES2 | arm64-v8a";
+static const char* kVersion = "TMNT2007 PC diagnostic indexed-texture preview 0.6.0 | GLES2 | arm64-v8a";
 
 #ifdef __ANDROID__
 static GLuint compileGameShader(GLenum type, const char* source) {
@@ -211,6 +221,85 @@ static void ensureSceneGpuBuffers() {
     g_sceneGpuGeneration = g_sceneContentGeneration;
 }
 
+static void clearIndexedTextureGpu() {
+    for (const IndexedTextureGpu& texture : g_indexedTextureGpu) {
+        if (texture.indexTexture) glDeleteTextures(1, &texture.indexTexture);
+        if (texture.paletteTexture) glDeleteTextures(1, &texture.paletteTexture);
+    }
+    g_indexedTextureGpu.clear();
+    g_indexedTextureGpuGeneration = 0;
+}
+
+static void ensureIndexedTextureGpu() {
+    if (g_indexedTextureGpuGeneration == g_sceneContentGeneration &&
+        g_indexedTextureGpu.size() == g_originalMesh.indexedTextureCandidates.size()) return;
+    clearIndexedTextureGpu();
+    g_indexedTextureGpu.resize(g_originalMesh.indexedTextureCandidates.size());
+    GLint maxTextureSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (size_t i = 0; i < g_originalMesh.indexedTextureCandidates.size(); ++i) {
+        const auto& source = g_originalMesh.indexedTextureCandidates[i];
+        IndexedTextureGpu& gpu = g_indexedTextureGpu[i];
+        if (source.width == 0 || source.height == 0 || maxTextureSize <= 0 ||
+            source.width > static_cast<uint32_t>(maxTextureSize) ||
+            source.height > static_cast<uint32_t>(maxTextureSize) ||
+            source.mipLevels.empty() || source.mipLevels.size() > 14 ||
+            source.mipLevels.size() != static_cast<size_t>(source.maxMipLevel) + 1 ||
+            source.indices.size() > 8u * 1024u * 1024u) continue;
+        bool valid = true;
+        for (const auto& mip : source.mipLevels) {
+            if (mip.width == 0 || mip.height == 0 || mip.width > static_cast<uint32_t>(maxTextureSize) ||
+                mip.height > static_cast<uint32_t>(maxTextureSize) ||
+                mip.byteOffset > source.indices.size() ||
+                mip.byteCount > source.indices.size() - static_cast<size_t>(mip.byteOffset) ||
+                mip.byteCount != static_cast<uint64_t>(mip.width) * mip.height) {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid) continue;
+
+        const bool powerOfTwo = (source.width & (source.width - 1)) == 0 &&
+                                (source.height & (source.height - 1)) == 0;
+        glGenTextures(1, &gpu.indexTexture);
+        glBindTexture(GL_TEXTURE_2D, gpu.indexTexture);
+        const size_t uploadMipCount = powerOfTwo ? source.mipLevels.size() : 1;
+        for (size_t level = 0; level < uploadMipCount; ++level) {
+            const auto& mip = source.mipLevels[level];
+            glTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_LUMINANCE,
+                         static_cast<GLsizei>(mip.width), static_cast<GLsizei>(mip.height),
+                         0, GL_LUMINANCE, GL_UNSIGNED_BYTE,
+                         source.indices.data() + static_cast<size_t>(mip.byteOffset));
+        }
+        const GLint minFilter = powerOfTwo && source.mipLevels.size() > 1
+            ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
+        const GLint wrapMode = powerOfTwo ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapMode);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapMode);
+
+        glGenTextures(1, &gpu.paletteTexture);
+        glBindTexture(GL_TEXTURE_2D, gpu.paletteTexture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     source.paletteBytes.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (glGetError() != GL_NO_ERROR) {
+            LOGW("skipping PC indexed texture candidate %u after GLES upload error", source.key);
+            if (gpu.indexTexture) glDeleteTextures(1, &gpu.indexTexture);
+            if (gpu.paletteTexture) glDeleteTextures(1, &gpu.paletteTexture);
+            gpu = {};
+        }
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    g_indexedTextureGpuGeneration = g_sceneContentGeneration;
+}
+
 static void multiply4(const float a[16], const float b[16], float out[16]) {
     for (int col = 0; col < 4; ++col)
         for (int row = 0; row < 4; ++row) {
@@ -261,13 +350,17 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
         std::lock_guard<std::mutex> lock(g_gameMutex);
         g_gameClock.reset();
         g_gameClockStarted = false;
+        g_paletteChannelMode = 0;
 #ifdef __ANDROID__
         clearSceneGpuBuffers();
+        clearIndexedTextureGpu();
 #endif
     }
 #ifdef __ANDROID__
-    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec4 aVertexColor; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; varying vec4 vColor; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); vColor=aVertexColor; }";
-    static const char* fragment = "precision mediump float; uniform vec4 uColor; varying float vLight; varying vec4 vColor; void main(){ gl_FragColor=vec4(uColor.rgb*vColor.rgb*vLight,uColor.a*vColor.a); }";
+    // Palette modes are diagnostic byte reorderings only: raw RGBA, BGRA, ARGB,
+    // and ABGR. The user can cycle them; none is asserted as the game's format.
+    static const char* vertex = "attribute vec3 aPosition; attribute vec3 aNormal; attribute vec4 aVertexColor; attribute vec2 aTexCoord; uniform mat4 uMvp; uniform mat3 uNormalMatrix; varying float vLight; varying vec4 vColor; varying vec2 vTexCoord; void main(){ gl_Position=uMvp*vec4(aPosition,1.0); vLight=0.35+0.65*max(dot(normalize(uNormalMatrix*aNormal),normalize(vec3(0.35,0.8,0.45))),0.0); vColor=aVertexColor; vTexCoord=aTexCoord; }";
+    static const char* fragment = "precision mediump float; uniform vec4 uColor; uniform int uUseIndexedTexture; uniform sampler2D uIndexTexture; uniform sampler2D uPaletteTexture; uniform int uPaletteMode; varying float vLight; varying vec4 vColor; varying vec2 vTexCoord; void main(){ vec4 texel=vec4(1.0); if(uUseIndexedTexture==1){ float indexValue=floor(texture2D(uIndexTexture,vTexCoord).r*255.0+0.5); texel=texture2D(uPaletteTexture,vec2((indexValue+0.5)/256.0,0.5)); if(uPaletteMode==1) texel=texel.bgra; else if(uPaletteMode==2) texel=texel.gbar; else if(uPaletteMode==3) texel=texel.abgr; if(texel.a<0.5) discard; } gl_FragColor=vec4(uColor.rgb*texel.rgb*vColor.rgb*vLight,uColor.a*texel.a*vColor.a); }";
     GLuint vs = compileGameShader(GL_VERTEX_SHADER, vertex);
     GLuint fs = compileGameShader(GL_FRAGMENT_SHADER, fragment);
     if (!vs || !fs) return;
@@ -281,6 +374,11 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     g_gamePosition = glGetAttribLocation(program, "aPosition");
     g_gameNormal = glGetAttribLocation(program, "aNormal");
     g_gameVertexColor = glGetAttribLocation(program, "aVertexColor");
+    g_gameTexCoord = glGetAttribLocation(program, "aTexCoord");
+    g_gameUseIndexedTexture = glGetUniformLocation(program, "uUseIndexedTexture");
+    g_gameIndexSampler = glGetUniformLocation(program, "uIndexTexture");
+    g_gamePaletteSampler = glGetUniformLocation(program, "uPaletteTexture");
+    g_gamePaletteMode = glGetUniformLocation(program, "uPaletteMode");
     g_gameColor = glGetUniformLocation(program, "uColor");
     g_gameMvp = glGetUniformLocation(program, "uMvp");
     g_gameNormalMatrix = glGetUniformLocation(program, "uNormalMatrix");
@@ -294,6 +392,14 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     glFrontFace(GL_CCW);
     LOGI("Original-mesh GLES renderer ready");
 #endif
+}
+
+JNIEXPORT jint JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameCyclePaletteMode(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    if (g_originalMesh.indexedTextureCandidates.empty()) return -1;
+    g_paletteChannelMode = (g_paletteChannelMode + 1) & 3;
+    return g_paletteChannelMode;
 }
 
 JNIEXPORT jstring JNICALL
@@ -712,6 +818,71 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 glVertexAttrib4f(static_cast<GLuint>(g_gameVertexColor), 1.0f, 1.0f, 1.0f, 1.0f);
             }
         };
+        const auto drawGroupsWithCandidateTextures = [&](const tmnt::resources::ObjMesh& mesh,
+                                                         GLsizei vertexCount,
+                                                         bool enableIndexedTextures,
+                                                         float neutralR, float neutralG, float neutralB) {
+            const size_t expectedVertices = mesh.vertices.size() / 6;
+            const bool validUvStream = mesh.textureCoordinates.size() == expectedVertices &&
+                                       g_gameTexCoord >= 0 && !mesh.geometryGroups.empty();
+            if (!validUvStream) {
+                glUniform1i(g_gameUseIndexedTexture, 0);
+                glUniform4f(g_gameColor, neutralR, neutralG, neutralB, 1.0f);
+                glDrawArrays(GL_TRIANGLES, 0, vertexCount);
+                return;
+            }
+            if (enableIndexedTextures) ensureIndexedTextureGpu();
+            glEnableVertexAttribArray(static_cast<GLuint>(g_gameTexCoord));
+            glVertexAttribPointer(static_cast<GLuint>(g_gameTexCoord), 2, GL_FLOAT, GL_FALSE,
+                                  2 * static_cast<GLsizei>(sizeof(float)),
+                                  mesh.textureCoordinates.data());
+            glUniform1i(g_gameIndexSampler, 0);
+            glUniform1i(g_gamePaletteSampler, 1);
+            const uint64_t totalTriangles = expectedVertices / 3;
+            for (const auto& group : mesh.geometryGroups) {
+                if (group.firstTriangle > totalTriangles ||
+                    group.triangleCount > totalTriangles - group.firstTriangle ||
+                    group.firstTriangle > static_cast<uint64_t>(std::numeric_limits<GLint>::max()) / 3 ||
+                    group.triangleCount > static_cast<uint64_t>(std::numeric_limits<GLsizei>::max()) / 3)
+                    continue;
+                const GLint firstVertex = static_cast<GLint>(group.firstTriangle * 3);
+                const GLsizei groupVertexCount = static_cast<GLsizei>(group.triangleCount * 3);
+                const size_t firstUv = static_cast<size_t>(group.firstTriangle * 3);
+                const size_t uvCount = static_cast<size_t>(group.triangleCount * 3);
+                const bool groupHasFiniteUvs = std::all_of(
+                    mesh.textureCoordinates.begin() + static_cast<std::ptrdiff_t>(firstUv),
+                    mesh.textureCoordinates.begin() + static_cast<std::ptrdiff_t>(firstUv + uvCount),
+                    [](const std::array<float, 2>& uv) {
+                        return std::isfinite(uv[0]) && std::isfinite(uv[1]);
+                    });
+                const bool hasGpuTexture = groupHasFiniteUvs && enableIndexedTextures &&
+                    group.hasRetainedIndexedTexture &&
+                    group.indexedTextureCandidateIndex < g_indexedTextureGpu.size() &&
+                    g_indexedTextureGpu[group.indexedTextureCandidateIndex].indexTexture != 0 &&
+                    g_indexedTextureGpu[group.indexedTextureCandidateIndex].paletteTexture != 0;
+                glUniform1i(g_gameUseIndexedTexture, hasGpuTexture ? 1 : 0);
+                if (hasGpuTexture) {
+                    const IndexedTextureGpu& texture =
+                        g_indexedTextureGpu[group.indexedTextureCandidateIndex];
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, texture.indexTexture);
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, texture.paletteTexture);
+                    glActiveTexture(GL_TEXTURE0);
+                    glUniform1i(g_gamePaletteMode, g_paletteChannelMode);
+                    glUniform4f(g_gameColor, 1.0f, 1.0f, 1.0f, 1.0f);
+                } else {
+                    glUniform4f(g_gameColor, neutralR, neutralG, neutralB, 1.0f);
+                }
+                glDrawArrays(GL_TRIANGLES, firstVertex, groupVertexCount);
+            }
+            glUniform1i(g_gameUseIndexedTexture, 0);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glDisableVertexAttribArray(static_cast<GLuint>(g_gameTexCoord));
+        };
         const float ps2ToNative[16] = {
             1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1
         };
@@ -825,7 +996,12 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data());
             glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride, renderMesh.vertices.data() + 3);
             bindVertexColors(renderMesh);
-            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(renderMesh.vertices.size() / 6));
+            drawGroupsWithCandidateTextures(renderMesh,
+                static_cast<GLsizei>(renderMesh.vertices.size() / 6),
+                &renderMesh == &g_originalMesh,
+                renderMesh.hasVertexColors ? 1.0f : 0.36f,
+                renderMesh.hasVertexColors ? 1.0f : 0.52f,
+                renderMesh.hasVertexColors ? 1.0f : 0.34f);
         }
         const auto& skeletonSegments = g_showCandidateAnimation && g_candidateAnimationReady &&
                                        !g_candidateSkeletonSegments.empty()
@@ -866,6 +1042,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceDestroyed(JNIEnv*, jobject)
 #ifdef __ANDROID__
     std::lock_guard<std::mutex> lock(g_gameMutex);
     clearSceneGpuBuffers();
+    clearIndexedTextureGpu();
     if (g_gameProgram) { glDeleteProgram(g_gameProgram); g_gameProgram = 0; }
 #endif
 }
@@ -1495,7 +1672,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
                 << " groups reach a bounded local indexed-texture candidate; "
                 << sceneStats.indexedTexturesRetained << " unique raw texture candidates retained ("
                 << sceneStats.retainedTextureIndexBytes << " index bytes)."
-                << " Palette channel order is unknown; textures are not rendered. Animation, visibility, world logic and gameplay are not loaded.";
+                << " Diagnostic texture rendering is enabled; palette channel order is unverified (tap the top-left mode button to cycle)."
+                << " Animation, visibility, world logic and gameplay are not loaded.";
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("PC scene preview failed safely: " + std::string(exc.what())).c_str());

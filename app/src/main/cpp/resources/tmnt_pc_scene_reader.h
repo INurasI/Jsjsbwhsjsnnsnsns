@@ -35,8 +35,9 @@ struct TmntPcSceneDiagnostics {
  * provisional zero-based group-slot-to-key candidate to each in-range group.
  * It also validates local type-5 → indexed-texture candidates and retains
  * metadata/raw bytes under an 8 MiB index-byte cap. Corpus links support these
- * lookups without proving visual assignment. It does not render textures
- * or infer scene membership, animation, collision, gameplay, or unknown fields.
+ * lookups without proving visual assignment; the app may attempt a diagnostic
+ * render. It does not infer scene membership, animation, collision, gameplay,
+ * or unknown fields.
  */
 class TmntPcSceneReader {
 public:

@@ -1260,6 +1260,9 @@ class MainActivity : ComponentActivity() {
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
         private val activePointers = HashMap<Int, Pair<Float, Float>>()
+        private val paletteModePointerIds = HashSet<Int>()
+        private val paletteModeLabels = arrayOf("RGBA", "BGRA", "ARGB", "ABGR")
+        private var paletteMode = 0
 
         init {
             isClickable = true
@@ -1273,6 +1276,7 @@ class MainActivity : ComponentActivity() {
 
         fun clearActiveTouches() {
             activePointers.clear()
+            paletteModePointerIds.clear()
             nativeInputResetTouches()
             invalidate()
         }
@@ -1291,6 +1295,7 @@ class MainActivity : ComponentActivity() {
             drawAction(canvas, w * 0.72f, h * 0.56f, short * 0.088f, "УКЛОН")
             drawAction(canvas, w * 0.91f, h * 0.56f, short * 0.088f, "СУПЕР")
             drawAction(canvas, w * 0.94f, h * 0.13f, short * 0.070f, "ПАУЗА")
+            drawAction(canvas, w * 0.12f, h * 0.13f, short * 0.070f, paletteModeLabels[paletteMode])
         }
 
         private fun drawAction(canvas: Canvas, cx: Float, cy: Float, radius: Float, text: String) {
@@ -1326,6 +1331,7 @@ class MainActivity : ComponentActivity() {
             if (event.pointerCount == 0) {
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     activePointers.clear()
+                    paletteModePointerIds.clear()
                     nativeInputResetTouches()
                     invalidate()
                 }
@@ -1341,12 +1347,17 @@ class MainActivity : ComponentActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                     val id = event.getPointerId(actionIndex)
-                    if (id in 0 until 32) nativeInputTouchUp(id)
-                    activePointers.remove(id)
-                    invalidate()
+                    if (paletteModePointerIds.remove(id)) {
+                        invalidate()
+                    } else {
+                        if (id in 0 until 32) nativeInputTouchUp(id)
+                        activePointers.remove(id)
+                        invalidate()
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     activePointers.clear()
+                    paletteModePointerIds.clear()
                     nativeInputResetTouches()
                     invalidate()
                 }
@@ -1357,16 +1368,30 @@ class MainActivity : ComponentActivity() {
         private fun sendDown(event: MotionEvent, index: Int) {
             val id = event.getPointerId(index)
             if (id !in 0 until 32) return
-            val nx = event.getX(index) / width.coerceAtLeast(1)
-            val ny = event.getY(index) / height.coerceAtLeast(1)
-            activePointers[id] = event.getX(index) to event.getY(index)
+            val px = event.getX(index)
+            val py = event.getY(index)
+            val cx = width * 0.12f
+            val cy = height * 0.13f
+            val radius = minOf(width, height) * 0.078f
+            val dx = px - cx
+            val dy = py - cy
+            if (dx * dx + dy * dy <= radius * radius) {
+                paletteModePointerIds.add(id)
+                val selected = nativeGameCyclePaletteMode()
+                if (selected in paletteModeLabels.indices) paletteMode = selected
+                invalidate()
+                return
+            }
+            val nx = px / width.coerceAtLeast(1)
+            val ny = py / height.coerceAtLeast(1)
+            activePointers[id] = px to py
             nativeInputTouchDown(id, nx, ny)
             invalidate()
         }
 
         private fun sendMove(event: MotionEvent, index: Int) {
             val id = event.getPointerId(index)
-            if (id !in 0 until 32) return
+            if (id in paletteModePointerIds || id !in 0 until 32) return
             val px = event.getX(index)
             val py = event.getY(index)
             activePointers[id] = px to py
@@ -2042,6 +2067,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeRender()
     external fun nativeRendererInfo(): String
     external fun nativeGameSurfaceCreated()
+    external fun nativeGameCyclePaletteMode(): Int
     external fun nativeGameSetSkeletonOverlay(enabled: Boolean)
     external fun nativeGameSetBindSkinning(enabled: Boolean): Boolean
     external fun nativeGameGetBindSkinningMaxDelta(): Float

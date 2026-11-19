@@ -107,8 +107,9 @@ placements; these counts do not mean 5,167 unique or visible textures. The
 scene-mesh CPU cache retains at most 8 MiB of mip index bytes per selected
 resource (plus bounded palette/mip metadata). Across the 748-resource scan,
 1,045 per-resource texture records were retained, totaling 61,198,464 index
-bytes with repetitions across resources. GLES still ignores these buffers, so
-rendering remains untextured.
+bytes with repetitions across resources. The experimental GLES2 path now consumes
+these buffers for candidate group draws, but Android compilation and device
+rendering have not yet been validated.
 
 Reproduce the read-only host probe against a locally available original archive:
 
@@ -230,9 +231,10 @@ version-9, 71-byte record; and a 60-byte candidate with a matching first word.
 Other shapes remain opaque. The 71-byte body is retained verbatim, and only the
 observed reference words at offsets 67 and 56 are exposed. The static scene
 reader uses only the bounded type-4 key array to attach provisional candidate
-keys to in-range geometry groups; no material record or texture is rendered.
-This does not promote field labels into an asserted format specification. Host
-tests cover truncation, invalid versions, wrong keys, and excessive counts.
+keys to in-range geometry groups; the experimental app path now attempts candidate
+texture rendering, but visual material assignment is not confirmed. This does not
+promote field labels into an asserted format specification. Host tests cover
+truncation, invalid versions, wrong keys, and excessive counts.
 
 Synthetic malformed-input and transform tests live in
 `tests/test_tmnt_pc_geometry_reader.cpp`; they verify that UV values, source
@@ -240,11 +242,12 @@ slot words, and group ranges survive parsing and scene assembly. The Android UI
 now offers “Показать геометрию” for a selected `.bin`, loading the combined
 static mesh into the existing native viewer. The indexed-texture reader now
 validates candidate group chains and retains raw indices/palettes in a capped CPU
-cache, but the renderer does not consume them; material assignment and textured
-rendering, animation, collision, world linkage, input-to-gameplay integration,
-level progression, saves, audio, and device playtesting remain unimplemented or
-unverified.
+cache; the experimental renderer consumes those candidates with palette-channel
+swizzles, but Android compilation/device rendering and visual material assignment
+remain unverified. Animation, collision, world linkage, input-to-gameplay
+integration, level progression, saves, audio, and device playtesting remain
+unimplemented or unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. The selected resource's linked static subset still renders untextured; raw indices and palette bytes are retained only in a bounded CPU cache and are not uploaded to GLES, and the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Textured rendering, animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are to establish palette channel order against direct PC evidence, upload the retained indexed textures and implement a diagnostic textured preview, then install/test on an ARM64 device. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. An experimental GLES2 path now uploads retained index/palette textures, uses geometry-group ranges and UVs, and exposes RGBA/BGRA/ARGB/ABGR channel swizzles through a touch control. These modes are diagnostics, not evidence of the source palette format. The change has not yet passed an Android build or device rendering test; the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are an ARM64 build and device test, then establish palette channel order and visual material assignment against direct PC evidence. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.

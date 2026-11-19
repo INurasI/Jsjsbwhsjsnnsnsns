@@ -62,11 +62,11 @@ struct ObjMesh {
         uint64_t triangleCount = 0;
         int32_t sourceMaterialSlot = -1;
         // Candidate zero-based lookup through an observed local type-4 pack.
-        // This is retained for analysis; it is not a rendered material.
+        // This remains provisional; it is not a confirmed material assignment.
         uint32_t candidateMaterialKey = 0;
         bool hasCandidateMaterialKey = false;
-        // Metadata-only indexed-texture candidate reached from the group key.
-        // Pixel indices/palette bytes are not retained or rendered by this path.
+        // Indexed-texture candidate reached from the group key. Pixel indices
+        // and palette bytes are retained; the app may render this provisionally.
         uint32_t candidateTextureKey = 0;
         uint32_t candidatePaletteKey = 0;
         uint32_t candidateTextureWidth = 0;
