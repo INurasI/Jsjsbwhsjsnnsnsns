@@ -108,8 +108,8 @@ scene-mesh CPU cache retains at most 8 MiB of mip index bytes per selected
 resource (plus bounded palette/mip metadata). Across the 748-resource scan,
 1,045 per-resource texture records were retained, totaling 61,198,464 index
 bytes with repetitions across resources. The experimental GLES2 path now consumes
-these buffers for candidate group draws, but Android compilation and device
-rendering have not yet been validated.
+these buffers for candidate group draws, and passed the ARM64 Actions build in run `44495299319`; device rendering
+has not yet been validated.
 
 Reproduce the read-only host probe against a locally available original archive:
 
@@ -243,11 +243,11 @@ now offers “Показать геометрию” for a selected `.bin`, load
 static mesh into the existing native viewer. The indexed-texture reader now
 validates candidate group chains and retains raw indices/palettes in a capped CPU
 cache; the experimental renderer consumes those candidates with palette-channel
-swizzles, but Android compilation/device rendering and visual material assignment
-remain unverified. Animation, collision, world linkage, input-to-gameplay
+swizzles; the ARM64 Actions build passed in run `44495299319`, but device
+rendering and visual material assignment remain unverified. Animation, collision, world linkage, input-to-gameplay
 integration, level progression, saves, audio, and device playtesting remain
 unimplemented or unverified.
 
 ## What this does not prove / next gate
 
-This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. An experimental GLES2 path now uploads retained index/palette textures, uses geometry-group ranges and UVs, and exposes RGBA/BGRA/ARGB/ABGR channel swizzles through a touch control. These modes are diagnostics, not evidence of the source palette format. The change has not yet passed an Android build or device rendering test; the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are an ARM64 build and device test, then establish palette channel order and visual material assignment against direct PC evidence. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
+This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. An experimental GLES2 path now uploads retained index/palette textures, uses geometry-group ranges and UVs, and exposes RGBA/BGRA/ARGB/ABGR channel swizzles through a touch control. These modes are diagnostics, not evidence of the source palette format. The change passed the ARM64 Actions build in run `44495299319`, but has not had a device rendering test; the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are device rendering tests, then establish palette channel order and visual material assignment against direct PC evidence. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.
