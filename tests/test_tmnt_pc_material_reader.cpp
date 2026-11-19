@@ -51,13 +51,13 @@ int main() {
     std::vector<uint8_t> definition(60, 0);
     put32(definition, 0, 0x55667788);
     put32(definition, 56, 0x99887766);
-    tmnt::resources::TmntPcTextureDefinitionCandidate candidate;
-    assert(reader.parseTextureDefinition(definition.data(), definition.size(),
+    tmnt::resources::TmntPcLinked60ByteCandidate candidate;
+    assert(reader.parseLinked60ByteCandidate(definition.data(), definition.size(),
                                          0x55667788, candidate, error));
     assert(candidate.key == 0x55667788 && candidate.trailingReferenceKey == 0x99887766);
-    assert(!reader.parseTextureDefinition(definition.data(), definition.size(),
+    assert(!reader.parseLinked60ByteCandidate(definition.data(), definition.size(),
                                           0x55667789, candidate, error));
-    assert(!reader.parseTextureDefinition(definition.data(), definition.size() - 1,
+    assert(!reader.parseLinked60ByteCandidate(definition.data(), definition.size() - 1,
                                           0x55667788, candidate, error));
 
     std::cout << "TMNT PC material-reference reader tests passed\n";

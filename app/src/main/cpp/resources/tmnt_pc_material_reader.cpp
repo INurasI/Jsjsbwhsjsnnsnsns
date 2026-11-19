@@ -55,16 +55,16 @@ bool TmntPcMaterialReader::parseMaterialRecord(const uint8_t* payload, size_t si
     return true;
 }
 
-bool TmntPcMaterialReader::parseTextureDefinition(const uint8_t* payload, size_t size,
+bool TmntPcMaterialReader::parseLinked60ByteCandidate(const uint8_t* payload, size_t size,
                                                    uint32_t expectedKey,
-                                                   TmntPcTextureDefinitionCandidate& out,
+                                                   TmntPcLinked60ByteCandidate& out,
                                                    std::string& error) const {
-    if (payload == nullptr || size != kTextureDefinitionBytes ||
+    if (payload == nullptr || size != kLinked60ByteCandidateBytes ||
         readU32(payload) != expectedKey) {
-        error = "texture definition does not match the bounded self-keyed 60-byte subset";
+        error = "record does not match the bounded self-keyed 60-byte subset";
         return false;
     }
-    TmntPcTextureDefinitionCandidate parsed;
+    TmntPcLinked60ByteCandidate parsed;
     parsed.key = expectedKey;
     for (size_t i = 0; i < parsed.words.size(); ++i)
         parsed.words[i] = readU32(payload + i * 4U);

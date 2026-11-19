@@ -116,12 +116,52 @@ little-endian word at byte 67 points to a candidate record whose first word
 matches the key; 2,975 references resolved to a unique same-key candidate in
 the scanned corpus, 794 resolved candidates were not 60 bytes, and 209 further
 links from 60-byte candidates at byte 56 reached unique 1,028-byte records.
-These are structural coincidences/links observed in the corpus, not proof that
-those bytes are pixels or that the resources are renderable textures. The
-60-byte candidates contain recurring constants and dimension-like values, but
-their field meanings, compression/pixel format, channel order, and sampling
-semantics have not been established. No texture payload is decompressed or
-interpreted by the native reader.
+These are structural links observed in the corpus, not proof that those bytes
+are pixels or that the resources are renderable textures. The 60-byte candidates
+contain recurring constants and dimension-like values, but their field meanings,
+compression/pixel format, channel order, and sampling semantics have not been
+established.
+
+A second metadata-only probe now traces links starting at version-13 GAO material
+keys. It requires a unique local type-4 record matching the bounded key-array
+shape, follows its keys to type-5/version-9/71-byte records, then resolves the
+observed byte-67 and byte-56 references. Local unique records are preferred;
+otherwise a link is counted only when its key is unique across all decoded `.bin`
+streams. On this archive scan, all 1,702 decodable `.bin` resources passed
+FileEntry framing; 20,457 GAO records had candidate material keys, 13,953 led to
+supported local type-4 packs, and those packs contained 628,941 key references.
+Of these, 468,781 references resolved to type-5 records (9,395 distinct keys),
+171,057 reached the bounded 60-byte candidate shape (827 distinct keys), and
+36,872 reached a 1,028-byte terminal candidate (185 distinct keys). Of the
+60-byte links, 155,336 resolved in the type-5 record's resource and 15,721 used
+a unique cross-resource match. Every accepted 1,028-byte link resolved within
+the corresponding 60-byte record's resource; ambiguous repeated keys were left
+unresolved. These are reference counts with repeats across GAOs, not counts
+of unique materials or textures. The new `tools/tmnt_pc_material_probe.cpp` prints counts
+only and writes no asset files. Reproduce its scan with:
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic \
+  -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+  tools/tmnt_pc_material_probe.cpp \
+  app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+  app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+  app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+  app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+  -o /tmp/tmnt_pc_material_probe
+/tmp/tmnt_pc_material_probe /path/to/turtles.bf --scan-material-chain
+```
+
+A separate bounded content check of 63 globally unique 1,028-byte candidates
+found that all begin with their matching four-byte key followed by 1,024 opaque
+bytes (aggregate byte entropy 6.82 bits/byte; 2.1% zero bytes). No PNG, JPEG,
+DDS, KTX, BMP, or QOI signature matched at offset 0 or 4. Bounded exact-stream
+attempts for zlib, gzip, raw DEFLATE, bzip2, and XZ/LZMA—with a 64 KiB output
+cap—did not identify a stream. This rejects only those tested encodings for
+that sample; it does not decode or rule out proprietary packing. The terminal
+bytes remain uninterpreted, and no texture payload is currently decoded or
+rendered.
 
 `TmntPcMaterialReader` now accepts only tightly bounded subsets: a type-4
 12-byte header plus an exact little-endian key array when its second word is
