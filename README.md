@@ -14,7 +14,7 @@ Research and development toward a **native ARM64 Android port of the Windows PC 
 
 **Current milestone: a native PC static-geometry preview is wired into the ARM64 GLES app.** The original archive index is validated; its block decoder and FileEntry reader pass 1,702 of 1,709 `.bin` resources. A bounded geometry/placement reader was checked on 748 `_wow`-named resources: 269 produced a static preview subset (14,689 placements / 2,951,180 triangles across resource outputs). Materials, textures, full world membership, animation, collisions, and gameplay are still unsupported; this is not a playable port. The app's SAF folder inventory and bounded InstallShield-header diagnostic remain separate tools; the full CAB index is still disabled pending bounds review.
 
-The vendored Unshield reader bounds the common header, caps header allocation at 64 MiB, checks the CAB descriptor span, and validates referenced file-table ranges; synthetic regression cases cover truncated, out-of-range, and oversized inputs. Full CAB indexing is **not enabled**: linked descriptor records, strings, directory/file entries and all parser paths still need complete bounds review. No crash root cause is claimed. Model/audio/script payload decoding, full PC archive support and game execution are not provided; the tool reports evidence and unknowns instead of guessing.
+A bounded PC material-reference reader now records a few measured FileEntry link candidates (type-4 key arrays, type-5/version-9 records, and linked 60-byte records). It leaves the 71-byte material data opaque and does not decode texture bytes or feed the renderer; the link chain is not yet a confirmed texture format. The vendored Unshield reader bounds the common header, caps header allocation at 64 MiB, checks the CAB descriptor span, and validates referenced file-table ranges; synthetic regression cases cover truncated, out-of-range, and oversized inputs. Full CAB indexing is **not enabled**: linked descriptor records, strings, directory/file entries and all parser paths still need complete bounds review. No crash root cause is claimed. Model/audio/script payload decoding, full PC archive support and game execution are not provided; the tool reports evidence and unknowns instead of guessing.
 
 | Area | Status |
 |---|---|
@@ -26,7 +26,7 @@ The vendored Unshield reader bounds the common header, caps header allocation at
 | PC world membership, materials/textures, animation, collision | Not yet implemented or validated for gameplay |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
-| Tests | GitHub Actions run `44469493661` passed both `validate` and `apk`, including native/Python checks, ARM64 debug assembly, and Kotlin SAF tests; this local checkout still has no `gradlew` wrapper |
+| Tests | Latest CI run `44476568634` passed `validate` (including the new native material-reference reader test); the APK job was skipped for that validation-only commit. Prior run `44475562338` passed both `validate` and ARM64 APK build. Physical-device gameplay is untested |
 
 ## Active PC milestones
 
