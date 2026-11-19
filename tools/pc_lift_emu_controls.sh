@@ -23,6 +23,11 @@
 #   equiv         `esp += 4` rewritten as `esp = esp + 4u`                    -> must NOT be caught
 #   unseeded      load_addr with seeding disabled                            -> NOT caught, which
 #                 is the evidence that pre-seeding the compared words is what gives the test signal
+#   heap_off      clean spine with --no-heap                                 -> must agree with `clean`
+#                 on every test it runs (0 mismatches) while comparing fewer tests (120 vs 125): the
+#                 synthetic heap only has to add coverage, never change a verdict. Expected rows:
+#                 clean/load_addr/store_width/reg_clobber/far_store/equiv 125 compared, the four
+#                 mutants 3 mismatches each, equiv 0, unseeded 123 & 0, heap_off 120 & 0.
 set -eu
 
 WORK=${1:-/tmp/tmnt_pc/harness2}
@@ -74,4 +79,5 @@ run reg_clobber "$OUT/r_reg_clobber"
 run far_store   "$OUT/r_far_store"
 run equiv       "$OUT/r_equiv"
 run unseeded    "$OUT/r_load_addr" --no-seed
+run heap_off    "$WORK/runner" --no-heap
 echo "reports in $OUT"

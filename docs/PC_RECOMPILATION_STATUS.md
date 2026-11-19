@@ -10,7 +10,7 @@
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
 - **Executed lifted code.** 18 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 18/18 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
-- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 44 of 1,818 lifted functions are comparable, 132 tests generated, **120 compared against Unicorn on the guest's own bytes, 0 mismatches**, with a 7-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, and disabling memory seeding makes a caught bug pass — the evidence that the test has signal. The 12 untested cases are 4 functions whose lifted code faults on synthetic pointers, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
+- **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees): 44 of 1,818 lifted functions are comparable, 132 tests generated, **125 compared against Unicorn on the guest's own bytes, 0 mismatches**, with an 8-run control suite (`sh tools/pc_lift_emu_controls.sh`) in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — and disabling the synthetic heap costs coverage without changing any verdict. The 7 untested cases are 4 functions whose lifted code faults on synthetic pointers even with the shared heap, which is a limit of the rig. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
 - **arm64 build portability (compilation only).** 207 of 207 translation units — the 203 generated lift files, the three hand-written host units and the generated dispatch table — compile with 0 errors for `aarch64-linux-gnu`, `x86_64-linux-gnu` and `aarch64-linux-musl`, and link into a shared object per target with 0 unresolved lifted references; aarch64 then needs 96 POSIX/libc symbols and no Win32 or x86 ones (`tools/pc_aarch64_portability.py`). This is evidence that the instruction set is not the blocker; it is not an Android-ABI build, and nothing was executed on arm64.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
 
@@ -176,6 +176,12 @@ Both sides get the same machine, not just the same inputs:
 * the stack page at ESP is preloaded with a fixed pattern (`0xC0FFEE00 + (addr >> 2)`), so a body
   touching `[esp+k]`, or pushing, reads the same bytes on both sides;
 * every absolute data word the body touches is pre-loaded with a unique random value;
+* with `--heap` (on by default) both sides additionally fill `0x05000000..0x05040000` — a window of
+  mapped guest memory that no lifted function's code or globals live in — with pointer-shaped words:
+  the word at VA `a` holds `a & ~0x1F`, so it names an address inside the window. Half the seeded
+  words and half the arguments are then pointers into it, which is what lets a body that chases a
+  loaded pointer run at all instead of faulting. `--no-heap` reproduces the earlier baseline (120
+  compared, 12 skipped) exactly, so the window is the only variable.
 * EFLAGS starts at `0x46` on the emulator side, which is what `recomp_eflags()` means by a fresh
   frame (`FK_NONE` with `a = b = 0` → ZF=1, PF=1, CF=SF=OF=AF=0). Anything else and every body that
   branches before its first flag-writing instruction diverges for a reason that is an artefact.
@@ -190,7 +196,8 @@ loader rather than assumed.
 
 Selection is narrow on purpose and every rejection is counted. Full configuration
 (`--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch
-recomp_dispatch.c`, one runner process per test, ~90 s per run):
+recomp_dispatch.c --heap`, one runner process per test, ~95 s per run; 132 generated, **125 compared,
+0 mismatches**, 7 skipped):
 
 | bucket | lifted functions |
 | --- | --- |
@@ -201,17 +208,19 @@ recomp_dispatch.c`, one runner process per test, ~90 s per run):
 | trap / coprocessor / rep string op in body | 117 |
 | body longer than `--max-bytes` | 1 |
 
-Controls, `docs/artifacts/pc_lift_emu_diff_*.json`:
+Controls, `docs/artifacts/pc_lift_emu_diff_*.json` (8 rows, `sh tools/pc_lift_emu_controls.sh <work-dir>`,
+~13 min for the suite):
 
 | run | mismatches | match | why this row exists |
 | --- | --- | --- | --- |
-| clean spine | 0 | 100.0% | the result itself |
-| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.5% | caught via EAX |
-| `store_width`: byte store lifted as a dword store | 3 | 97.5% | EAX identical — the store window sees it |
-| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.5% | EAX identical — the GPR set sees it |
-| `far_store`: stores to a different global than the guest does | 3 | 97.5% | the store window sees it; `--memhash` also reports the image CRC |
+| clean spine | 0 | 100.0% | the result itself, 125 tests |
+| `load_addr`: getter reads `[0x82458c]` instead of `[0x824588]` | 3 | 97.6% | caught via EAX |
+| `store_width`: byte store lifted as a dword store | 3 | 97.6% | EAX identical — the store window sees it |
+| `reg_clobber`: body also zeroes ECX, which the guest never touches | 3 | 97.6% | EAX identical — the GPR set sees it |
+| `far_store`: stores to a different global than the guest does | 3 | 97.6% | the store window sees it; `--memhash` also reports the image CRC |
 | `equiv`: `esp += 4` rewritten as `esp = esp + 4u` | 0 | 100.0% | an equal rewrite must not be reported |
-| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% | without seeding, a wrong getter passes clean |
+| `unseeded`: `load_addr` with `--no-seed` | 0 | 100.0% (123 compared) | without seeding, a wrong getter passes clean |
+| `heap_off`: clean spine with `--no-heap` | 0 | 100.0% (120 compared) | the heap must only add coverage: fewer tests, and identical verdicts on the tests both runs reach |
 
 Two traps found wiring this up, both general:
 
@@ -229,8 +238,16 @@ What the widening experiments measured, so it does not have to be guessed again:
   the ones that store through registers or call out.
 * whole-image hashing bought **+9** (35 → 44) and removed the class of bug where an unmodelled store
   hides outside the dumped windows.
-* the real blocker is the 769 bodies with `RECOMP_ICALL`/tail jumps — indirect targets depend on
-  runtime memory, i.e. on a heap and vtable model that does not exist yet.
+* the shared synthetic heap bought **+5 tests** (120 → 125 compared, skips 12 → 7) and is what the
+  last four "faults on synthetic pointers" functions needed to be reachable at all; the four mutants
+  are still caught at the same rate, so the extra coverage did not buy vacuity.
+* two further pointer widenings were tried and **rejected on measurement**: relocating the stack-page
+  filler into the heap bought +0 (the same 125/7), and aiming the entry registers at the heap instead
+  of at image data lost one test (124/8). `gptr()`/`STACK_PATTERN` therefore stay as they were — the
+  heap window only earns its keep for values that are *loaded and then dereferenced*.
+* the real blocker is still the 769 bodies with `RECOMP_ICALL`/tail jumps — indirect targets depend on
+  runtime memory, i.e. on a vtable and code-address model that does not exist yet. The remaining 7
+  skips are the same shape: a pointer that must name *executable* memory, not a data window.
 
 Scope of the claim: 44 functions, each a few instructions, on one host. Nothing is said about the
 other 1,774 lifted functions, about control flow across a real call graph, about D3D9/audio/input,
@@ -309,9 +326,16 @@ estimated:
 
 1. ~~Flag-setting bodies with a local branch~~ — done and measured: it buys one function, because
    branchy bodies are also the ones with indirect stores. Keep it on (`--branches`) for free coverage.
-2. **Register-indirect stores** — `--memhash` already makes them *testable* (whole-image CRC); what
-   is missing is confidence that the driver's synthetic pointers are representative, i.e. a small heap
-   allocator whose VAs both sides share. 4 functions currently fault the host for exactly this reason.
+2. ~~A shared synthetic heap, so seeded pointers are representative~~ — done and measured: `--heap`
+   fills a 256 KiB window that both sides write identically and seeds half the words / half the
+   arguments with pointers into it, buying +5 tests (120 → 125) and taking the 4 faulting functions
+   from 12 skips to 7 without weakening any control row. The residual 7 need a pointer that names
+   *code*, not data: the next mechanism is therefore **fault equivalence**, i.e. a `SIGSEGV` handler in
+   the runner that dumps `g_eax..g_edi` and the faulting guest VA (`si_addr - g_mem_base`) and exits
+   0, matched against Unicorn's `UC_ERR_*` + last-EIP. A body that faults identically on both sides is
+   a real comparison rather than a skip, which is the only way to reach the 769 indirect-call bodies
+   without modelling a vtable. It needs care: the handler must flush before `_exit`, and the two sides
+   must agree on *which* access faulted, not merely that one did.
 3. **Calls between lifted functions** — `--calls` is in: a body is selectable when every direct
    `RECOMP_CALL` target, transitively to depth 4, is itself lifted and call-clean, and the emulator
    just runs the guest bytes across the edge. It currently adds a handful of two- and three-function

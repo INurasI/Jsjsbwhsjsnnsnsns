@@ -1,0 +1,31 @@
+{
+  "branches_allowed": true,
+  "calls_allowed": true,
+  "compared": 120,
+  "config": "--functions 500 --vectors 3 --min-insns 1 --branches --calls --memhash --max-bytes 48 --dispatch recomp_dispatch.c --no-heap --seed 20261115",
+  "excluded_by_rule": {
+    "body longer than --max-bytes": 1,
+    "branchy body is not a bounded loop-free DAG in the window": 585,
+    "guest bytes are not straight-line to a plain ret": 302,
+    "indirect call or trap in body (needs runtime pointer targets)": 769,
+    "trap/coprocessor/rep string op in body": 117
+  },
+  "functions_selected": 44,
+  "functions_that_crashed_the_host": 4,
+  "functions_writing_memory": 5,
+  "heap_window": null,
+  "host_results": 120,
+  "match_rate_pct": 100.0,
+  "memory_hash_compared": true,
+  "mismatches": 0,
+  "pre_state_mismatches": 0,
+  "seeded": true,
+  "seeded_words": 138,
+  "skip_reasons": {
+    "host-faulted-on-synthetic-state": 12
+  },
+  "skipped": 12,
+  "stores_allowed": true,
+  "synthetic_heap": false,
+  "tests_generated": 132
+}

@@ -17,6 +17,11 @@ Machine model shared by both sides (this is what makes the comparison meaningful
   - every absolute word that is read *or compared* is pre-seeded with a unique random value on
     both sides (SEEDS). Without this, the 13 absolute getters all read 0 from the image and the
     two sides agree vacuously — a deliberately mis-translated getter passes (verified).
+  - with --heap (default), a window of mapped guest memory is filled with pointer-shaped words on
+    both sides and half the seeded values / half the arguments are pointers into it, so a body that
+    dereferences a loaded pointer chases synthetic-but-mapped memory on both sides instead of
+    faulting. This is what turned 4 "host-faulted-on-synthetic-state" functions into comparable
+    ones; --no-heap reproduces the old behaviour.
   - the host side runs one function per process, so its mutated stores cannot leak into another
     function's test.
 
@@ -63,6 +68,12 @@ HDR_LEN = 0x1000
 IMAGE_BASE, IMAGE_SPAN = 0x00400000, 0x055DB000
 STACK_TOP = 0x04FF0000          # inside the mapped span, so both sides can address it
 STACK_PATTERN = 0xC0FFEE00      # must match STACK_PATTERN in tools/pc_lift_testrunner.c
+# The synthetic heap: a window of mapped guest memory filled with pointer-shaped words on BOTH
+# sides, so a body that chases a loaded pointer dereferences deterministic synthetic memory
+# instead of faulting. HEAP_BASE is one page above STACK_TOP, inside the mapped span, and far from
+# the batch's code (0x004-0x007xxxx) and its globals (0x0141xxxx), so a store through a heap
+# pointer cannot clobber the bytes under test. Must match HEAP_BASE/HEAP_BYTES in the runner.
+HEAP_BASE, HEAP_BYTES = 0x05000000, 0x00040000
 RETADDR = 0xDEAD0000            # recomp_types.h RECOMP_RETADDR
 # EFLAGS meaning the same thing as a fresh lifted frame: g_flag_k = FK_NONE with
 # g_flag_a = g_flag_b = 0 and g_flag_cf = 0, which recomp_eflags() evaluates as `cmp 0,0`
@@ -397,8 +408,28 @@ def _emu_image_crc(uc):
     return crc & 0xFFFFFFFF
 
 
+_HEAP_CACHE: bytes | None = None
+
+
+def _heap_pattern() -> bytes:
+    """The synthetic heap as the bytes to write it with, built once per process.
+
+    The word at guest VA `a` holds `a & ~0x1F`, i.e. its own 32-byte-aligned address, which is in
+    the window by construction: a chain of dereferences therefore stays mapped. (Filling with
+    `HEAP_BASE + offset` looks equivalent and is not — the values then land just past the end of the
+    mapping and every heap test faults.) Runs of 8 words share a value so a misplaced store still
+    shows up in a dump window. This is exactly what heap_pattern_fill() writes in
+    tools/pc_lift_testrunner.c; the two must stay in step or every heap test mismatches on state.
+    """
+    global _HEAP_CACHE
+    if _HEAP_CACHE is None:
+        w = [(HEAP_BASE + off) & ~0x1F for off in range(0, HEAP_BYTES, 4)]
+        _HEAP_CACHE = struct.pack("<%dI" % len(w), *w)
+    return _HEAP_CACHE
+
+
 def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args_, seeds,
-             memhash=False, emu_max_insns=512):
+             memhash=False, emu_max_insns=512, heap=False):
     """Execute one lifted function's guest bytes under Unicorn.
 
     Returns the state tuple the runner prints (eax, esp_delta, six GPRs, dumps[, pre-crc,
@@ -416,6 +447,10 @@ def run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image, f, regs, args
         uc.mem_write(STACK_TOP & ~0xFFF | off, struct.pack("<I", (STACK_PATTERN + ((STACK_TOP & ~0xFFF | off) >> 2)) & 0xFFFFFFFF))
     frame = b"".join(struct.pack("<I", x & 0xFFFFFFFF) for x in [RETADDR] + list(args_))
     uc.mem_write(esp, frame)
+    if heap:
+        # same fill, same place in the order, as the runner's heap_pattern_fill(): before the seeds,
+        # so a seed that lands in the window wins on both sides
+        uc.mem_write(HEAP_BASE, _heap_pattern())
     for a, v in seeds:
         uc.mem_write(a, struct.pack("<I", v & 0xFFFFFFFF))
     for name, val in (("EAX", regs[0]), ("ECX", regs[1]), ("EDX", regs[2]), ("ESP", esp),
@@ -457,6 +492,11 @@ def main() -> int:
     ap.add_argument("--memhash", action="store_true",
                     help="compare a CRC-32 of the whole mapped image before and after the call "
                          "(one runner process per test, and register-indirect stores become usable)")
+    ap.add_argument("--heap", action=argparse.BooleanOptionalAction, default=True,
+                    help="fill a shared synthetic heap window with pointer-shaped words on both "
+                         "sides and seed half the words and half the arguments with pointers into "
+                         "it, so bodies that chase a loaded pointer can be compared instead of "
+                         "skipped (needs a runner built with the matching HEAP_BASE/HEAP_BYTES)")
     ap.add_argument("--min-insns", type=int, default=2,
                     help="skip one-instruction bodies; --min-insns 1 includes pure getters")
     ap.add_argument("--no-store", dest="store", action="store_false",
@@ -504,13 +544,33 @@ def main() -> int:
     def gptr():
         return (SEC_VA + rng.randrange(0, len(image["sec"]) - 0x4000)) & ~3
 
+    def hptr():
+        # a pointer into the shared synthetic heap. Anything dereferenced through it is mapped and
+        # byte-identical on both sides, which is what makes a pointer-chasing body comparable at all
+        return HEAP_BASE + (rng.randrange(0, HEAP_BYTES - 0x40) & ~3)
+
+    def sval():
+        if not args.seed_mem:
+            return 0
+        # Half of the seeded words are heap pointers, half are plain arbitrary odd values: a body
+        # that only adds or compares the word still sees non-round data, while a body that
+        # dereferences it survives on both sides instead of faulting (that fault used to be
+        # reported as "host-faulted-on-synthetic-state" and the function skipped).
+        return hptr() if (args.heap and rng.random() < 0.5) else (rng.randrange(1, 1 << 31) | 1)
+
     groups = []
     for f in picked:
         vs = []
         for _ in range(args.vectors):
+            # entry registers point into the image. Making them heap pointers instead was tried and
+            # measured: it moved one test from compared to skipped and gained nothing, so the
+            # generator keeps gptr() here.
             regs = [gptr(), gptr(), gptr(), gptr(), gptr(), gptr(), gptr()]
-            argl = [gptr() if rng.random() < 0.6 else rng.getrandbits(32) for _ in range(f["nargs"])]
-            seeds = [(a, (rng.randrange(1, 1 << 31) | 1) if args.seed_mem else 0) for a in f["seeds"]]
+            # arguments are the other way a caller pointer arrives: [esp+4] loaded and dereferenced
+            argl = [hptr() if (args.heap and rng.random() < 0.5)
+                    else (gptr() if rng.random() < 0.6 else rng.getrandbits(32))
+                    for _ in range(f["nargs"])]
+            seeds = [(a, sval()) for a in f["seeds"]]
             vs.append({"f": f, "idx": len(vs), "args": argl, "regs": regs, "seeds": seeds})
         groups.append(vs)
 
@@ -534,8 +594,9 @@ def main() -> int:
         if res_csv.exists():
             res_csv.unlink()
         cmd = [str(args.runner), str(args.image), str(csv_in), str(res_csv)]
-        if args.memhash:
-            cmd.append("memhash")
+        cmd.append("memhash" if args.memhash else "plain")   # argv[5] only exists if argv[4] does
+        if args.heap:
+            cmd.append("heap")
         rc = None
         try:
             rc = subprocess.run(cmd, capture_output=True, text=True, timeout=120).returncode
@@ -571,7 +632,7 @@ def main() -> int:
                 continue
             res, err = run_emu(Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, x86, image,
                                f, t["regs"], t["args"], t["seeds"], args.memhash,
-                               8192 if args.calls else 512)
+                               8192 if args.calls else 512, args.heap)
             if err:
                 why_skipped[err] = why_skipped.get(err, 0) + 1
                 continue
@@ -619,6 +680,8 @@ def main() -> int:
         "stores_allowed": args.store,
         "branches_allowed": args.branches,
         "memory_hash_compared": args.memhash,
+        "synthetic_heap": args.heap,
+        "heap_window": [hex(HEAP_BASE), hex(HEAP_BASE + HEAP_BYTES)] if args.heap else None,
         "calls_allowed": args.calls,
         "pre_state_mismatches": prestate_bad,
         "entry_eflags": hex(ENTRY_EFLAGS),

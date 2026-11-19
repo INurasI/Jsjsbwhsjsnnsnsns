@@ -14,6 +14,9 @@
  *     unreasonably small) the runner carves its own block from the guest heap instead;
  *   - the stack page(s) around esp are preloaded with a fixed pattern (see STACK_PATTERN) so a
  *     body that reads or writes [esp+k] has the same input bytes as the emulated one;
+ *   - with the `heap` argument, a window of mapped guest memory (HEAP_BASE..+HEAP_BYTES) is
+ *     filled with pointer-shaped words before the seeds are applied, so a body that chases a
+ *     loaded pointer dereferences synthetic-but-mapped memory on both sides instead of faulting;
  *   - `seed_addr/seed_val` pairs are written into guest memory (MEM32) after that preload and
  *     before the call, which is what gives a differential signal for functions that only read an
  *     absolute data word (that word is 0 in the image, so unseeded agreement would be vacuous);
@@ -67,6 +70,16 @@
 /* Must match STACK_PATTERN in tools/pc_lift_emu_diff.py, and MEM32(a) = STACK_PATTERN + (a>>2). */
 #define STACK_PATTERN 0xC0FFEE00u
 
+/* The shared synthetic heap (argv[5] == "heap"). Lifted bodies routinely load a pointer out of a
+ * global or an argument and chase it; with junk pointer values they segfault, which is why those
+ * functions used to be skipped. Filling a window of mapped memory with pointer-shaped words makes
+ * every chain of dereferences land back inside the window on BOTH sides, so the body runs and the
+ * comparison has something to compare. Values are 32-byte granular so a stray store is still
+ * visible in the dump windows, and the whole-image CRC sees anything else.
+ * Must match HEAP_BASE / HEAP_BYTES in tools/pc_lift_emu_diff.py. */
+#define HEAP_BASE  0x05000000u
+#define HEAP_BYTES 0x00040000u
+
 /* Standard reflected CRC-32 (poly 0xEDB88320) — the same function as Python's zlib.crc32, checked
  * against its 0xcbf43926 value for "123456789". Used to compare the whole mapped guest image, so
  * a store the driver did not think to dump cannot go unnoticed. zlib.h is not installed here. */
@@ -92,16 +105,38 @@ static uint32_t stack_pattern_fill(uint32_t base, uint32_t bytes) {
     return bytes;
 }
 
+/* Pointer-shaped fill: every word names its own 32-byte-aligned address, which is inside the heap
+ * by construction, so a chain of loads keeps hitting mapped memory. (Not HEAP_BASE + something:
+ * that would point past the end of the mapping and fault, which is the whole thing to avoid.) Runs
+ * of 8 words share a value, so a misplaced store stays visible in a dump window instead of being
+ * silently equal on both sides. */
+static void heap_pattern_fill(void) {
+    for (uint32_t a = HEAP_BASE; a < HEAP_BASE + HEAP_BYTES; a += 4u)
+        MEM32(a) = a & ~0x1Fu;
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: %s <image.exe> <tests.csv> <results.csv> [memhash|hashonly]\n", argv[0]);
+        fprintf(stderr, "usage: %s <image.exe> <tests.csv> <results.csv> "
+                        "[memhash|hashonly] [heap]\n", argv[0]);
         return 2;
     }
     int memhash = argc > 4 && !strcmp(argv[4], "memhash");
     int hashonly = argc > 4 && !strcmp(argv[4], "hashonly");
+    int heap = argc > 5 && !strcmp(argv[5], "heap");
     hle_mem_init();
     pe_image img;
     if (recomp_pe_map(argv[1], &img) != 0) { fprintf(stderr, "map failed\n"); return 3; }
+
+    /* Fail loudly rather than segfaulting inside the fill if the driver and this file ever
+     * disagree about where the synthetic heap lives. */
+    if (heap && (HEAP_BASE < (uint32_t)img.base
+                 || HEAP_BASE + HEAP_BYTES > (uint32_t)img.base + img.span)) {
+        fprintf(stderr, "heap window [0x%08X,0x%08X) is outside the mapped image [0x%08X,0x%08X)\n",
+                HEAP_BASE, HEAP_BASE + HEAP_BYTES, (uint32_t)img.base,
+                (uint32_t)img.base + img.span);
+        return 5;
+    }
 
     crc32_init();
     const uint8_t *image_mem = (const uint8_t *)(uintptr_t)((uint32_t)img.base + (uintptr_t)g_mem_base);
@@ -175,6 +210,7 @@ int main(int argc, char **argv) {
         MEM32(esp_in) = RECOMP_RETADDR;
         for (int i = 0; i < nargs; i++) MEM32(esp_in + 4u * (uint32_t)(i + 1)) = args[i];
 
+        if (heap) heap_pattern_fill();   /* before the seeds, so a seed wins — mirrors run_emu */
         for (int i = 0; i < nseed; i++) MEM32(seed_addr[i]) = seed_val[i];
 
         uint32_t pre = memhash ? crc32_of(image_mem, img.span) : 0u;
