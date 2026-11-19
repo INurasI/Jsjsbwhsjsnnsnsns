@@ -12,9 +12,9 @@
 
 | What was asked | What we actually know | What still needs a local file |
 |---|---|---|
-| EXE architecture | Public sources and earlier user folder reports indicate x86 PE32; the current authorized archive set did not include the PC executable for direct validation in this run. | Inspect the user's PC `TMNTGame.exe` import table and sections before mapping replacement APIs. |
-| Graphics API | Earlier user report lists D3D9/D3DX9 imports from `TMNTGame.exe`; no renderer calls or shader behavior have been decoded. | Map the relevant D3D9 behavior from PC-specific evidence and replace it with native GLES. |
-| Audio / Video | Earlier folder report identifies `sound.big/.fat` and Bink candidates; codecs/index semantics remain unknown. | Parse the PC sound pair and identify the Bink runtime requirements. |
+| EXE architecture | Local static inspection confirms the authorized `TMNTGame.exe` is IA-32 PE32, with a nonstandard packed section layout and no base-relocation directory. | Validate the reconstructed code/control-flow and compare additional releases if available. |
+| Graphics API | The PE imports D3D9 and D3DX9; a static path requests `Direct3DCreate9` by module/name. Renderer state/shader behavior remains undecoded. | Map the actual D3D9 calls and replace the required surface with native GLES/Vulkan. |
+| Audio / Video | The PE imports BinkOpen, DSOUND/EAX ordinals, and several Windows audio/video-adjacent APIs; sound archive codec/index semantics remain unknown. | Parse the PC sound pair and identify the Bink/runtime requirements. |
 | Archives, geometry, indexed-texture subset | The user's `turtles.bf` validates as BIG v42: 1,855/1,855 ranges and size prefixes match. Bounded PC LZO/FileEntry passes 1,702 `.bin` resources; static-geometry subsets appear in 269 of 748 `_wow`-named resources. An exact mip-extent/header check accepts 1,225 local indexed-texture records reached through the observed GAO/type-4/type-5 chain. | Establish world membership, material-slot/UV mapping, palette channel order and textured GLES rendering; validate the preview on a physical Android device. `data.virtus` remains a separate untested candidate. |
 | Engine | Public interviews identify Jade lineage and TMNT-specific movement/animation. The PC archive provides direct evidence for its own v42, block, and FileEntry subset. | Continue from the actual PC resource corpus; no PoP or PS2 assumptions. |
 | Next gate | Validate the provisional group-slot/key mapping visually, connect one bounded indexed texture to its UV/group on GLES, then test the textured preview on Android. | Structural corpus evidence and synthetic tests exist; visual assignment, world selection and gameplay are not confirmed. |
@@ -29,11 +29,11 @@ Evidence:
 * GameSpot interview with Ubisoft Montreal creative director Nick Harper: *"Using the Prince of Persia engine definitely gave us a great head start, but the game mechanics have been optimized for the turtles' adventure. We streamlined the input and animation systems"* — confirms Jade lineage but warns against reusing PoP gameplay verbatim [GameSpot](https://www.gamespot.com/articles/teenage-mutant-ninja-turtles-the-movie-qanda-early-details-combat-and-movie-magic/1100-6163534/).
 * MobyGames lists `Game Engine: JADE`, Middleware: `Bink Video` [MobyGames](https://www.mobygames.com/game/27435/tmnt/).
 
-**Classification:** probable (multiple independent secondary sources). Still needs primary EXE evidence.
+**Classification:** Jade lineage remains probable from secondary sources; the local executable independently confirms PE32 and imports for D3D9/D3DX9, Bink, input, audio, and Windows services. These imports do not by themselves prove the exact engine version.
 
 ## 3. Executable (EXE) — what to check
 
-Since no EXE was available in this workspace, this section defines the **checklist** that the inventory tool already implements, and what the next local run must report.
+A local authorized `TMNTGame.exe` has now been statically inspected. This section records the confirmed PE facts; the full lift/API caveats are in [PC executable recompilation status](PC_RECOMPILATION_STATUS.md). The file remains outside the repository.
 
 ### 3.1 PE type and CPU
 
@@ -43,24 +43,13 @@ Since no EXE was available in this workspace, this section defines the **checkli
   * Reads DOS `MZ` header, `PE\0\0` signature, COFF `Machine` field, `Optional header magic` (`0x10B` = PE32, `0x20B` = PE32+).
   * Reports `architecture` via `MACHINE_NAMES` map (`0x014C` x86, `0x8664` x86_64, `0xAA64` ARM64 etc.) and `optional_header` kind.
 
-**Result today:** *unknown — no local EXE scanned*. The JSON field `pe.machine_hex` / `pe.architecture` will be the gate.
+**Local result:** verified `Machine = 0x014c` (IA-32), PE32, preferred image base `0x00400000`. The packed PE has a nonstandard `rr01`/`rr02` section layout, no base-relocation directory, and no TLS directory. A candidate unpacked OEP exists only in the static reconstruction and has not been runtime-verified; details and SHA-256 are in [PC executable recompilation status](PC_RECOMPILATION_STATUS.md).
 
 ### 3.2 PE sections, imports, exports
 
-Required evidence per task:
+The reconstructed PE import directory contains **19 entries across 16 DLLs**. Confirmed items include `LoadLibraryA`, `GetProcAddress`, `VirtualProtect`, `ExitProcess`, `Direct3DCreate9`, `D3DXVec4Transform`, `DirectInput8Create`, `_BinkOpen@8`, `GetDIBits`, `CoInitialize`, `ShellExecuteA`, plus ordinal imports from DSOUND, EAX, OLEAUT32, WS2_32, and XINPUT1_3. See [the full local import inventory and reconstruction caveats](PC_RECOMPILATION_STATUS.md).
 
-* `pe.section_count`, `pe.sections[].name`, `virtual_size`, `virtual_address`, `raw_size`, `raw_pointer`
-* `pe.imported_dlls` sorted list
-
-Expected (probable) imports for a Jade/D3D9 title of 2007:
-
-* `kernel32.dll`, `user32.dll`, `gdi32.dll`, `advapi32.dll`, `ole32.dll`, `winmm.dll`
-* `d3d9.dll`, possibly `d3dx9_30.dll` / `d3dx9_32.dll` / `d3dx9_34.dll` (exact version needs file)
-* `dsound.dll` or `dsound3d` path for DirectSound3D
-* `binkw32.dll` for Bink playback
-* `msvcrt.dll` / `msvcr80.dll` / `msvcp80.dll` (VS2005 era)
-
-**Do not assume** the import list without a file — SecuROM-protected retail may show a packed import table; Steam build may differ.
+This is the import set for the inspected local build only. A different region/release may have a different layout or import table; do not generalize it to all PC builds.
 
 ### 3.3 Windows API surface
 
@@ -71,7 +60,7 @@ What the task asks to map:
 * Threading/sync: `CreateThread`, `WaitForSingleObject`, `CriticalSection`
 * Registry/config: `RegOpenKey`, `GetPrivateProfileString` for `TMNTConfig.ini` / `%APPDATA%\TMNT\Hardware.ini`
 
-**Status:** unknown — requires `strings` / `dumpbin /imports` on the real EXE. The inventory tool deliberately does not dump full API names to keep the JSON small; a follow-up manual inspection should be done locally after the inventory.
+**Status (2026-11-15):** partially mapped. The local import table confirms only a small named set (`LoadLibraryA`, `GetProcAddress`, `VirtualProtect`, `ExitProcess`, `RegCloseKey`, `GetDC`, `GetDIBits`, `CoInitialize`, `ShellExecuteA`, `waveOutGetNumDevs`-family entry `waveOutGetDevCapsA`, `DirectInput8Create`, `Direct3DCreate9`). Static disassembly additionally shows `GetProcAddress`-style name lookups for `FlsAlloc`/`FlsGetValue`/`FlsSetValue`/`FlsFree`, `CorExitProcess`, and a `d3d9.dll`/`Direct3DCreate9` request. Most runtime services are therefore resolved dynamically and are **not** visible in the import table; the full API surface remains unknown until those helper/pointer-table sites are reconstructed. Do not assume a file/window/thread API inventory from public sources.
 
 ### 3.4 Direct3D version and graphics calls
 
@@ -178,10 +167,10 @@ Marked per repo rule *verified / probable / unknown*:
 
 | # | Question | Level | How to resolve |
 |---|---|---|---|
-| 1 | PE32 vs PE32+ and Machine type of retail vs Steam EXE | Unknown | `tmnt_inventory.py "C:\Games\TMNT"` — inspect `pe.machine_hex`, `pe.optional_header`, `pe.sections` |
-| 2 | Full import DLL list and Windows API set | Unknown | Local `dumpbin /imports` or `pe.imported_dlls` expansion; check for packed/protected import table |
-| 3 | D3D9 exact device creation flags, shader models | Unknown | Local PIX/apitrace frame capture |
-| 4 | Audio backend beyond DS3D tag — XAudio2 fallback? | Unknown | Strings in EXE + audio device init code |
+| 1 | PE32 vs PE32+ and Machine type of retail vs Steam EXE | Verified for the inspected local build: IA-32 PE32, image base `0x00400000` | Other region/Steam builds still need the same `tmnt_inventory.py` check |
+| 2 | Full import DLL list and Windows API set | Partly known: 19 import entries across 16 DLLs, plus dynamic `LoadLibraryA`+`GetProcAddress` lookups | Enumerate every dynamic-lookup site and its pointer table before mapping replacement APIs |
+| 3 | D3D9 exact device creation flags, shader models | Unknown; `d3d9.dll`/`Direct3DCreate9` and `d3dx9_32.dll`/`D3DXVec4Transform` imports confirmed | Call-site tracing on the reconstructed image, then a frame capture on a real PC run |
+| 4 | Audio backend beyond DS3D tag — XAudio2 fallback? | Unknown; local imports show `DSOUND.dll` and `EAX.DLL` ordinals plus `winmm` device query | Disassemble audio device init and compare it with those import ordinals |
 | 5 | Bink version used for `Video\*.BIK` | Unknown | `strings Video\*.BIK \| head` / Bink SDK version |
 | 6 | `turtles.bf` header magic, file count, compression | Unknown | Hex dump first 4 KB: `xxd turtles.bf \| head -n 100` + inventory SHA256 |
 | 7 | `.dat` resource type registry (models, textures, anims, scripts) | Unknown | Extract one `.dat` of each apparent type, inspect magic (e.g. DDS `DDS `, MGM, `BK2`, RIFF) |

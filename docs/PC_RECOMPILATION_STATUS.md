@@ -1,0 +1,114 @@
+# PC executable recompilation feasibility — static status
+
+**Date:** 2026-11-15  
+**Target:** the user's authorized Windows PC installation of TMNT (2007).  
+**Scope:** static PE/lift analysis only. The original game or installer was not executed; no proprietary binary or extracted asset is stored in this repository.
+
+## Progress labels (keep these separate)
+
+- **Selected lift batch:** 1,822/1,822 chosen candidate functions translated and compiled into host object code. This is 100% of the selected batch only, not 100% of the game's code.
+- **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
+- **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
+- **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
+
+Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
+
+## Binary identity and PE facts
+
+The inspected `TMNTGame.exe` is outside Git under the temporary analysis workspace. Its SHA-256 is `d6d011c2bec03b1fc506d86b182b0e8d97e6dcb743aa36f581c329ac931c83c1` (7,266,304 bytes). The matching copy under the temporary install directory has the same hash.
+
+PE parsing reports:
+
+- IA-32 / PE32 (`Machine = 0x014c`), preferred image base `0x00400000`.
+- The packed file's PE entry RVA resolves to `0x055d23f0`; its nonstandard `rr01` / `rr02` sections are not an ordinary on-disk `.text` layout.
+- No PE base-relocation directory and no TLS directory were present in the parsed header.
+- A separate, heuristic static unpacked-image reconstruction uses a candidate original entry VA `0x0076b59f`. This is an analysis artifact, **not** a runtime-verified OEP or a proof the reconstruction exactly matches Windows loader behavior.
+
+The no-relocation result matters for a native port: absolute addresses and loader assumptions need to be accounted for; it does not alone prove the image cannot be relocated or lifted.
+
+## Windows imports and dynamic API lookup
+
+The reconstructed PE import directory contains **19 import entries from 16 DLLs**:
+
+| DLL | Imported item(s) |
+|---|---|
+| `KERNEL32.DLL` | `LoadLibraryA`, `GetProcAddress`, `VirtualProtect`, `ExitProcess` |
+| `ADVAPI32.dll` | `RegCloseKey` |
+| `binkw32.dll` | `_BinkOpen@8` |
+| `d3d9.dll` | `Direct3DCreate9` |
+| `d3dx9_32.dll` | `D3DXVec4Transform` |
+| `DINPUT8.dll` | `DirectInput8Create` |
+| `DSOUND.dll` | ordinal 11 |
+| `EAX.DLL` | ordinal 6 |
+| `GDI32.dll` | `GetDIBits` |
+| `ole32.dll` | `CoInitialize` |
+| `OLEAUT32.dll` | ordinal 6 |
+| `SHELL32.dll` | `ShellExecuteA` |
+| `USER32.dll` | `GetDC` |
+| `WINMM.dll` | `waveOutGetDevCapsA` |
+| `WS2_32.dll` | ordinal 57 |
+| `XINPUT1_3.dll` | ordinal 2 |
+
+Static disassembly also shows module/name lookup patterns, including:
+
+- Around `0x007704ed`, code obtains `KERNEL32.dll` and requests `FlsAlloc`, `FlsGetValue`, `FlsSetValue`, and `FlsFree` by name.
+- Around `0x0076b8a1`, code looks for `CorExitProcess` in `mscoree.dll`.
+- Around `0x019b9b1d`, a path requests `Direct3DCreate9` from `d3d9.dll` through helper calls.
+
+These observations support the dynamic-lookup interpretation, but the obfuscated helpers and their pointer-table initialization have not been fully reconstructed or observed at runtime. They are not yet a complete API call inventory.
+
+The separate launcher `TMNT.exe` is also IA-32 and imports 603 entries across 14 DLLs; `base.dll` and `local.dll` are separate modules. Whether the game EXE can be started directly without launcher-provided setup remains an open question. The launcher contains a `\\TMNTGame.exe` path and imports `CreateProcessA` and `WinExec`, but the exact launch/configuration flow has not yet been established.
+
+## Lift/compile experiment
+
+The current partial object was built from candidate functions in three heuristic regions:
+
+| Lift input | Functions | Decoded instructions |
+|---|---:|---:|
+| Segment 0 post-bound walk | 1,578 | 90,119 |
+| Segment 1 reached walk | 234 | 4,318 |
+| Segment 3 seeded walk | 10 | 242 |
+| **Selected total** | **1,822** | **94,679** |
+
+All selected functions were emitted as C and compiled into the partial object. The result, `/tmp/tmnt_pc/lifted_combined/tmnt_candidate_hle_spine.o`, is an **ELF64 x86-64 relocatable Linux object** (14,667,800 bytes), not an executable and not an Android ARM64 object. `nm -u` reports 36 unresolved host libc/pthread/math symbols. Control flow, function boundaries, API semantics, and runtime state are not fully validated. The additional DLLs and the Windows API bridges are not implemented in this object.
+
+The temporary object and all temporary binaries are intentionally excluded from the repository; the selected-function count can be reproduced only from the corresponding authorized local game files and analysis tools.
+
+## Validation pass (2026-11-15)
+
+Checks run against the existing analysis artifacts, with no game execution:
+
+| Check | Result | Reading |
+|---|---|---|
+| Dispatch table integrity | 1,822 records in `.data.rel.ro`; 1,822/1,822 keys match the `sub_<VA>` symbol they point to, 0 mismatches | Every spine entry is wired to a lifted function that exists in the object |
+| Direct call wiring | 4,582 static `RECOMP_CALL` sites in the source; 4,581 `R_X86_64_PLT32` relocations to in-set `sub_*` symbols in the object | Intra-set calls are real host calls, not stubs (1,687 further call sites stay register/indirect and resolve at runtime) |
+| Dangling references | `nm -u` on the object: 36 symbols, all host libc/pthread/math; 0 `recomp_sub_*` | The object is linkable against a host libc; the runtime resolvers are supplied by the host shim |
+| Source/object reproducibility | `recomp_candidates.c` as saved: 0 errors but **1,505** `-Wimplicit-function-declaration` warnings for `recomp_sub_*`; after `sed 's/\brecomp_sub_/sub_/g'`: **0 errors, 0 warnings** | The saved C is **not** the exact input that produced the object; a name rewrite was applied. Root cause found (below) |
+| Whole-TU compile | `gcc -O0 -c` on the 22.7 MB combined source was killed by memory (`cc1` OOM) | Only per-segment translation units build in this sandbox; the combined file is a counting artifact |
+| Function-boundary health of the seeded walk | 1,489 ranges; 1,267 starts fall inside another range; 31 ranges exceed 64 KiB (largest 722,493 bytes); dedup union 1,966,871 bytes (45.3% of the 4,337,664-byte slice); after dropping the >64 KiB outliers: 364,518 bytes (**8.4%** of the slice, 8.9% of non-padding bytes) | Per-function sizes are unusable as a coverage measure; only the outlier-filtered figure is defensible |
+| Denominator probe | `0xCC` padding runs >=8 bytes: 10,145 in the 89,981,101-byte code section, 6,808 followed by a plausible first instruction = **candidate function starts**; 3,116 hits of `55 8B EC` (`push ebp; mov ebp, esp`) | A heuristic denominator, so coverage can be stated: 540 of 6,808 candidates (**7.9%**) are in the lifted set |
+
+Root cause of the naming mismatch: pcrecomp's `tools/lift/lift32.py:1603` emits
+`RECOMP_CALL(recomp_{func_names[target]})` whenever the callee is in the caller-supplied `func_names`
+map, while our generator names the definitions `sub_<VA>`. Either pass `func_names=None` (the emitter then
+writes `RECOMP_CALL(sub_<VA>)` directly) or rename the definitions to `recomp_sub_<VA>`. The rewrite
+verification and metrics are reproducible with `tools/pc_lift_verify.py`.
+
+Consequence: the spine object is internally consistent (table, direct calls, no dangling refs), but the
+lift **input** must be regenerated with the naming fix before the lift can be called reproducible, and no
+lifted function has been observed executing. These are code-translation metrics only.
+
+## Android port boundary
+
+A native ARM64 implementation still needs, at minimum:
+
+1. A validated game-code/control-flow and state model, or an independently implemented equivalent.
+2. A complete, bounded inventory of statically imported and dynamically resolved services.
+3. Android replacements for D3D9/D3DX, DirectInput/XInput, DirectSound/EAX, Bink, Win32 lifecycle/configuration, and any required threading/memory behavior.
+4. An Android ABI build, integration with the existing resource/renderer code, and device launch tests.
+
+No compatibility layer or Android link/run proof for the lifted game exists yet. The asset-reader/static-preview work in the app is a separate real milestone, but it is not evidence that PC game logic has been ported.
+
+## Next research step
+
+Continue with static analysis (do not execute the game): trace the launcher's construction of the game path and `CreateProcessA`/`WinExec` arguments; then compare that setup with the game's startup path and identify whether initialization/protection/config state is passed in. In parallel, map candidate dynamic API helper call sites and keep unknown pointer-table slots explicit.

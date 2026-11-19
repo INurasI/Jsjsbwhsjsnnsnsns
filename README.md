@@ -20,7 +20,7 @@ A bounded PC material-reference probe traces links from version-13 GAO material-
 |---|---|
 | PC InstallShield header | User-provided metadata recorded; bounded prefix read only |
 | InstallShield/CAB index | Under hardening; full Unshield parsing remains disabled in the UI |
-| PC executable | Earlier user reports identify x86 PE32 and D3D9-related imports; executable behavior is not mapped |
+| PC executable | Local static inspection confirms IA-32 PE32, 19 import entries across 16 DLLs, dynamic API lookup patterns, and a heuristic partial lift of 1,822 candidate functions; no complete Android game runtime or launch test exists |
 | PC `turtles.bf` | BIG v42 index validated; 1,702 `.bin` resources pass bounded LZO and FileEntry validation |
 | PC static geometry | A subset of version-13 GAO placements and type-1 revision-13 geometry renders from selected `.bin` resources |
 | PC indexed-texture preview | Experimental GLES2 indexed-texture upload and group/UV draw path with diagnostic palette modes; Android build passed in run `44495299319` but device validation is pending; visual assignments/channel order remain unverified |
@@ -40,9 +40,10 @@ A bounded PC material-reference probe traces links from version-13 GAO material-
 
 - [PC technical baseline](docs/TECHNICAL_BASELINE.md)
 - [PC research findings](docs/RESEARCH_FINDINGS.md)
+- [PC executable recompilation status](docs/PC_RECOMPILATION_STATUS.md)
 - [Direct PC resource-decoding validation](docs/PC_RESOURCE_DECODING.md)
 - [PC architecture analysis](docs/ARCHITECTURE.md)
-- [Local inventory tools](tools/tmnt_inventory.py) and [BF inspector](tools/tmnt_bf_inspect.py)
+- [Local inventory tools](tools/tmnt_inventory.py), [BF inspector](tools/tmnt_bf_inspect.py) and [PC lift verifier](tools/pc_lift_verify.py)
 - [Build guide](docs/BUILD_GUIDE.md)
 - [Testing](docs/TESTING.md)
 - [Agent continuity notes](agent.md)
