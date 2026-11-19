@@ -2,9 +2,9 @@
 
 > **Active scope:** These findings support the native Android port of the Windows PC release. PS2 is out of scope. Treat public-source claims as provisional until checked against the user's own PC files.
 
-**Date:** 2026-11-14  
-**Scope:** Stage 1 investigation from the native Android port task — identify the exact Windows PC build structure from public evidence and define what still needs local file inspection.  
-**Status:** No game files were available in this workspace. All claims below are marked as **verified / probable / unverified / unknown** so the next step is not based on guesses.
+**Date:** 2026-11-15
+**Scope:** Native Android port of the Windows PC release; findings combine public sources with bounded inspection of the user's authorized original `turtles.bf`.
+**Status:** The actual PC BIG v42 archive is now verified against its index and CRC, and the observed block decoder/FileEntry framing pass 1,702 original PC `.bin` resources. The PC executable, `.mgb`/`.mft` payloads, world geometry semantics, and on-device rendering remain unverified. Claims below distinguish direct evidence from hypotheses.
 
 > This document does not claim that an Android port already works. See `TECHNICAL_BASELINE.md` and this file's open questions before any engine or build decision.
 
@@ -12,12 +12,12 @@
 
 | What was asked | What we actually know | What still needs a local file |
 |---|---|---|
-| EXE architecture | Public sources report 32-bit x86 PE32. Not yet verified from a local `tmnt.exe`. | Need `tmnt_inventory.py` run on a legally obtained PC install to confirm machine `0x014C`, PE32 vs PE32+, sections, imports. |
-| Graphics API | Reported as Direct3D 9.0c. Consistent with Jade-era Ubisoft titles. | Need import table (`d3d9.dll`, `d3dx9_*.dll`) and strings in EXE. |
-| Audio / Video | Reported as DirectSound3D + Bink Video. Sound stored in `sound.big` + `sound.fat`. | Need `sound.big` header bytes and `sound.fat` index structure. |
-| Archives | `turtles.bf` and `data.virtus` are both candidate containers in project notes; their roles are not reconciled and no local install has been inspected. | Inventory the user's PC install and probe both files before choosing the primary resource path. |
-| Engine | Developer interview says Jade, with TMNT-specific movement/animation changes. PCGamingWiki and MobyGames list Jade. | Need version-specific Jade file formats; do not assume PoP:Sands of Time layouts equal TMNT. |
-| Next gate | Run the inventory tool, publish metadata-only JSON, inspect headers, then choose architecture. | No Android NDK/CMake project until Milestone 0 passes. |
+| EXE architecture | Public sources and earlier user folder reports indicate x86 PE32; the current authorized archive set did not include the PC executable for direct validation in this run. | Inspect the user's PC `TMNTGame.exe` import table and sections before mapping replacement APIs. |
+| Graphics API | Earlier user report lists D3D9/D3DX9 imports from `TMNTGame.exe`; no renderer calls or shader behavior have been decoded. | Map the relevant D3D9 behavior from PC-specific evidence and replace it with native GLES. |
+| Audio / Video | Earlier folder report identifies `sound.big/.fat` and Bink candidates; codecs/index semantics remain unknown. | Parse the PC sound pair and identify the Bink runtime requirements. |
+| Archives | The user's `turtles.bf` directly validates as BIG v42: 1,855/1,855 ranges and size prefixes match. The PC-specific bounded LZO/FileEntry path passes 1,702 `.bin` resources. `data.virtus` remains a separate untested candidate. | Parse confirmed `.wow`/`.gao` world and geometry semantics, then materials/textures; do not conflate with another Jade game's layout. |
+| Engine | Public interviews identify Jade lineage and TMNT-specific movement/animation. The PC archive provides direct evidence for its own v42, block, and FileEntry subset. | Continue from the actual PC resource corpus; no PoP or PS2 assumptions. |
+| Next gate | Render one fully decoded, original PC level/model asset and its material/texture on Android. | The new decoders have synthetic tests plus corpus validation, but the resource-to-scene path and gameplay are not yet implemented. |
 
 ## 2. Target definition
 

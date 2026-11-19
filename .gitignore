@@ -18,6 +18,7 @@ venv/
 local.properties
 
 # Game data — proprietary, user-supplied only
+google_drive/
 research-output/
 *.bf
 *.big

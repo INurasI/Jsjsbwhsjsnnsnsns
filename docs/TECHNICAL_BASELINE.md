@@ -2,7 +2,7 @@
 
 > **Active scope:** Native Android port of the Windows PC release. PS2 is out of scope. This baseline records PC evidence and hypotheses; local game files must validate format assumptions before implementation.
 
-**Status:** initial research, 2026-11-14  
+**Status:** direct PC BIG v42 and resource-subset validation added, 2026-11-15
 **Target:** native ARM64 Android; no emulator/Wine/Winlator  
 **Important:** this document separates public evidence from assumptions. Nothing here proves that an Android port is already working.
 
@@ -18,6 +18,7 @@ The target is the **Windows PC release**, not the Xbox 360, PS2, PSP, DS, or Gam
 | Executable | 32-bit x86 | [PCGamingWiki technical information](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Audio | DirectSound3D | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 | Video | Bink | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
+| PC resource archive | User-provided `turtles.bf` is BIG v42; 1,855/1,855 ranges and size prefixes validate. Bounded PC LZO/FileEntry decoding passes 1,702 of 1,709 `.bin` resources. | Direct inspection of the authorized archive; details in [PC resource decoding](PC_RESOURCE_DECODING.md) |
 | Config | `TMNTConfig.ini`; hardware settings under `%APPDATA%\TMNT\Hardware.ini` | [PCGamingWiki](https://www.pcgamingwiki.com/wiki/TMNT) |
 
 A developer interview explicitly refers to the Jade engine and says it provided a head start, while noting that the game's movement and animation/input mechanics were adapted for TMNT. That is a warning against assuming that another Jade game's gameplay systems can simply be reused.
@@ -32,7 +33,7 @@ A ResHax discussion about the PC release identifies:
 
 Evidence: [ResHax — PC archive discussion](https://reshax.com/topic/6653-tmnt-2007-pc-dat-big-fat-file-extension-extract-and-import/); [QuickBMS script index](https://mirror.aluigi.org/quickbms_list.php); [vgmstream discussion of Ubisoft TMNT audio archives](https://hcs64.com/mboard/forumlong.php?showpage=12&showthread=8687).
 
-**Not yet established:** the full PC archive specification, whether the `.bf` script is compatible with the PC build, all resource types, compression methods, endianness, texture/model layouts, animation format, or whether layouts vary by release. Do not write a decoder based only on file extensions.
+The actual PC `turtles.bf` now validates as BIG v42, and the bounded PC-specific LZO/FileEntry subset is directly tested on the original archive. See [PC resource decoding](PC_RESOURCE_DECODING.md) for exact counts and limits. **Still not established:** full archive coverage, the seven unaccepted `.bin` layouts, `.mgb`/`.mft` decoding, world/geometry/material/texture semantics, animation, or release-to-release variation. Do not infer support from extensions or reuse another platform's layouts.
 
 ## 3. Candidate open-source foundations — assessment
 
@@ -62,7 +63,7 @@ Evidence: [ResHax — PC archive discussion](https://reshax.com/topic/6653-tmnt-
 
 ## 4. Proposed technical direction
 
-No engine strategy is selected yet. The choice depends on executable and asset inspection.
+The Android application and native C++/CMake path are already in place, and direct PC archive evidence now supports bounded loading/decompression of one resource at a time. The overall Jade/gameplay reimplementation strategy remains undecided until PC world, geometry, animation and executable behavior are understood.
 
 Candidate paths:
 
@@ -74,11 +75,11 @@ The Android application is expected to use the Android NDK and CMake for native 
 
 ## 5. Next implementation milestone
 
-### Milestone 0 — local installation inventory
+### Milestone 0 — PC inventory and archive bootstrap (partially complete)
 
-Use [`tools/tmnt_inventory.py`](../tools/tmnt_inventory.py) and the [inventory instructions](LOCAL_INVENTORY.md).
+The SAF inventory and user's direct `turtles.bf` archive have supplied the initial PC evidence. The v42 index, resource ranges, observed LZO blocks and FileEntry framing are verified for the subset documented in [PC resource decoding](PC_RESOURCE_DECODING.md). The executable and sound pair are not part of this archive validation.
 
-From a legally obtained local PC installation, collect **metadata only**:
+For any additional locally installed PC files, use [`tools/tmnt_inventory.py`](../tools/tmnt_inventory.py) and the [inventory instructions](LOCAL_INVENTORY.md); inspect metadata only:
 
 - exact game release/region/language;
 - file and directory names;
@@ -88,13 +89,12 @@ From a legally obtained local PC installation, collect **metadata only**:
 
 Do not upload the original executable, archive contents, extracted models, textures, music, video, or other proprietary game data to this repository.
 
-### Acceptance criteria
+### Remaining acceptance criteria
 
-- Exact target build is identified.
-- The executable is confirmed as the intended 32-bit PC release.
-- Archive signatures and index/data relationships are documented from actual files.
-- At least one representative non-sensitive structural sample can be parsed and validated locally.
-- The project can then select a defensible engine strategy before spending build time on Android.
+- Confirm the exact PC executable build/region and map its Windows API dependencies.
+- Parse a real `.wow` world plus linked geometry records, with bounds-checked reference resolution.
+- Decode the matching material/texture records and render one original PC scene on Android GLES.
+- Validate movement, animation, input, audio and level progression against PC behavior before describing the game as playable.
 
 ## 6. Open questions
 

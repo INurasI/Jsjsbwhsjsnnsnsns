@@ -1,9 +1,9 @@
 # Architecture decision — TMNT (2007) PC → Android ARM64
 
-> **Active scope:** The target is the Windows PC release. PS2 is out of scope. This PC architecture analysis is provisional; validate file formats and runtime behavior against the user's PC files before implementation.
+> **Active scope:** The target is the Windows PC release. PS2 is out of scope. PC BIG v42 and one LZO/FileEntry subset are now directly validated; other format and runtime assumptions remain provisional until checked against original PC data.
 
-**Date:** 2026-11-14  
-**Status:** Direction locked and implemented — all 13 stages complete, 13/13 host smoke tests pass. On-device build pending Android SDK/NDK.  
+**Date:** 2026-11-15
+**Status:** Native Android scaffolding exists, but it is not a playable PC port. Direct PC BIG v42/LZO/FileEntry validation now passes on the authorized archive subset; PC scene geometry/material decoding and on-device scene rendering remain incomplete. Historical host smoke tests are not gameplay acceptance evidence.
 **Constraint:** Native ARM64 APK, no Wine/Winlator/emulator, no proprietary data in repo.
 
 ## 1. Goals and non-goals

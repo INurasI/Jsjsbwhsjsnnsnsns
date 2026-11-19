@@ -12,7 +12,9 @@
 | `virtus_reader.h/.cpp` | 5.x | `data.virtus` probe-only reader — size, magic scan, signature candidates, RE diagnostics (layout unknown until real file) |
 | `folder_scanner.h/.cpp` | scanner | Detect TMNT PC files (EXE/Virtus/BF/BIG/FAT/Jade), PE MZ magic probe |
 | `tmnt_big42_reader.h/.cpp` | PC bootstrap | Bounded BIG v42 candidate index: one descriptor, 8-byte listing records, 0x7c metadata records, folder chains, size-prefix validation and capped resource prefixes |
-| `tmnt_pc_world_reader.h/.cpp` | PC resource probe | Parses candidate PC Jade `.wow` v3 world header fields from a bounded 184-byte prefix; no scene geometry decoded |
+| `tmnt_pc_world_reader.h/.cpp` | PC resource probe | Parses candidate PC Jade `.wow` v3 world header fields from a bounded 184-byte prefix; this hypothesis failed on the sampled TMNT entries and is not used as a decoder |
+| `tmnt_pc_resource_decoder.h/.cpp` | PC resource decoder | Bounded 128 KiB block envelope and LZO1X decoding, validated against 1,702 original PC `.bin` resources; opaque stored tails are preserved |
+| `tmnt_pc_file_entry_reader.h/.cpp` | PC resource reader | Bounds-checked 12-byte FileEntry framing in decoded PC resource streams; returns offsets/types without copying payload data |
 
 ## BF reader
 

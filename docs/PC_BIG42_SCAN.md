@@ -1,6 +1,6 @@
 # Read-only PC BIG v42 archive probe
 
-This report reads index metadata and bounded payload prefixes (16 bytes per entry, 128 bytes for LE32 0x5c candidates, MGB and MFT headers, and 184 bytes for named WOW candidates). Complete MGB payloads are scanned in memory for ASCII path-like strings and heuristic UTF-16LE text, and MFT payloads for common SFNT signatures; no payload is written or decompressed, and no game code is executed.
+This is the historical bounded signature/metadata probe: it reads index metadata, payload prefixes and selected MGB/MFT content in memory; it does not decompress resources or execute game code. A separate PC-only LZO/FileEntry decoder was later validated against the original archive. See [PC resource decoding](PC_RESOURCE_DECODING.md) for its scope, limits and corpus results; neither workflow writes proprietary payloads.
 
 ## Index validation
 
