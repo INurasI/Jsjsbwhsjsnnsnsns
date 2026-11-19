@@ -26,7 +26,6 @@
 #include "input/edge_latch.h"
 #include "game/game_loop.h"
 #include "game/ps2_scene_collision.h"
-#include "game/training_turtle_mesh.h"
 #include "game/fixed_step_clock.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
@@ -100,7 +99,6 @@ static bool g_showBindSkinning = false;
 static float g_bindSkinningMaxPositionDelta = -1.0f;
 static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
-static bool g_trainingMode = false;
 static int g_gameWidth = 1, g_gameHeight = 1;
 // The imported GEO is the player avatar in this playable movement slice. The
 // character remains in the verified bind pose; animation/materials are not inferred.
@@ -310,7 +308,6 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalObjFd(JNIEnv* env, jobject
         clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
-        g_trainingMode = false;
         g_levelSceneLoaded = false;
         g_levelScene = {};
         ++g_sceneContentGeneration;
@@ -344,7 +341,6 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadOriginalGeoFd(JNIEnv* env, jobject
         clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
-        g_trainingMode = false;
         g_levelSceneLoaded = false;
         g_levelScene = {};
         ++g_sceneContentGeneration;
@@ -423,7 +419,6 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2GeoFd(JNIEnv* env, jobject, jin
         g_bindSkeletonSegments = std::move(skeletonSegments);
         g_showSkeletonOverlay = false;
         g_originalMeshLoaded = true;
-        g_trainingMode = false;
         g_levelSceneLoaded = false;
         g_levelScene = {};
         ++g_sceneContentGeneration;
@@ -508,7 +503,6 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPs2LevelFd(JNIEnv* env, jobject, j
         g_nativeGameplay.setGroundTriangles(std::move(collisionBuild.groundTriangles));
         g_originalMesh = std::move(turtle);
         g_originalMeshLoaded = true;
-        g_trainingMode = false;
         clearBindDiagnostics();
         const auto start = g_levelScene.hasStartPoint ? g_levelScene.startPoint : std::array<float, 3>{0,0,0};
         // Original PS2 assets are Z-up; the native gameplay world is Y-up.
@@ -611,32 +605,6 @@ JNIEXPORT jfloat JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameGetBindSkinningMaxDelta(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     return g_bindSkinningMaxPositionDelta;
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_tmnt2007_port_MainActivity_nativeGameLoadTrainingTurtle(JNIEnv*, jobject, jint variant) {
-    try {
-        tmnt::resources::ObjMesh candidate;
-        std::string error;
-        if (!tmnt::game::buildTrainingTurtleMesh(
-                static_cast<uint32_t>(std::max(0, static_cast<int>(variant))), candidate, error)) {
-            LOGW("Training character generation failed: %s", error.c_str());
-            return JNI_FALSE;
-        }
-        std::lock_guard<std::mutex> lock(g_gameMutex);
-        clearBindDiagnostics();
-        g_originalMesh = std::move(candidate);
-        g_originalMeshLoaded = true;
-        g_trainingMode = true;
-        g_levelSceneLoaded = false;
-        g_levelScene = {};
-        ++g_sceneContentGeneration;
-        g_nativeGameplay.setGroundTriangles({});
-        g_nativeGameplay.resetPlayer();
-        return JNI_TRUE;
-    } catch (...) {
-        return JNI_FALSE;
-    }
 }
 
 JNIEXPORT void JNICALL
@@ -746,112 +714,61 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         const float ps2ToNative[16] = {
             1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1
         };
-        if (g_levelSceneLoaded || g_trainingMode) {
-            if (g_levelSceneLoaded) {
-                ensureSceneGpuBuffers();
-                // Render original level GEO instances using each version-13 GAO transform.
-                for (const auto& instance : g_levelScene.instances) {
-                    if (instance.meshIndex >= g_levelScene.meshes.size()) continue;
-                    const auto& mesh = g_levelScene.meshes[instance.meshIndex];
-                    if (mesh.mesh.vertices.empty() || mesh.mesh.vertices.size() % 6 != 0 ||
-                        mesh.mesh.vertices.size() / 6 >
-                            static_cast<size_t>(std::numeric_limits<GLsizei>::max())) continue;
-                    float model[16], objectMvp[16];
-                    multiply4(ps2ToNative, instance.transform.data(), model);
-                    multiply4(viewProjection, model, objectMvp);
-                    const std::array<float, 3> meshMin{
-                        mesh.mesh.boundsMin[0], mesh.mesh.boundsMin[1], mesh.mesh.boundsMin[2]};
-                    const std::array<float, 3> meshMax{
-                        mesh.mesh.boundsMax[0], mesh.mesh.boundsMax[1], mesh.mesh.boundsMax[2]};
-                    if (tmnt::renderer::aabbOutsideClip(meshMin, meshMax, objectMvp)) continue;
-                    glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
-                    uploadNormalMatrix(model);
-                    glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
-                    // The source material system is not decoded yet; show original
-                    // geometry neutrally rather than invent per-object materials.
-                    glUniform4f(g_gameColor, mesh.mesh.hasVertexColors ? 1.0f : 0.46f,
-                                mesh.mesh.hasVertexColors ? 1.0f : 0.49f,
-                                mesh.mesh.hasVertexColors ? 1.0f : 0.46f, 1.0f);
-                    glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
-                    glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
-                    const SceneGpuMesh& gpu = g_sceneGpuMeshes[instance.meshIndex];
-                    if (gpu.vertexBuffer) {
-                        glBindBuffer(GL_ARRAY_BUFFER, gpu.vertexBuffer);
-                        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
-                                              stride, reinterpret_cast<const void*>(0));
-                        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE,
-                                              stride, reinterpret_cast<const void*>(3 * sizeof(float)));
-                    } else {
-                        glBindBuffer(GL_ARRAY_BUFFER, 0);
-                        glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
-                                              mesh.mesh.vertices.data());
-                        glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
-                                              mesh.mesh.vertices.data() + 3);
-                    }
-                    if (gpu.colorBuffer && g_gameVertexColor >= 0) {
-                        glBindBuffer(GL_ARRAY_BUFFER, gpu.colorBuffer);
-                        glEnableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
-                        glVertexAttribPointer(static_cast<GLuint>(g_gameVertexColor), 4, GL_FLOAT, GL_FALSE,
-                                              4 * static_cast<GLsizei>(sizeof(float)), reinterpret_cast<const void*>(0));
-                    } else {
-                        glBindBuffer(GL_ARRAY_BUFFER, 0);
-                        bindVertexColors(mesh.mesh);
-                    }
-                    glDrawArrays(GL_TRIANGLES, 0, gpu.vertexCount > 0 ? gpu.vertexCount :
-                        static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
-                }
-            } else {
-                // A small native practice yard keeps the first launch playable
-                // before a user imports an original level scene.
-                static const std::vector<float> floorVertices = [] {
-                    std::vector<float> data;
-                    auto emit = [&data](float x, float z) {
-                        data.insert(data.end(), {x, 0.0f, z, 0.0f, 1.0f, 0.0f});
-                    };
-                    for (int row=0; row<8; ++row) for (int col=0; col<8; ++col) {
-                        const float x0=-8.0f + static_cast<float>(col)*2.0f;
-                        const float x1=x0+2.0f;
-                        const float z0=-8.0f + static_cast<float>(row)*2.0f;
-                        const float z1=z0+2.0f;
-                        // Up-facing winding in the native Y-up world.
-                        emit(x0,z0); emit(x0,z1); emit(x1,z1);
-                        emit(x0,z0); emit(x1,z1); emit(x1,z0);
-                    }
-                    return data;
-                }();
-                static const std::vector<float> floorColors = [] {
-                    std::vector<float> data;
-                    constexpr std::array<std::array<float,4>,2> colors{{
-                        {0.13f,0.22f,0.17f,1.0f}, {0.17f,0.27f,0.19f,1.0f}
-                    }};
-                    for (int row=0; row<8; ++row) for (int col=0; col<8; ++col) {
-                        const auto& color=colors[static_cast<size_t>((row+col)&1)];
-                        for (int vertex=0; vertex<6; ++vertex)
-                            data.insert(data.end(), color.begin(), color.end());
-                    }
-                    return data;
-                }();
-                const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-                glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, viewProjection);
-                uploadNormalMatrix(identity);
-                glFrontFace(GL_CCW);
-                glUniform4f(g_gameColor, 1.0f,1.0f,1.0f,1.0f);
+        if (g_levelSceneLoaded) {
+            ensureSceneGpuBuffers();
+            // Render original level GEO instances using each version-13 GAO transform.
+            for (const auto& instance : g_levelScene.instances) {
+                if (instance.meshIndex >= g_levelScene.meshes.size()) continue;
+                const auto& mesh = g_levelScene.meshes[instance.meshIndex];
+                if (mesh.mesh.vertices.empty() || mesh.mesh.vertices.size() % 6 != 0 ||
+                    mesh.mesh.vertices.size() / 6 >
+                        static_cast<size_t>(std::numeric_limits<GLsizei>::max())) continue;
+                float model[16], objectMvp[16];
+                multiply4(ps2ToNative, instance.transform.data(), model);
+                multiply4(viewProjection, model, objectMvp);
+                const std::array<float, 3> meshMin{
+                    mesh.mesh.boundsMin[0], mesh.mesh.boundsMin[1], mesh.mesh.boundsMin[2]};
+                const std::array<float, 3> meshMax{
+                    mesh.mesh.boundsMax[0], mesh.mesh.boundsMax[1], mesh.mesh.boundsMax[2]};
+                if (tmnt::renderer::aabbOutsideClip(meshMin, meshMax, objectMvp)) continue;
+                glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
+                uploadNormalMatrix(model);
+                glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
+                // The source material system is not decoded yet; show original
+                // geometry neutrally rather than invent per-object materials.
+                glUniform4f(g_gameColor, mesh.mesh.hasVertexColors ? 1.0f : 0.46f,
+                            mesh.mesh.hasVertexColors ? 1.0f : 0.49f,
+                            mesh.mesh.hasVertexColors ? 1.0f : 0.46f, 1.0f);
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
                 glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
-                glBindBuffer(GL_ARRAY_BUFFER, 0);
-                glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
-                                      stride, floorVertices.data());
-                glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE,
-                                      stride, floorVertices.data()+3);
-                if (g_gameVertexColor >= 0) {
+                const SceneGpuMesh& gpu = g_sceneGpuMeshes[instance.meshIndex];
+                if (gpu.vertexBuffer) {
+                    glBindBuffer(GL_ARRAY_BUFFER, gpu.vertexBuffer);
+                    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE,
+                                          stride, reinterpret_cast<const void*>(0));
+                    glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE,
+                                          stride, reinterpret_cast<const void*>(3 * sizeof(float)));
+                } else {
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                          mesh.mesh.vertices.data());
+                    glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                          mesh.mesh.vertices.data() + 3);
+                }
+                if (gpu.colorBuffer && g_gameVertexColor >= 0) {
+                    glBindBuffer(GL_ARRAY_BUFFER, gpu.colorBuffer);
                     glEnableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
                     glVertexAttribPointer(static_cast<GLuint>(g_gameVertexColor), 4, GL_FLOAT, GL_FALSE,
-                                          4 * static_cast<GLsizei>(sizeof(float)), floorColors.data());
+                                          4 * static_cast<GLsizei>(sizeof(float)), reinterpret_cast<const void*>(0));
+                } else {
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    bindVertexColors(mesh.mesh);
                 }
-                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(floorVertices.size()/6));
+                glDrawArrays(GL_TRIANGLES, 0, gpu.vertexCount > 0 ? gpu.vertexCount :
+                    static_cast<GLsizei>(mesh.mesh.vertices.size() / 6));
             }
             glBindBuffer(GL_ARRAY_BUFFER, 0);
-            // Original or generated Turtle GEO follows the native player state.
+            // Original Turtle GEO, in source units, follows the native player state.
             const tmnt::resources::ObjMesh& playerMesh =
                 g_showCandidateAnimation && g_candidateAnimationReady
                     ? g_candidateAnimatedMesh : g_originalMesh;
@@ -1577,7 +1494,6 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Obj(JNIEnv* env, jobject /*
         clearBindDiagnostics();
         g_originalMesh = std::move(candidate);
         g_originalMeshLoaded = true;
-        g_trainingMode = false;
         g_levelSceneLoaded = false;
         g_levelScene = {};
         ++g_sceneContentGeneration;

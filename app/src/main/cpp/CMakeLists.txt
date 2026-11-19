@@ -50,7 +50,6 @@ add_library(tmnt2007 SHARED
     game/save.cpp
     game/gameplay.cpp
     game/game_loop.cpp
-    game/training_turtle_mesh.cpp
 )
 
 # MIT-licensed Unshield 1.6.2: InstallShield 5+ cabinet table reader.

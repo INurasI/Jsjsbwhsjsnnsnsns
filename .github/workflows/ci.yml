@@ -94,7 +94,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 Android debug preview. Includes a custom native title/menu, a procedural low-poly training turtle with four bandana-color variants, a tiled practice floor, and native touch movement/jump/action input. The built-in turtle and menu are original prototype assets, not the original 2007 game assets. PC campaign scenes, authentic menu art, character meshes, materials, animation, enemies and audio are not yet decoded or included; user-supplied OBJ viewing and asset inspection tools remain available. Intended for device smoke-testing; CI compilation and native unit tests pass, but runtime on a device has not yet been confirmed. This is not a complete TMNT 2007 port."
+            --notes "ARM64 Android preview, version 0.9.9. Adds an in-app browser for the user's PC BIG v42 candidate archive and single-resource raw-byte export (16 MiB per-resource cap), alongside the render-callback FPS counter, touch-control toggle, Russian control labels, and diagnostic journal. The BIG reader validates index/ranges; raw exported payloads are not decompressed or decoded. Explicitly named Wavefront OBJ entries can be validated and loaded into the existing GLES mesh viewer. Proprietary PC geometry/world/material formats remain unconfirmed; the app does not run game files. This is not a playable port."
 
       - name: Gzip build log
         if: always()
@@ -232,10 +232,6 @@ jobs:
             app/src/main/cpp/game/camera.cpp app/src/main/cpp/game/scene.cpp \
             -o /tmp/test_native_controls
           /tmp/test_native_controls
-          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
-            app/src/main/cpp/game/training_turtle_mesh.cpp tests/test_training_turtle_mesh.cpp \
-            -o /tmp/test_training_turtle_mesh
-          /tmp/test_training_turtle_mesh
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
             tests/test_fixed_step_clock.cpp -o /tmp/test_fixed_step_clock
           /tmp/test_fixed_step_clock
