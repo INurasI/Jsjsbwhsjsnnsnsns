@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <unordered_map>
 
@@ -118,6 +119,25 @@ bool expandInstance(const ObjMesh& source, const float matrix[16], ObjMesh& comb
         }
     }
     combined.vertices.insert(combined.vertices.end(), expanded.begin(), expanded.end());
+    if (!combined.textureCoordinates.empty() || !source.textureCoordinates.empty()) {
+        if (combined.textureCoordinates.empty()) {
+            combined.textureCoordinates.resize(static_cast<size_t>(combined.triangleCount) * 3,
+                {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()});
+        }
+        if (source.textureCoordinates.empty()) {
+            combined.textureCoordinates.insert(combined.textureCoordinates.end(),
+                static_cast<size_t>(source.triangleCount) * 3,
+                {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()});
+        } else {
+            combined.textureCoordinates.insert(combined.textureCoordinates.end(),
+                source.textureCoordinates.begin(), source.textureCoordinates.end());
+        }
+    }
+    for (const auto& group : source.geometryGroups) {
+        auto combinedGroup = group;
+        combinedGroup.firstTriangle += combined.triangleCount;
+        combined.geometryGroups.push_back(combinedGroup);
+    }
     combined.sourceVertexCount += source.sourceVertexCount;
     combined.triangleCount += source.triangleCount;
     return true;

@@ -87,6 +87,12 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
 
     size_t offset = 40;
     uint64_t totalTriangles = 0;
+    std::vector<ObjMesh::GeometryGroup> groups;
+    try {
+        groups.reserve(groupCount);
+    } catch (const std::bad_alloc&) {
+        return fail("PC geometry group allocation failed");
+    }
     const uint32_t normalFlag = readLe32(data + offset);
     if (normalFlag > 1) return fail("unsupported PC geometry normal-section flag");
     if (!take(offset, 4, size)) return fail("truncated PC geometry normal flag");
@@ -131,9 +137,12 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
             const uint32_t count = readLe32(data + offset - 8);
             const int32_t materialSlot = static_cast<int32_t>(readLe32(data + offset - 4));
             if (count == 0 || materialSlot < 0) return fail("invalid PC geometry group count or material slot");
+            groups.push_back({totalTriangles, count, materialSlot});
             totalTriangles += count;
             if (totalTriangles > kMaxTriangles) return fail("PC geometry triangle count exceeds the limit");
         }
+        out.geometryGroups = groups;
+        if (uvCount != 0) out.textureCoordinates.reserve(static_cast<size_t>(totalTriangles) * 3);
         const size_t indexCount = static_cast<size_t>(totalTriangles) * 8;
         if (indexCount > (std::numeric_limits<size_t>::max() / sizeof(uint16_t)))
             return fail("PC geometry index table size overflow");
@@ -158,10 +167,11 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
             float normal[3];
             faceNormal(a, b, c, normal);
             const uint16_t ids[3] = {vi[0], vi[1], vi[2]};
-            for (uint16_t id : ids) {
-                const auto& p = positions[id];
+            for (size_t corner = 0; corner < 3; ++corner) {
+                const auto& p = positions[ids[corner]];
                 out.vertices.insert(out.vertices.end(),
                     {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
+                if (uvCount != 0) out.textureCoordinates.push_back(uvs[ti[corner]]);
                 includeBounds(out, p.data(), out.vertices.size() == 6);
             }
         }

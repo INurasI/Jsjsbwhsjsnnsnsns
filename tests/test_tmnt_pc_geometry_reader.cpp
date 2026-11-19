@@ -89,6 +89,13 @@ static void testGeometry() {
     assert(reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
     assert(mesh.triangleCount == 1 && mesh.sourceVertexCount == 3);
     assert(mesh.vertices.size() == 18);
+    assert(mesh.textureCoordinates.size() == 3);
+    assert(mesh.textureCoordinates[0][0] == 0 && mesh.textureCoordinates[0][1] == 0);
+    assert(mesh.textureCoordinates[2][0] == 0 && mesh.textureCoordinates[2][1] == 1);
+    assert(mesh.geometryGroups.size() == 1);
+    assert(mesh.geometryGroups[0].firstTriangle == 0);
+    assert(mesh.geometryGroups[0].triangleCount == 1);
+    assert(mesh.geometryGroups[0].sourceMaterialSlot == 0);
     assert(diagnostics.opaqueTailBytes == 4);
     assert(mesh.boundsMin[0] == 0 && mesh.boundsMax[0] == 1);
     assert(mesh.boundsMin[1] == 0 && mesh.boundsMax[1] == 1);
@@ -126,6 +133,8 @@ static void testScene() {
     assert(diagnostics.version13Objects == 1);
     assert(diagnostics.linkedObjects == 1 && diagnostics.renderedObjects == 1);
     assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
+    assert(mesh.textureCoordinates.size() == 3);
+    assert(mesh.geometryGroups.size() == 1 && mesh.geometryGroups[0].sourceMaterialSlot == 0);
     assert(mesh.boundsMin[0] == 10 && mesh.boundsMax[0] == 11);
     assert(mesh.boundsMin[1] == 20 && mesh.boundsMax[1] == 21);
     assert(mesh.boundsMin[2] == 30 && mesh.boundsMax[2] == 30);

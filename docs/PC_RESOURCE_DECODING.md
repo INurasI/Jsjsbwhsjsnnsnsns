@@ -61,8 +61,10 @@ are capped at 16 MiB stored and 32 MiB decoded; each geometry is capped at
 accepts unskinned geometry with payload type 1 / revision 13, the color-present
 flag off, bounded position/UV/group/face tables, valid indices, and finite values
 (the adjacent color-count candidate is range-checked but not interpreted when
-the color-present flag is off). UVs are checked but not rendered;
-unknown geometry-tail bytes are counted and left uninterpreted.
+the color-present flag is off). The expanded mesh now retains UV coordinates and
+the ordered geometry-group triangle ranges with their raw source slot words;
+the preview still does not render textures or resolve those slots to material
+keys. Unknown geometry-tail bytes are counted and left uninterpreted.
 
 The static assembler accepts a version-13 `.gao` only when its bounded name and
 candidate placement fields are valid and the candidate link pair resolves uniquely
@@ -197,13 +199,14 @@ format specification. Host tests cover truncation, invalid versions, wrong
 keys, and excessive counts.
 
 Synthetic malformed-input and transform tests live in
-`tests/test_tmnt_pc_geometry_reader.cpp`; the file is added to native CI. The
-Android UI now offers “Показать геометрию” for a selected `.bin`, loading the
-combined static mesh into the existing native viewer. The indexed-texture
-reader and its corpus probe are not wired into that viewer; material assignment
-and textured rendering, animation, collision, world linkage, input-to-gameplay
-integration, level progression, saves, audio, and device playtesting remain
-unimplemented or unverified.
+`tests/test_tmnt_pc_geometry_reader.cpp`; they verify that UV values, source
+slot words, and group ranges survive parsing and scene assembly. The Android UI
+now offers “Показать геометрию” for a selected `.bin`, loading the combined
+static mesh into the existing native viewer. The indexed-texture reader and its
+corpus probe are not wired into that viewer; material assignment and textured
+rendering, animation, collision, world linkage, input-to-gameplay integration,
+level progression, saves, audio, and device playtesting remain unimplemented or
+unverified.
 
 ## What this does not prove / next gate
 

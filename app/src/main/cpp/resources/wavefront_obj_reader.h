@@ -35,6 +35,17 @@ struct ObjMesh {
     };
 
     std::vector<float> vertices;
+    // Optional UV coordinates aligned one-to-one with expanded triangle vertices.
+    // Empty when the source geometry has no UV section.
+    std::vector<std::array<float, 2>> textureCoordinates;
+    // Optional source geometry-group table retained without resolving its
+    // material-slot values to resource keys or rendered materials.
+    struct GeometryGroup {
+        uint64_t firstTriangle = 0;
+        uint64_t triangleCount = 0;
+        int32_t sourceMaterialSlot = -1;
+    };
+    std::vector<GeometryGroup> geometryGroups;
     // RGBA vertex colors aligned with the expanded triangle-vertex stream.
     // Empty when the source format has no per-vertex color block.
     std::vector<std::array<float, 4>> colors;

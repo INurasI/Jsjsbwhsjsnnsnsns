@@ -18,8 +18,9 @@ struct TmntPcGeometryDiagnostics {
  * Bounded reader for the unskinned, uncolored PC geometry layout directly
  * observed in TMNT BIG v42 resources (payload type 1, geometry revision 13).
  * It converts the validated triangle/index section into a flat ObjMesh stream.
- * UVs are validated; trailing-byte counts are reported as opaque. No
- * material, texture, skinning, or unknown-tail semantics are inferred.
+ * UV indices/values and the ordered group range/source-slot words are retained;
+ * trailing-byte counts remain opaque. The group slots are not resolved to
+ * material or texture resources, and no skinning or unknown-tail semantics are inferred.
  */
 class TmntPcGeometryReader {
 public:
