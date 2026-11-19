@@ -111,7 +111,7 @@ jobs:
           name: tmnt2007-build-log
           path: /tmp/build.log.gz
           if-no-files-found: ignore
-          retention-days: 1
+          retention-days: 3
 
       - name: Upload APK artifact (best effort; quota may be full)
         if: success()
@@ -121,7 +121,7 @@ jobs:
           name: tmnt2007-debug-arm64
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   analyze_drive_archive:
     # Read the user-authorized public link on an ephemeral runner. Only the
