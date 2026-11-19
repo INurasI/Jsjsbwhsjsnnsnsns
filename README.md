@@ -26,7 +26,7 @@ A bounded PC material-reference probe traces links from version-13 GAO material-
 | PC world membership, material assignment/textured rendering, animation, collision | Not yet implemented or validated for gameplay; the indexed-texture parser is not yet connected to the renderer |
 | Native gameplay, rendering and controls for the PC release | Not yet connected to the decoded PC scene path; no playable game claim |
 | Existing PS2 ISO/GEO/BF experiments | Legacy research/code in the repository only; not the target and not a PC-port milestone |
-| Tests | CI run `44487584856` passed `validate`, including both PC probes and native reader tests. The ARM64 debug APK build and Kotlin SAF tests passed in run `44486538492`; that run's validate job exposed a missing probe link, fixed in `1695ff2` and verified by the later passing validation. Physical-device gameplay remains untested |
+| Tests | CI run `44489518369` passed `validate`, both PC probes, native reader tests, ARM64 debug APK build, and Kotlin SAF tests. Physical-device gameplay remains untested |
 
 ## Active PC milestones
 
