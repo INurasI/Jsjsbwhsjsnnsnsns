@@ -9,6 +9,7 @@
 - **Selected lift batch:** 1,822/1,822 chosen candidate functions translated and compiled into host object code. This is 100% of the selected batch only, not 100% of the game's code.
 - **Heuristic byte coverage.** The first classification pass reported 668,937 of 89,989,120 code-range bytes (0.74%). Recomputing coverage from the walked ranges gives 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB (largest 722,493 bytes), so that number is inflated by function-boundary error; after removing the >64 KiB outliers the deduped union is 364,518 bytes, i.e. 8.4% of the slice.
 - **Function-start denominator (heuristic).** 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set.
+- **Executed lifted code.** 5 leaf functions run correctly on a Linux x86-64 host through the pcrecomp host spine (`tools/pc_lift_harness.c`, 16/16 checks, 500-iteration stability loop). This is a semantics check on individual translations, not a call-graph or gameplay run.
 - **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
 
 Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
@@ -120,6 +121,35 @@ chunk, and links the spine; that rebuild reproduces the dispatch and call-wiring
 still missing is semantic validation: no lifted function has been observed executing, guest state
 (`fs:[0]` SEH chain, x87/SSE state, flags), the Windows API HLE layer and an ARM64 build are all absent.
 These remain code-translation metrics only.
+
+## First execution check of lifted code (host, no game run)
+
+`tools/pc_lift_harness.c` maps the reconstructed image into the pcrecomp win32hle guest
+memory model and calls five lifted functions through `recomp_lookup` / `hle_call_guest`.
+All 16 checks pass on Linux x86-64 (`gcc -O1`, based memory, no `-DRECOMP_MEM_BASE` so the
+lift and the shim agree on `g_mem_base`):
+
+| Lifted function | Guest code | What the check asserts |
+|---|---|---|
+| `0x00412880`, `0x00428510` | `mov eax, [abs32]; ret` | returns the mapped word; re-reads after a host write and after restore |
+| `0x006EAE40` | `mov eax, [esp+8]; ret` | returns the caller's second stack argument, and follows a changed argument |
+| `0x006FF980`, `0x006FF9A0` | `mov eax, [esp+4]; mov eax, [eax+ofs]; ret` | reads a field (0x24 / 0xC) from a `hle_alloc` guest heap block, 500 iterations, every result correct |
+| mapping | — | 16 guest code bytes at `0x00412880` equal the raw section bytes; absolute-word probes equal the file |
+| dispatch | 1,822 entries | table is sorted as `recomp_lookup`'s binary search requires |
+
+Findings from wiring it up, both worth remembering:
+
+* The host and the lifted code must be compiled with the **same** memory-model flags. With
+  `-DRECOMP_MEM_BASE` only on the harness, its `MEM32()` used the constant base while the
+  lift used the `g_mem_base` global, and the first run segfaulted inside the loader.
+* `hle_call_guest` enters through `mach_enter()`, so **registers set by the host before the
+  call are not the calling convention**: values reach the guest only as stack arguments. A
+  `mov eax, ecx` test returned 0 for exactly this reason — the harness expectation was
+  wrong, not the lift; a direct call to the same lifted body produced the expected `ecx`.
+
+This validates translation semantics for five leaf functions and the host/dispatch/memory
+plumbing around them. It does not validate the 1,817 others, does not touch D3D9/audio/input,
+and is not an Android run: playability stays 0% confirmed.
 
 ## Android port boundary
 

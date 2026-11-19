@@ -21,7 +21,8 @@ A bounded PC material-reference probe traces links from version-13 GAO material-
 1. **Selected lift batch** — 1,822/1,822 chosen candidate functions were translated and compiled into host object code (segment 0: 1,578, segment 1: 234, segment 3: 10). That is 100% of a small hand-picked batch, not 100% of the game's code.
 2. **Heuristic function/code-byte coverage** — two different heuristics, neither a port percentage: the whole-range estimate was 668,937 of 89,989,120 bytes (0.74%); the walked-range estimate reads 45.34% of the walked slice, but 1,267 of 1,489 walked ranges overlap each other and 31 claim more than 64 KiB, so after removing those outliers the deduped union is 8.4% of the slice. Function boundaries are unvalidated, so none of these may be converted into a percentage of the game recompiled.
 3. **Function-start denominator (heuristic)** — 6,808 padding-delimited candidate function starts exist in the reconstructed code section; 540 of them (7.9%) are inside the lifted set. This is the first usable denominator candidate for a future coverage metric; it is not a census of the game's functions.
-4. **Playable Android port** — 0% confirmed: no ARM64 game build, no Windows-API/D3D9 replacement for the lifted code, and no device launch test. A "20% ready" figure cannot be honestly stated while the total amount of game code has no denominator and no lifted function has been observed executing; the measured numbers above are what exists.
+4. **Executed lifted code** — 5 leaf functions (absolute loads, a stack-argument read, two pointer-field reads) run correctly on a Linux host through the pcrecomp host spine in `tools/pc_lift_harness.c`: 16/16 checks pass, including a 500-iteration stability loop. This is a translation-semantics check, not gameplay.
+5. **Playable Android port** — 0% confirmed: no ARM64 game build, no Windows-API/D3D9 replacement for the lifted code, and no device launch test. A "20% ready" figure cannot be honestly stated while the total amount of game code has no denominator and no lifted function has been observed executing; the measured numbers above are what exists.
 
 Details, validation pass and open questions: [PC executable recompilation status](docs/PC_RECOMPILATION_STATUS.md).
 
@@ -52,7 +53,7 @@ Details, validation pass and open questions: [PC executable recompilation status
 - [PC executable recompilation status](docs/PC_RECOMPILATION_STATUS.md)
 - [Direct PC resource-decoding validation](docs/PC_RESOURCE_DECODING.md)
 - [PC architecture analysis](docs/ARCHITECTURE.md)
-- [Local inventory tools](tools/tmnt_inventory.py), [BF inspector](tools/tmnt_bf_inspect.py), [PC lift verifier](tools/pc_lift_verify.py) and [PC lift spine builder](tools/pc_lift_build.py)
+- [Local inventory tools](tools/tmnt_inventory.py), [BF inspector](tools/tmnt_bf_inspect.py), [PC lift verifier](tools/pc_lift_verify.py), [PC lift spine builder](tools/pc_lift_build.py) and [PC lift host harness](tools/pc_lift_harness.c)
 - [Build guide](docs/BUILD_GUIDE.md)
 - [Testing](docs/TESTING.md)
 - [Agent continuity notes](agent.md)
