@@ -26,7 +26,6 @@
 #include "input/edge_latch.h"
 #include "game/game_loop.h"
 #include "game/ps2_scene_collision.h"
-#include "game/ps2_character_transform.h"
 #include "game/fixed_step_clock.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
@@ -773,12 +772,20 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
             const tmnt::resources::ObjMesh& playerMesh =
                 g_showCandidateAnimation && g_candidateAnimationReady
                     ? g_candidateAnimatedMesh : g_originalMesh;
-            const auto playerModel = tmnt::game::ps2CharacterModelMatrix(
-                player.x, player.y, player.z, g_nativeGameplay.facingYaw(), g_originalMesh.boundsMin[2]);
-            multiply4(viewProjection, playerModel.data(), mvp);
+            const float bottom = g_originalMesh.boundsMin[2];
+            const float facingCos = std::cos(g_nativeGameplay.facingYaw());
+            const float facingSin = std::sin(g_nativeGameplay.facingYaw());
+            // Rotate around native Y, then map source PS2 Z-up axes into Y-up.
+            float playerModel[16] = {
+                facingCos,0,-facingSin,0,
+                facingSin,0,facingCos,0,
+                0,-1,0,0,
+                player.x, player.y - bottom, player.z, 1
+            };
+            multiply4(viewProjection, playerModel, mvp);
             glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, mvp);
-            uploadNormalMatrix(playerModel.data());
-            glFrontFace(tmnt::renderer::reversesWinding(playerModel.data()) ? GL_CW : GL_CCW);
+            uploadNormalMatrix(playerModel);
+            glFrontFace(tmnt::renderer::reversesWinding(playerModel) ? GL_CW : GL_CCW);
             glUniform4f(g_gameColor, playerMesh.hasVertexColors ? 1.0f : 0.26f,
                         playerMesh.hasVertexColors ? 1.0f : 0.55f,
                         playerMesh.hasVertexColors ? 1.0f : 0.34f, 1.0f);
