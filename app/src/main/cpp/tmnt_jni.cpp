@@ -1434,33 +1434,6 @@ Java_com_tmnt2007_port_MainActivity_nativeListPcBig42Resources(JNIEnv* env, jobj
     return env->NewStringUTF(listing.str().c_str());
 }
 
-// Read one complete, bounded stored resource from a PC BIG v42 archive.
-// SAF owns the supplied descriptor; TmntBig42Reader duplicates it. The returned
-// bytes are still opaque resource data (no decompression/format decoding here).
-JNIEXPORT jbyteArray JNICALL
-Java_com_tmnt2007_port_MainActivity_nativeReadPcBig42Resource(JNIEnv* env, jobject /*thiz*/,
-                                                              jint fd, jlong size, jint entryIndex) {
-    if (entryIndex < 0) return nullptr;
-    tmnt::resources::TmntBig42Reader reader;
-    std::string error;
-    if (!reader.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
-        return nullptr;
-    tmnt::resources::TmntBig42Index index;
-    if (!reader.readIndex(index, error) || index.version != 42 ||
-        static_cast<size_t>(entryIndex) >= index.entries.size()) return nullptr;
-    std::vector<uint8_t> payload;
-    if (!reader.readPayload(index.entries[static_cast<size_t>(entryIndex)], payload, error) ||
-        payload.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return nullptr;
-    jbyteArray result = env->NewByteArray(static_cast<jsize>(payload.size()));
-    if (!result) return nullptr;
-    if (!payload.empty()) {
-        env->SetByteArrayRegion(result, 0, static_cast<jsize>(payload.size()),
-                                reinterpret_cast<const jbyte*>(payload.data()));
-        if (env->ExceptionCheck()) return nullptr;
-    }
-    return result;
-}
-
 // Decode a stored BIG v42 entry only when it is explicitly named as Wavefront
 // OBJ, then hand the recognized triangle mesh to the same GLES viewer path.
 JNIEXPORT jstring JNICALL

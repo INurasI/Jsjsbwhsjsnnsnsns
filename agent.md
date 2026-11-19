@@ -8,6 +8,7 @@ Last updated: 2026-11-15 (UTC)
 - User reiterated: build the actual native PC port; imitation/clone assets, placeholder gameplay, and fake menus are forbidden. This is not permission to inspect or copy proprietary assets into the repository.
 - The user supplied six Google Drive links whose metadata identifies `turtles.zip` (85,514,988 bytes) and split volumes `turtles.z01`–`turtles.z05` (each 104,857,600 bytes). Only Drive metadata was inspected. The archive parts were not downloaded, opened, joined, or extracted; the user-data-on-device / no-extraction rule below still applies.
 - Previous app-side observation that a mesh was below ground is not evidence about the PC game renderer. Do not change the PC render transform using PS2 coordinate assumptions. Determine PC format from the user's bounded SAF report or other PC-specific evidence.
+- The PC BIG browser's raw-resource export path has now been removed. The app may inspect validated index metadata and only parse a recognized OBJ in memory for the legacy viewer; it must not save or export proprietary resource payloads. Workflow preview notes were updated to match.
 
 ## Active objective and scope
 

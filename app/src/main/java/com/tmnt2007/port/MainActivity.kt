@@ -59,8 +59,6 @@ class MainActivity : ComponentActivity() {
     private var pendingJadeResourceIndex = -1
     private var pendingJadeGameObjectIndex = -1
     private var pendingJadeIso: Uri? = null
-    private var pendingPcBig42Archive: Uri? = null
-    private var pendingPcBig42Entry: PcBig42Entry? = null
     // Inventory-confirmed Turtle GEO candidate (resource 35); parser support is
     // still verified per ISO at import time, so keep the values editable.
     private var pendingGeoResourceIndex = Ps2LoadDefaults.TURTLE_RESOURCE_CANDIDATE
@@ -649,40 +647,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val createPcBig42ResourceDocument = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { destination ->
-        val archive = pendingPcBig42Archive
-        val entry = pendingPcBig42Entry
-        pendingPcBig42Archive = null
-        pendingPcBig42Entry = null
-        if (destination == null || archive == null || entry == null) {
-            appendReport("Экспорт ресурса BIG v42 отменён.")
-        } else {
-            reportView.text = "Повторно читаю только выбранный ресурс и сохраняю сырые байты…"
-            scanExecutor.execute {
-                val result = try {
-                    val bytes = contentResolver.openFileDescriptor(archive, "r")?.use { pfd ->
-                        nativeReadPcBig42Resource(pfd.fd, pfd.statSize, entry.index)
-                            ?: throw IllegalStateException("Ресурс недоступен, повреждён или превышает лимит 16 MiB")
-                    } ?: throw IllegalStateException("Не удалось открыть BIG архив")
-                    contentResolver.openOutputStream(destination, "wt")?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("Не удалось создать выходной файл")
-                    "Сохранён сырой BIG v42 ресурс #${entry.index}: ${entry.path} (${bytes.size} байт). Формат не декодирован."
-                } catch (e: Exception) {
-                    Log.e(TAG, "PC BIG v42 resource export failed", e)
-                    "Ошибка экспорта ресурса: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
-                }
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        appendReport(result)
-                        recordDiagnosticEvent("PC BIG raw resource export: ${result.lineSequence().firstOrNull().orEmpty()}")
-                    }
-                }
-            }
-        }
-    }
-
     private fun parsePcBig42Entries(serialized: String): List<PcBig42Entry> {
         if (serialized.startsWith("error:")) return emptyList()
         return serialized.lineSequence().mapNotNull { line ->
@@ -703,34 +667,24 @@ class MainActivity : ComponentActivity() {
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Ресурсы PC BIG v42 — ${entries.size}")
-            .setMessage("Выберите ресурс для сохранения. Экспортируются исходные байты без распаковки/декодирования; лимит одного ресурса — 16 MiB. Файлы не запускаются.")
+            .setMessage("Выбор ресурса — только для проверки в памяти. Сырые данные игры не экспортируются.")
             .setItems(labels) { _, position ->
                 val entry = entries[position]
                 if (entry.payloadSize > 16L * 1024L * 1024L) {
-                    appendReport("Ресурс #${entry.index} больше лимита 16 MiB и пока не читается в память.")
+                    appendReport("Ресурс #${entry.index} превышает лимит 16 MiB; содержимое не читалось.")
                 } else if (entry.path.endsWith(".obj", ignoreCase = true)) {
                     AlertDialog.Builder(this)
                         .setTitle(entry.path)
-                        .setMessage("Это имя указывает на Wavefront OBJ. Попробовать разобрать треугольную геометрию и показать её в GLES, либо сохранить исходные байты?")
-                        .setPositiveButton("Показать OBJ в 3D") { _, _ -> loadPcBig42Obj(archive, entry) }
-                        .setNegativeButton("Сохранить сырые байты") { _, _ -> beginPcBig42RawExport(archive, entry) }
-                        .setNeutralButton("Отмена", null)
+                        .setMessage("Имя указывает на Wavefront OBJ. Данные будут прочитаны в память и показаны в GLES; файл не сохраняется. Это не означает поддержку полного формата модели или сцены игры.")
+                        .setPositiveButton("Показать в GLES") { _, _ -> loadPcBig42Obj(archive, entry) }
+                        .setNegativeButton("Болдырмау", null)
                         .show()
                 } else {
-                    beginPcBig42RawExport(archive, entry)
+                    appendReport("Ресурс #${entry.index}: ${entry.path} (${formatBytes(entry.payloadSize)}). Декодер PC-ресурса пока не подтвержден; содержимое не читалось и не экспортировалось.")
                 }
             }
             .setNegativeButton("Закрыть", null)
             .show()
-    }
-
-    private fun beginPcBig42RawExport(archive: Uri, entry: PcBig42Entry) {
-        pendingPcBig42Archive = archive
-        pendingPcBig42Entry = entry
-        val basename = entry.path.substringAfterLast('/').ifBlank { "resource-${entry.index}.bin" }
-        val safeName = basename.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
-            .ifBlank { "resource-${entry.index}.bin" }
-        createPcBig42ResourceDocument.launch(safeName)
     }
 
     private fun loadPcBig42Obj(archive: Uri, entry: PcBig42Entry) {
@@ -967,7 +921,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val bfButton = Button(this).apply {
-            text = "Обзор и экспорт ресурсов turtles.bf"
+            text = "Просмотр PC BIG v42 (без экспорта файлов)"
             setOnClickListener {
                 pickBfArchive.launch(arrayOf("*/*"))
             }
@@ -2048,8 +2002,6 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeListPcBig42Resources(fd: Int, size: Long): String
     external fun nativeLoadPcBig42Obj(fd: Int, size: Long, entryIndex: Int): String
-    // Returns opaque stored bytes for one validated PC BIG v42 entry, or null on failure.
-    external fun nativeReadPcBig42Resource(fd: Int, size: Long, entryIndex: Int): ByteArray?
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
     external fun nativeInspectPs2IsoFd(fd: Int, imageBytes: Long): String
