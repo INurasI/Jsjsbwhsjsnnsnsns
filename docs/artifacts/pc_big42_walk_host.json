@@ -56,6 +56,7 @@
     "keys_ambiguous": 123,
     "refusals_from_cache": 128,
     "empty_records": 0,
+    "levels_recoverable_by_file_link_rule": 8,
     "unique_holder_without_that_record_type": 225,
     "that_type_held_under_another_key": 111,
     "resources_unusable": 0,
