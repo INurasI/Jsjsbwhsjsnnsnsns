@@ -63,9 +63,16 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     error.clear();
     const auto fail = [&](const char* message) {
         out = ObjMesh{};
-        const uint32_t causes = diagnostics.headerRejectCauses;  // the refusal's cause survives the reset
+        // the refusal's header reading survives the reset
+        const uint32_t causes = diagnostics.headerRejectCauses;
+        const uint32_t group = diagnostics.headerGroupCount;
+        const uint32_t meta = diagnostics.headerMetadata;
+        const uint32_t colors = diagnostics.headerHasColors;
         diagnostics = TmntPcGeometryDiagnostics{};
         diagnostics.headerRejectCauses = causes;
+        diagnostics.headerGroupCount = group;
+        diagnostics.headerMetadata = meta;
+        diagnostics.headerHasColors = colors;
         error = message;
         return false;
     };
@@ -87,6 +94,9 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     const uint32_t uvCount = readLe32(data + 28);
     const uint32_t groupCount = readLe32(data + 32);
     const uint32_t metadata = readLe32(data + 36);
+    diagnostics.headerGroupCount = groupCount;
+    diagnostics.headerMetadata = metadata;
+    diagnostics.headerHasColors = hasColors;
     if (vertexCount == 0 || vertexCount > kMaxVertices)
         diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseVertexCount;
     if (colorCount > vertexCount || hasColors != 0)

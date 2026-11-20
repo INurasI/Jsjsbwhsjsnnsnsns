@@ -167,6 +167,9 @@ struct Row {
     // cause bits dominate across the archive, and that census is what these counters carry.
     uint64_t geometryParseFailures = 0;
     uint64_t geometryRejectCauses[7] = {0, 0, 0, 0, 0, 0, 0};
+    // The refused words bucketed by the scene reader (group: sentinel/zero/other; metadata: one/other;
+    // colors: flag/other) — the census that tells "every shifted header" from "these records really refuse".
+    uint64_t geometryRejectValues[7] = {0, 0, 0, 0, 0, 0, 0};
     size_t rejectedGeometry = 0;
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
@@ -269,6 +272,7 @@ std::string rowJson(const Row& row) {
       << ", " << row.geometryRejectCauses[2] << ", " << row.geometryRejectCauses[3] << ", "
       << row.geometryRejectCauses[4] << ", " << row.geometryRejectCauses[5] << ", "
       << row.geometryRejectCauses[6] << "]"
+      << ", \"geometry_reject_values\": [" << row.geometryRejectValues[0] << ", " << row.geometryRejectValues[1] << ", " << row.geometryRejectValues[2] << ", " << row.geometryRejectValues[3] << ", " << row.geometryRejectValues[4] << ", " << row.geometryRejectValues[5] << ", " << row.geometryRejectValues[6] << "]"
       << ", \"triangles\": " << row.triangles
       << ", \"ground_triangles\": " << row.groundTriangles
       << ", \"skipped_non_walkable\": " << row.skippedNonWalkable
@@ -472,6 +476,13 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.rejectedGeometry = sceneStats.rejectedGeometry;
     row.geometryParseFailures = sceneStats.geometryParseFailures;
     for (uint32_t i = 0; i < 7; ++i) row.geometryRejectCauses[i] = sceneStats.rejectedGeometryCauses[i];
+    row.geometryRejectValues[0] = sceneStats.rejectGroupSentinel;
+    row.geometryRejectValues[1] = sceneStats.rejectGroupZero;
+    row.geometryRejectValues[2] = sceneStats.rejectGroupOther;
+    row.geometryRejectValues[3] = sceneStats.rejectMetadataOne;
+    row.geometryRejectValues[4] = sceneStats.rejectMetadataOther;
+    row.geometryRejectValues[5] = sceneStats.rejectColorsFlagOne;
+    row.geometryRejectValues[6] = sceneStats.rejectColorsOther;
     measurePalette(mesh, row.palette);
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
@@ -550,6 +561,8 @@ struct Report {
     uint64_t causeRejectedTotal = 0;
     uint64_t linkCauseTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t linkCauseParseFailures = 0;
+    uint64_t valueTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t linkValueTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint32_t refusedLevelRows = 0;
     uint32_t levelsWithUnnamedGeometry = 0;
     uint64_t refusedLevelGeometryRecordsHere = 0;
@@ -613,6 +626,7 @@ struct Report {
     void addLinkSample(const Row& row, const TmntPcCrossResourceLinker::Stats& stats) {
         for (uint32_t i = 0; i < 7; ++i) linkCauseTotals[i] += row.geometryRejectCauses[i];
         linkCauseParseFailures += row.geometryParseFailures;
+        for (uint32_t i = 0; i < 7; ++i) linkValueTotals[i] += row.geometryRejectValues[i];
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -659,6 +673,7 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) causeTotals[i] += row.geometryRejectCauses[i];
         causeParseFailures += row.geometryParseFailures;
         causeRejectedTotal += row.rejectedGeometry;
+        for (uint32_t i = 0; i < 7; ++i) valueTotals[i] += row.geometryRejectValues[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -795,7 +810,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 9,\n";
+        o << "  \"schema\": 10,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -884,6 +899,13 @@ struct Report {
             for (uint32_t i = 0; i < 7; ++i)
                 o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << linkCauseTotals[i];
             o << " } },\n";
+            const auto values = [&](const char* label, const uint64_t* v) {
+                o << "  \"" << label << "\": { \"group\": { \"sentinel\": " << v[0] << ", \"zero\": " << v[1]
+                  << ", \"other\": " << v[2] << " }, \"metadata\": { \"one\": " << v[3] << ", \"other\": " << v[4]
+                  << " }, \"colors\": { \"flag_one\": " << v[5] << ", \"other\": " << v[6] << " } },\n";
+            };
+            values("geometry_reject_values", valueTotals);
+            values("link_pass_reject_values", linkValueTotals);
         }
         o << "  \"grounded_record_types\": { \"record_types_are_top_eight_samples\": true, "
                    "\"levels\": " << groundedLevels << ", \"gao_records\": " << groundedGaoRecords
@@ -1096,6 +1118,7 @@ struct Report {
               << ", " << row.geometryRejectCauses[2] << ", " << row.geometryRejectCauses[3] << ", "
               << row.geometryRejectCauses[4] << ", " << row.geometryRejectCauses[5] << ", "
               << row.geometryRejectCauses[6] << "]"
+              << ", \"geometry_reject_values\": [" << row.geometryRejectValues[0] << ", " << row.geometryRejectValues[1] << ", " << row.geometryRejectValues[2] << ", " << row.geometryRejectValues[3] << ", " << row.geometryRejectValues[4] << ", " << row.geometryRejectValues[5] << ", " << row.geometryRejectValues[6] << "]"
               << ", \"stored_bytes\": " << row.storedBytes
               << "}";
         }
@@ -1690,7 +1713,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 10") != std::string::npos);
     // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
     // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
     REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")
@@ -1699,7 +1722,13 @@ int runSelfTest() {
                        "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
                        "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 0 } }")
             != std::string::npos);
-    // The link pass is where the corrupt external record is refused: one parse failure, one named cause.
+    // The link pass is where the corrupt external record is refused: one parse failure, one named cause,
+    // and — the point of the value census — the refused metadata word is 7, which is `other`, not `one`:
+    // a shift story would put every refusal in the one/sentinel buckets, and this fixture says the census
+    // can tell the difference.
+    REQUIRE(json.find("\"link_pass_reject_values\": { \"group\": { \"sentinel\": 0, \"zero\": 0, \"other\": 0 }, "
+                       "\"metadata\": { \"one\": 0, \"other\": 1 }, \"colors\": { \"flag_one\": 0, \"other\": 0 } }")
+            != std::string::npos);
     REQUIRE(json.find("\"link_pass_reject_causes\": { \"parse_failures\": 1, "
                        "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
                        "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 1 } }")

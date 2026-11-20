@@ -117,6 +117,8 @@ static void testGeometry() {
     set32(bytes, 36, 7u);  // metadata: not zero
     assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
     assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseMetadata);
+    assert(diagnostics.headerMetadata == 7u && diagnostics.headerGroupCount == 1u &&
+           diagnostics.headerHasColors == 0u);
 
     bytes = geometryPayload();
     set32(bytes, 24, 1u);  // hasColors

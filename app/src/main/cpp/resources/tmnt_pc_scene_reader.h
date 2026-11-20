@@ -55,6 +55,17 @@ struct TmntPcSceneDiagnostics {
     // raise `rejectedGeometry` (empty vertex stream, expansion refusal). Cause bits exist only for this
     // stage, so this is the denominator they belong to.
     size_t geometryParseFailures = 0;
+    // The refused words, bucketed by exactly the split that distinguishes "one shifted sentinel word" from
+    // "refused values": under the shift reading every groupCount refusal is 0xF0CEFACE and every metadata
+    // refusal is 1; genuine refusals leave other values in both. Buckets are exhaustive: an unexplained
+    // value lands in `other`, never silently in neither.
+    size_t rejectGroupSentinel = 0;
+    size_t rejectGroupZero = 0;
+    size_t rejectGroupOther = 0;
+    size_t rejectMetadataOne = 0;
+    size_t rejectMetadataOther = 0;
+    size_t rejectColorsFlagOne = 0;
+    size_t rejectColorsOther = 0;
     uint64_t triangles = 0;
     uint64_t geometryOpaqueTailBytes = 0;
     /// Links resolved through the external source rather than the resource's own stream, and the refusals

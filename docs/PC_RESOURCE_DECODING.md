@@ -626,7 +626,7 @@ this:
     failed because the walk job `cp`'d the manifest into `app/src/main/assets/` but staged only `docs/artifacts`
     for commit, so the tree carried an asset one generation behind the artifact it claims to copy. The asset
     path is staged now, and the test is what makes the two stay together.
-* **Why the actor layer is a census question now, not a dump question** (schema 9). The one real actor
+* **Why the actor layer is a census question now, not a dump question** (schema 9; value buckets at 10). The one real actor
   resource ever captured byte-for-byte (`ACT_Enemy_BlackGator`, from a device dump) carries 79 `".gao"`
   records of its own, 77 of them version 13, and 73 of its 75 type-1 records are linked by those GAOs —
   the actor is assembled by the same mechanism a level is, and what refuses it is the geometry reader's
@@ -641,7 +641,16 @@ this:
   is that actor headers carry a word level headers do not, shifting every field after it; the census
   over all resources is what tells that apart from "these fields really are refused", because under
   the shifted-word reading `group_count` rejections would form a broad population whose `metadata`
-  partners are all 1, while a genuine refusal would show varied values in both.
+  partners are all 1, while a genuine refusal would show varied values in both. The archive has now
+  answered the first half, and it does not look like BlackGator: 1,531 linked geometry records are refused
+  at the header stage across the archive, and the dominant cause is `colors` at 1,344 — not the
+  `group_count | metadata` pair, which is the minority (32 and 139, and those two are not the same records,
+  since equal populations would be the signature of the shift). And `type_or_revision` fires 0 times: every
+  geometry record any GAO in this archive links is revision 13, so the actor question is *which optional
+  sections these headers declare*, not which version to accept. The value buckets (`geometry_reject_values`,
+  schema 10: sentinel/zero/other for `groupCount`, one/other for `metadata`, flag/other for `hasColors`)
+  come with the next run and settle the shift reading to its last escape; the reader unit test pins the
+  published words (the metadata-7 refusal reports 7, and the captured pair reports sentinel+1).
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
   the bit classification including the captured pair, and the checker rejects a census whose buckets do

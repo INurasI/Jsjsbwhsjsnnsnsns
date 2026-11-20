@@ -374,6 +374,19 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                     if (geometryDiagnostics.headerRejectCauses & (1u << bit))
                         ++diagnostics.rejectedGeometryCauses[bit];
                 }
+                if (geometryDiagnostics.headerRejectCauses & TmntPcGeometryDiagnostics::kCauseGroupCount) {
+                    if (geometryDiagnostics.headerGroupCount == 0xF0CEFACEu) ++diagnostics.rejectGroupSentinel;
+                    else if (geometryDiagnostics.headerGroupCount == 0) ++diagnostics.rejectGroupZero;
+                    else ++diagnostics.rejectGroupOther;
+                }
+                if (geometryDiagnostics.headerRejectCauses & TmntPcGeometryDiagnostics::kCauseMetadata) {
+                    if (geometryDiagnostics.headerMetadata == 1u) ++diagnostics.rejectMetadataOne;
+                    else ++diagnostics.rejectMetadataOther;
+                }
+                if (geometryDiagnostics.headerRejectCauses & TmntPcGeometryDiagnostics::kCauseColors) {
+                    if (geometryDiagnostics.headerHasColors == 1u) ++diagnostics.rejectColorsFlagOne;
+                    else ++diagnostics.rejectColorsOther;  // colorCount>vertexCount with no flag is this one
+                }
                 continue;
             }
             if (materialEntry &&

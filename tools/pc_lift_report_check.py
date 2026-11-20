@@ -438,6 +438,18 @@ def check_walk_host(r, fail):
                  "seven bits, nothing more")
         if pf > census.get("rejected_geometry_records_total", 0):
             fail("parse failures exceed the rejections they are a stage of")
+        values = r.get("geometry_reject_values")
+        if values:
+            g, md, cl = values.get("group", {}), values.get("metadata", {}), values.get("colors", {})
+            trio = (g.get("sentinel", 0), g.get("zero", 0), g.get("other", 0))
+            if sum(trio) != causes.get("group_count", 0):
+                fail(f"group buckets {trio} sum to {sum(trio)} but {causes.get('group_count', 0)} rejections "
+                     "fired group_count: a bucketed census that loses members is how one reading of the "
+                     "header gets mistaken for the population")
+            if md.get("one", 0) + md.get("other", 0) != causes.get("metadata", 0):
+                fail(f"metadata buckets {md} do not explain the {causes.get('metadata', 0)} metadata causes")
+            if cl.get("flag_one", 0) + cl.get("other", 0) != causes.get("colors", 0):
+                fail(f"colors buckets {cl} do not explain the {causes.get('colors', 0)} colors causes")
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})
@@ -544,6 +556,14 @@ EXEMPT = {
 # ---------------------------------------------------------------- doc coupling
 # (document, regex with captures in the order `expect` returns, artifact, expect, what it is)
 CLAIMS = [
+    ("decoding", r"([\d,]+) linked geometry records are refused\s+at the header stage across the archive, and the dominant cause is `colors` at ([\d,]+)",
+     "pc_big42_walk_host",
+     lambda a: [a["geometry_reject_causes"]["parse_failures"], a["geometry_reject_causes"]["causes"]["colors"]],
+     "the census that moved the actor question from one capture to the archive"),
+    ("decoding", r"`type_or_revision` fires (\d+) times: every\s+geometry record any GAO in this archive links is revision 13",
+     "pc_big42_walk_host",
+     lambda a: [a["geometry_reject_causes"]["causes"]["type_or_revision"]],
+     "no linked record in the archive refuses on version, which closes the accept-other-revision door for geometry"),
     ("decoding", r"the (\d+) labelled rows carry (\d+) linked objects and (\d+) rejected\s+geometry records",
      "pc_big42_levels",
      lambda a: [sum(1 for r in a["refused"] if "linked objects" in r.get("shape", "")),

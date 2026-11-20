@@ -18,6 +18,12 @@ struct TmntPcGeometryDiagnostics {
     // re-deriving the format from copies of the reader's comparisons: the bits below are the reader's own
     // checks, and a relaxed condition must drop its bit here in the same breath as it relaxes the parse.
     uint32_t headerRejectCauses = 0;
+    // The header words behind those bits, published rather than re-derived: the archive question — whether
+    // geometry records shift every field after `0xF0CEFACE` or genuinely carry refused values — is answered
+    // by what these words are, not only by which bucket they fired. Set whenever the header was read.
+    uint32_t headerGroupCount = 0;
+    uint32_t headerMetadata = 0;
+    uint32_t headerHasColors = 0;
     static constexpr uint32_t kCauseHeaderTooShort = 1u << 0;
     static constexpr uint32_t kCauseTypeOrRevision = 1u << 1;
     static constexpr uint32_t kCauseVertexCount = 1u << 2;
