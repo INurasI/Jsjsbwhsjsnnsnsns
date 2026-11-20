@@ -407,6 +407,7 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
             app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
             app/src/main/cpp/vendor/lzokay/lzokay.cpp -o /tmp/tmnt_pc_material_probe
           /tmp/tmnt_pc_material_probe --help
@@ -563,6 +564,7 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
             app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
             app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
             app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             tests/test_tmnt_pc_cross_resource_linker.cpp -o /tmp/test_tmnt_pc_cross_resource_linker
