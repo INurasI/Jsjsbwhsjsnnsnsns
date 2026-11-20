@@ -29,6 +29,9 @@ Run it before and after touching either side:
 
   python3 tools/pc_lift_report_check.py            # exit 1 and print every disagreement
   python3 tools/pc_lift_report_check.py --list     # what is checked, and by which sentence
+  python3 tools/pc_lift_report_check.py --preview new_report.json
+                                                   # after a re-run: which sentences the documents would
+                                                   # have to update, without touching them
 
 """
 from __future__ import annotations
@@ -326,6 +329,51 @@ def agree(doc_value, expected, printed=None):
     return int(doc_value) == int(expected)
 
 
+def preview(paths, art_dir=ART) -> int:
+    """Run the new report through its own invariants, then print the documents' work list."""
+    rc = 0
+    for path in paths:
+        a = json.loads(Path(path).read_text())
+        # which artifact this replaces is a fact the report carries (`tool`), not one to be guessed from
+        # the filename: a run saved as /tmp/rerun-2.json still has to land on pc_lift_anchor_audit's claims
+        name = Path(str(a.get("tool", ""))).stem or path.stem
+        if name not in {c[2] for c in CLAIMS}:
+            print(f"{path.name}: no document claim is tied to '{name}', so there is nothing to update. "
+                  "Either the report's `tool` field is missing, the file is not named after the artifact "
+                  "it replaces, or the claims for it were deleted — all three are worth noticing, so this "
+                  "is an error and not a pass")
+            rc = 1
+            continue
+        sets = [(n, fn) for n, fn, keys in INVIARIANTS if all(k in a for k in keys)]
+        if not sets:
+            print(f"{path.name}: no invariant set recognises it, so it cannot be previewed")
+            rc = 1
+            continue
+        bad: list[str] = []
+        for n, fn in sets:
+            fn(a, bad.append)
+        if bad:
+            print(f"{path.name}: refusing to propose edits to the documents for a report that is not "
+                  f"internally consistent ({len(bad)} problem(s)):")
+            for b in bad:
+                print(f"  - {b}")
+            rc = 1
+            continue
+        todo = sentences_to_update(a, name)
+        if not todo:
+            print(f"{name}: the documents already state every number this report measures")
+            continue
+        print(f"{name}: {len(todo)} number(s) in {len({e['doc'] for e in todo})} document(s) still quote "
+              f"the old run")
+        for e in todo:
+            print(f"  {e['doc']}:{e['line']}  {e['claim']}")
+            print(f"      {e['sentence']}")
+            print(f"      change {e['says']!r} to {e['should_say']!r}")
+        print("  (no document was modified; the wording may need more than the number, e.g. a "
+              "'pending re-run' caveat that should now go away)")
+    return rc
+
+
 def check(claims=CLAIMS, art_dir=ART, docs=DOCS, verbose=False, exempt=None):
     """Return `(failures, exemptions)`. No failures means the docs and the artifacts agree.
 
@@ -416,11 +464,62 @@ def check(claims=CLAIMS, art_dir=ART, docs=DOCS, verbose=False, exempt=None):
     return fails, sorted(f"{a} ({k})" for a, k in used)
 
 
+def render(value, like: str) -> str:
+    """Format `value` the way the document writes the number it replaces.
+
+    The two documents spell the same quantity three ways across sections — `73,374`, `73 374`, `73374` —
+    and percentages carry 1 or 2 digits depending on how confident the sentence wants to look. A
+    suggested replacement that changes the spelling is worse than none, because it reads like a diff in the
+    prose rather than in the data.
+    """
+    if isinstance(value, float):
+        digits = len(like.split(".")[1]) if "." in like else 2
+        return f"{value:.{digits}f}"
+    sep = "," if "," in like else (" " if re.search(r"\d\s\d{3}", like) else "")
+    return f"{value:,}".replace(",", sep if sep else "") if sep else str(value)
+
+
+def sentences_to_update(new: dict, art_name: str, docs=None) -> list[dict]:
+    """Every place the documents state a quantity that `new` now measures differently.
+
+    This is the half of a re-measurement that gets forgotten: regenerating `docs/artifacts/*.json` leaves
+    the sentences in both documents quoting the old run, and the checker then correctly fails. Previewing
+    first turns that into a work list — with the sentence quoted, so nobody has to grep for it. It does not
+    edit the documents, and never will: a number in prose is a claim about a measurement, and the person
+    making it has to read the sentence to know whether it still means what it said.
+    """
+    docs = {**DOCS, **(docs or {})}
+    out = []
+    for doc, rx, a_name, expect, what in CLAIMS:
+        if a_name != art_name:
+            continue
+        text = docs[doc].read_text()
+        for m in re.finditer(rx, text):
+            try:
+                want = expect(new)
+            except (KeyError, TypeError) as exc:
+                out.append({"doc": doc, "line": 0, "claim": what,
+                            "error": f"the new report cannot answer this claim ({exc})"})
+                continue
+            for raw, ev in zip(m.groups(), want):
+                gv = num(raw)
+                if agree(gv, ev, raw):
+                    continue
+                out.append({"doc": doc, "line": text[:m.start()].count(chr(10)) + 1, "claim": what,
+                            "sentence": " ".join(text[m.start():m.end()].split()),
+                            "says": raw, "should_say": render(ev if ev is not None else "null", raw)})
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true", help="print what is coupled to what and exit")
     ap.add_argument("--artifacts", type=Path, default=ART)
+    ap.add_argument("--preview", type=Path, action="append", default=[],
+                    help="a regenerated report to preview against the documents: lists the sentences that "
+                         "would have to change, without changing them. Repeatable. The artifact it "
+                         "replaces is named by the file's own stem.")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     if args.list:
@@ -429,6 +528,9 @@ def main() -> int:
         for doc, rx, art_name, _e, what in CLAIMS:
             print(f"  {doc:6} {art_name:26} {what}\n{'':10}{rx}")
         return 0
+    if args.preview:
+        return preview(args.preview, art_dir=args.artifacts)
+
     fails, exemptions = check(art_dir=args.artifacts, verbose=args.verbose)
     if fails:
         print(f"{len(fails)} disagreement(s) between the documents and the artifacts:")

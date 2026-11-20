@@ -598,6 +598,28 @@ its own that fails if it stops applying — rather than corrected by editing a c
 Regenerating that file is already required by the sweep-base fix above, so the exemption and the
 stale counts expire together.
 
+`tests/test_pc_lift_ci.py` is the companion for the parts a checkout can actually verify: the four
+analysis-tool test modules must show up in a bare `unittest discover`, none may import capstone or
+unicorn at module level outside a skip path, `pc_lift_emu_controls.sh` must parse and must *refuse*
+to run without its inputs, and no committed report may contain an absolute path. It also carries the
+session's least edifying lesson: the discovery test runs the suite in a subprocess, the suite
+contains that test, and the first version therefore fork-bombed the sandbox (sixteen nested runs, a
+900-second timeout, every level looking healthy) until `TMNT_CI_NESTED` told the inner run to stand
+down from the checks that only mean something in the outer one. A test that spawns the suite it
+belongs to needs a guard, and both behaviours it pins were confirmed by breaking them: moving a test
+module out of `tests/` fails the discovery assertion, and commenting out the `preflight` call fails
+the refusal assertion.
+
+The checker also has the forward-looking half, because the audit is going to be re-measured and the
+forgetting happens afterwards: `--preview new_report.json` runs a regenerated report through its own
+invariants first (an inconsistent one is refused, with no edits proposed) and then prints every
+sentence in either document that would go stale, with its line number, the quoted text and the
+replacement rendered in that sentence's own spelling — `73 374` suggests `80 001`, not `80,001`. It
+refuses to say "nothing to update" when the report's `tool` field names something no claim is tied
+to, since that is what a silent miss would look like. It never edits a document: a number in prose
+is a claim about a measurement, and the person making the claim has to read the sentence to know
+whether it still means what it said.
+
 ## Android port boundary
 
 A native ARM64 implementation still needs, at minimum:

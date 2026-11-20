@@ -16,6 +16,8 @@ results rather than attempted runs (`no_fault_equiv`).
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import sys
@@ -72,6 +74,86 @@ class RealRepoTests(unittest.TestCase):
             self.assertIn(doc, rc.DOCS, what)
             self.assertTrue((ART / f"{art}.json").exists(), f"{what}: no such artifact {art}.json")
             self.assertGreaterEqual(len(rx.split("(")), 2, f"{what}: captures nothing")
+
+
+class PreviewTests(unittest.TestCase):
+    """The work list a re-measurement leaves behind, computed before anyone has to discover it.
+
+    Regenerating an artifact is the easy half; the documents then quote the old run in a dozen places. The
+    preview mode prints that list, and these tests are mostly about it *not* being vacuously empty — a
+    "nothing to update" that means "my mapping found nothing" would be worse than no tool at all.
+    """
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.td = Path(self._td.name)
+        self.addCleanup(self._td.cleanup)
+
+    def remeasured(self):
+        d = json.loads((ART / "pc_lift_anchor_audit.json").read_text())
+        d["classes"] = {"anchored": 905, "first-insn only": 808, "not anchored": 105,
+                        "entry VA != first claimed insn": 73}
+        d["instruction_level"] = {"claimed": 94937, "matching": 80001, "pct": 84.27}
+        d["structurally_anchored"] = 1690
+        d["structurally_anchored_pct"] = 92.96
+        d["first_mismatch_kind"] = {"control-flow immediate differs": 776,
+                                    "no such instruction at that VA in the section": 136,
+                                    "same mnemonic, different operands": 1}
+        d["first_mismatch_index_hist_rest"] = 430
+        d["against_selection"]["fully_anchored_not_compared"] = 856
+        d["against_selection"]["not_selected_classes"] = {"anchored": 856, "first-insn only": 808,
+                                                           "not anchored": 105}
+        return d
+
+    def test_a_remeasurement_lists_every_sentence_that_would_go_stale(self):
+        todo = rc.sentences_to_update(self.remeasured(), "pc_lift_anchor_audit")
+        self.assertGreaterEqual(len(todo), 15, f"only {len(todo)} of the quoted numbers were found")
+        self.assertTrue(all(e.get("sentence") for e in todo),
+                        "an entry without the sentence to edit is not a work list")
+        by = {(e["doc"], e["claim"], e["says"]): e["should_say"] for e in todo}
+        self.assertEqual(by[("docs", "headline anchoring rate", "850")], "905")
+        self.assertEqual(by[("readme", "front-page anchoring rate", "850")], "905")
+        # the space-separated and comma-separated spellings each keep their own, so the diff touches
+        # digits and not formatting
+        self.assertEqual(by[("docs", "instruction-level agreement", "73 374")], "80 001")
+        self.assertEqual(by[("readme", "front-page instruction counts", "73,374")], "80,001")
+
+    def test_a_report_that_matches_the_documents_previews_to_nothing(self):
+        # the negative control for the test above: with the shipped numbers the same code finds no work,
+        # so "nothing to update" means the documents agree rather than that the lookup missed them
+        d = json.loads((ART / "pc_lift_anchor_audit.json").read_text())
+        self.assertEqual(rc.sentences_to_update(d, "pc_lift_anchor_audit"), [])
+
+    def test_the_suggested_text_keeps_the_printed_precision(self):
+        self.assertEqual(rc.render(80001, "73 374"), "80 001")
+        self.assertEqual(rc.render(80001, "73,374"), "80,001")
+        self.assertEqual(rc.render(80001, "73374"), "80001")
+        self.assertEqual(rc.render(84.2699, "77.29"), "84.27")
+        self.assertEqual(rc.render(100 * 905 / 1818, "46.8"), "49.8")
+        self.assertEqual(rc.render(1690, "1 635"), "1 690")
+
+    def test_an_unsound_report_is_refused_before_any_edit_is_proposed(self):
+        art, docs = copy_tree(self.td)
+        d = self.remeasured()
+        d["functions_seen"] = 1            # internally inconsistent on purpose
+        (self.td / "rerun.json").write_text(json.dumps(d))
+        seen = io.StringIO()
+        with contextlib.redirect_stdout(seen):
+            rc_ = rc.preview([self.td / "rerun.json"], art_dir=art)
+        self.assertEqual(rc_, 1)
+        self.assertIn("not internally consistent", seen.getvalue())
+        self.assertNotIn("change ", seen.getvalue(), "it must not propose edits from a broken report")
+
+    def test_a_report_no_claim_is_tied_to_is_an_error_not_a_pass(self):
+        art, docs = copy_tree(self.td)
+        d = self.remeasured()
+        d["tool"] = "tools/some_new_script.py"
+        (self.td / "rerun.json").write_text(json.dumps(d))
+        seen = io.StringIO()
+        with contextlib.redirect_stdout(seen):
+            rc_ = rc.preview([self.td / "rerun.json"], art_dir=art)
+        self.assertEqual(rc_, 1)
+        self.assertIn("no document claim is tied to", seen.getvalue())
 
 
 class ClaimFailureTests(unittest.TestCase):
