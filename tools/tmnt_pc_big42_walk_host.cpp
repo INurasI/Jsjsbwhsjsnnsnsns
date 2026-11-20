@@ -186,6 +186,20 @@ struct Row {
     // refused _wow resources are not level geometry" be a statement about bytes instead of about naming.
     std::vector<std::pair<uint32_t, uint32_t>> recordTypes;
     std::vector<std::pair<uint32_t, uint32_t>> gaoVersions;
+    // The bytes the app would upload as a palette, measured rather than assumed: which channel of the retained
+    // indexed textures is constant, and what it is constant at. A candidate whose palette does not fill the
+    // reader's fixed 1024-byte array is counted and skipped, because padding zeros would be read as an opaque
+    // or transparent channel and turn a buffer shape into a "format fact".
+    struct PaletteStats {
+        uint32_t retained = 0;
+        uint32_t populated = 0;
+        uint64_t entries = 0;
+        uint64_t zero[4] = {0, 0, 0, 0};
+        uint64_t ff[4] = {0, 0, 0, 0};
+        uint64_t sum[4] = {0, 0, 0, 0};
+        uint32_t onlyConstantAt[4] = {0, 0, 0, 0};
+    } palette;
+
     uint64_t recordTypeTotal = 0;
     uint64_t recordTypeGeometry = 0;
     uint64_t gaoRecordTotal = 0;
@@ -280,6 +294,33 @@ uint32_t countMapValue(const std::map<std::string, uint32_t>& map, const std::st
     return found == map.end() ? 0u : found->second;
 }
 
+// Measured on the bytes the app would upload, not on the format's intent: which palette channel is constant
+// across a retained indexed texture, and how many candidates that leaves. Split out of `measureOne` so the
+// self-test can hand it a mesh directly — a measurement whose first exercise is a 757 MB run is not verified,
+// it is hoped for.
+void measurePalette(const ObjMesh& mesh, Row::PaletteStats& out) {
+    for (const auto& texture : mesh.indexedTextureCandidates) {
+        ++out.retained;
+        if (texture.paletteBytes[1023] == 0) continue;
+        ++out.populated;
+        uint32_t constants = 0;
+        uint32_t onlyConstantAt = 4;
+        for (uint32_t channel = 0; channel < 4; ++channel) {
+            const uint8_t first = texture.paletteBytes[channel];
+            bool constant = true;
+            for (uint32_t entry = 0; entry < 256; ++entry) {
+                const uint8_t value = texture.paletteBytes[size_t(entry) * 4 + channel];
+                out.sum[channel] += value;
+                if (value == 0) ++out.zero[channel];
+                if (value == 0xFF) ++out.ff[channel];
+                if (value != first) constant = false;
+            }
+            if (channel == 0) out.entries += 256;
+            if (constant) { ++constants; onlyConstantAt = channel; }
+        }
+        if (constants == 1) ++out.onlyConstantAt[onlyConstantAt];
+    }
+}
 Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                TmntPcExternalRecordSource* external = nullptr) {
     Row row;
@@ -409,6 +450,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryRecordsHere = sceneStats.geometryRecordsHere;
     row.geometryRecordsNamedHere = sceneStats.geometryRecordsNamedHere;
     row.rejectedGeometry = sceneStats.rejectedGeometry;
+    measurePalette(mesh, row.palette);
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
         row.stage = "geometry";
@@ -474,6 +516,13 @@ struct Report {
     std::map<std::string, uint32_t> refusedLevelsByShape;
     std::map<std::string, uint64_t> refusedGaoRecords;
     std::map<std::string, uint64_t> refusedGaoRecordsVersion13;
+    // The grounded population's histograms, kept beside the refused ones so "no level hides its geometry
+    // under another record type" is a comparison and not an assertion.
+    std::map<uint32_t, uint64_t> groundedRecordTypes;
+    std::map<uint32_t, uint64_t> groundedGaoVersions;
+    uint64_t groundedGaoRecords = 0;
+    uint64_t groundedLevels = 0;
+    Row::PaletteStats paletteTotals;
     uint32_t refusedLevelRows = 0;
     uint32_t levelsWithUnnamedGeometry = 0;
     uint64_t refusedLevelGeometryRecordsHere = 0;
@@ -592,6 +641,22 @@ struct Report {
             // levels. Averaging them together is how "the reader refuses most of the archive" gets said
             // about a corpus that is mostly not levels.
             ++refusalShapes[(row.wowNamed ? "level: " : "not a level: ") + row.refusalShape];
+        }
+        if (row.stage == "ground") {
+            ++groundedLevels;
+            for (const auto& [type, count] : row.recordTypes) groundedRecordTypes[type] += count;
+            for (const auto& [version, count] : row.gaoVersions) groundedGaoVersions[version] += count;
+            groundedGaoRecords += row.gaoRecordTotal;
+            const auto& q = row.palette;
+            paletteTotals.retained += q.retained;
+            paletteTotals.populated += q.populated;
+            paletteTotals.entries += q.entries;
+            for (uint32_t i = 0; i < 4; ++i) {
+                paletteTotals.zero[i] += q.zero[i];
+                paletteTotals.ff[i] += q.ff[i];
+                paletteTotals.sum[i] += q.sum[i];
+                paletteTotals.onlyConstantAt[i] += q.onlyConstantAt[i];
+            }
         }
         if (row.stage == "geometry" && row.wowNamed && !row.refusalShape.empty()) {
             ++refusedLevelsByShape[row.refusalShape];
@@ -774,6 +839,39 @@ struct Report {
           << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
           << refusedLevelRowsWithDuplicateGeometryKeys << ", \"max_duplicate_geometry_keys_in_one_resource\": "
           << maxDuplicateTypedKeys << "},\n";
+        o << "  \"grounded_record_types\": { \"record_types_are_top_eight_samples\": true, "
+                   "\"levels\": " << groundedLevels << ", \"gao_records\": " << groundedGaoRecords
+          << ", \"record_types\": { ";
+        {
+            bool first = true;
+            for (const auto& [type, count] : groundedRecordTypes) {
+                o << (first ? "" : ", ") << '"' << type << "\": " << count;
+                first = false;
+            }
+            o << (first ? "" : " ") << "}, \"gao_versions\": { ";
+            first = true;
+            for (const auto& [version, count] : groundedGaoVersions) {
+                o << (first ? "" : ", ") << '"' << version << "\": " << count;
+                first = false;
+            }
+            o << (first ? "" : " ") << "} },\n";
+        }
+        o << "  \"palette_channels\": { \"candidates_retained\": " << paletteTotals.retained
+          << ", \"candidates_fully_populated\": " << paletteTotals.populated
+          << ", \"entries\": " << paletteTotals.entries << ", \"zero\": [";
+        for (uint32_t i = 0; i < 4; ++i) o << (i ? ", " : "") << paletteTotals.zero[i];
+        o << "], \"ff\": [";
+        for (uint32_t i = 0; i < 4; ++i) o << (i ? ", " : "") << paletteTotals.ff[i];
+        o << "], \"only_constant_channel_at\": [";
+        for (uint32_t i = 0; i < 4; ++i) o << (i ? ", " : "") << paletteTotals.onlyConstantAt[i];
+        o << "], \"mean\": [";
+        for (uint32_t i = 0; i < 4; ++i) {
+            const double mean = paletteTotals.entries
+                                    ? double(paletteTotals.sum[i]) / double(paletteTotals.entries)
+                                    : std::nan("");
+            o << (i ? ", " : "") << numberOrNot(mean, 3);
+        }
+        o << "] },\n";
         // One shape per line, built through a local stream so every brace is closed where it is opened. The
         // writer's own JSON reader validates the result in --self-test, which is what makes this style safe.
         {
@@ -1530,6 +1628,30 @@ int runSelfTest() {
     REQUIRE(json.find("\"levels\": 2, \"gao_records\": 0, \"gao_records_version13\": 0, \"record_types\": {}")
             != std::string::npos);
     REQUIRE(report.refusedLevelsByShape["no FileEntry chain in the decoded stream"] == 2);
+    // The palette measurement, on a mesh built here: one fully populated candidate with a constant channel at
+    // position 3, and one padded candidate that must not be counted as data at all.
+    {
+        ObjMesh textures;
+        ObjMesh::IndexedTextureCandidate full;
+        for (uint32_t i = 0; i < 256; ++i) {
+            full.paletteBytes[size_t(i) * 4 + 0] = static_cast<uint8_t>(i);
+            full.paletteBytes[size_t(i) * 4 + 1] = static_cast<uint8_t>(255 - i);
+            full.paletteBytes[size_t(i) * 4 + 2] = static_cast<uint8_t>(i * 3 + 1);
+            full.paletteBytes[size_t(i) * 4 + 3] = 0xff;
+        }
+        textures.indexedTextureCandidates.push_back(full);
+        ObjMesh::IndexedTextureCandidate padded;
+        for (uint32_t i = 0; i < 64; ++i) padded.paletteBytes[i] = 0x10;
+        textures.indexedTextureCandidates.push_back(padded);
+        Row::PaletteStats stats;
+        measurePalette(textures, stats);
+        REQUIRE(stats.retained == 2 && stats.populated == 1);
+        REQUIRE(stats.entries == 256);
+        REQUIRE(stats.ff[3] == 256 && stats.zero[3] == 0);
+        REQUIRE(stats.onlyConstantAt[3] == 1 && stats.onlyConstantAt[0] == 0);
+        REQUIRE(stats.sum[3] == 256ull * 255ull);
+    }
+    REQUIRE(report.paletteTotals.entries == 0);  // no fixture level retains a texture, so the totals stay empty
     REQUIRE(json.find("\"cross_resource\"") != std::string::npos);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);

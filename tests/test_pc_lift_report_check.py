@@ -439,9 +439,16 @@ class InvariantTests(unittest.TestCase):
 
     def test_a_consistent_naming_block_is_accepted(self):
         def m(d):
+            d["schema"] = 7
             d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 1,
                                     "refused_levels_geometry_records_here": 9,
                                     "refused_levels_geometry_records_named": 2}
+            # the histogram block has to cover the same population the naming counts do, so a consistent
+            # control keeps them tied rather than tripping the tie rule for an unrelated reason
+            d["refused_record_types"] = {"record_types_are_top_eight_samples": True, "shapes": {
+                "version-13 GAOs whose geometry key has no single geometry record here": {
+                    "levels": 3, "gao_records": 6, "gao_records_version13": 6,
+                    "record_types": {"1": 9}, "gao_versions": {"13": 6}}}}
         _, seen = self.cross_resource(m)
         self.assertEqual(seen, [], seen)
 
@@ -512,5 +519,40 @@ class InvariantTests(unittest.TestCase):
             "version-13 GAOs whose links name no resource at all"].update({"gao_records_version13": 9}))
         self.assertTrue(any("more version-13 GAO records" in s for s in seen), seen)
 
+    def palette_block(self, mutate=None):
+        """A grounded baseline and a palette measurement that add up; the control asserts that first."""
+        def m(d):
+            d["schema"] = 7
+            ground = d.get("stages", {}).get("ground", 0)   # the report's own count: stages must keep summing
+            d["grounded_record_types"] = {"record_types_are_top_eight_samples": True, "levels": ground,
+                                         "gao_records": 12, "record_types": {"1": 9}, "gao_versions": {"13": 12}}
+            d["palette_channels"] = {"candidates_retained": 5, "candidates_fully_populated": 4,
+                                     "entries": 1024, "zero": [0, 0, 0, 0], "ff": [0, 0, 0, 1000],
+                                     "only_constant_channel_at": [0, 0, 0, 4],
+                                     "mean": [12.0, 13.0, 14.0, 250.0]}
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_consistent_palette_block_is_accepted(self):
+        _, seen = self.palette_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_baseline_must_cover_every_grounded_level(self):
+        _, seen = self.palette_block(
+            lambda d: d["grounded_record_types"].update({"levels": d["grounded_record_types"]["levels"] - 1}))
+        self.assertTrue(any("leaves levels out" in s for s in seen), seen)
+
+    def test_palette_entries_cannot_beaveraged_over_a_population_nobody_counted(self):
+        _, seen = self.palette_block(lambda d: d["palette_channels"].update({"entries": 4096}))
+        self.assertTrue(any("the entry count has to follow" in s for s in seen), seen)
+
+    def test_a_palette_sample_must_stay_a_sample_in_the_prose(self):
+        _, seen = self.palette_block(lambda d: d["grounded_record_types"].pop("record_types_are_top_eight_samples"))
+        self.assertTrue(any("top-eight" in s for s in seen), seen)
 if __name__ == "__main__":
     unittest.main()

@@ -349,7 +349,8 @@ jobs:
           # of it, so a build can never bundle a manifest that the checker did not see. tests/test_pc_levels_manifest_asset.py
           # fails the suite if the two ever differ.
           cp docs/artifacts/pc_big42_levels.json app/src/main/assets/pc_big42_levels.json
-          git add docs/artifacts/pc_big42_walk_host.json docs/artifacts/pc_big42_levels.json
+          git add docs/artifacts/pc_big42_walk_host.json docs/artifacts/pc_big42_levels.json \
+            app/src/main/assets/pc_big42_levels.json
           if ! git diff --cached --quiet; then
             git commit -m "Measure the shipped PC pipeline against the real BIG v42 archive"
             git push origin "HEAD:${GITHUB_REF_NAME}"

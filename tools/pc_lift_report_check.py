@@ -421,6 +421,27 @@ def check_walk_host(r, fail):
                 fail(f"`{shape}` is listed with {detail.get('levels')} levels")
             if detail.get("gao_records_version13", 0) > detail.get("gao_records", 0):
                 fail(f"`{shape}` reports more version-13 GAO records than GAO records")
+    # The grounded baseline and the palette measurement, both added so the refused-population finding has
+    # something to be compared against and the texture claim has bytes behind it.
+    grounded = r.get("grounded_record_types", {})
+    if grounded:
+        if not grounded.get("record_types_are_top_eight_samples"):
+            fail("grounded `record_types` is a top-eight sample per resource and the report no longer says so")
+        ground = r.get("stages", {}).get("ground", 0)
+        if grounded.get("levels", 0) != ground:
+            fail(f"grounded_record_types covers {grounded.get('levels')} levels but the walk grounded {ground}: "
+                 "a baseline that leaves levels out is a sample being quoted as the comparison")
+    pal = r.get("palette_channels", {})
+    if pal:
+        populated = pal.get("candidates_fully_populated", 0)
+        if populated > pal.get("candidates_retained", 0):
+            fail("more fully populated palettes than retained candidates")
+        if pal.get("entries", 0) != populated * 256:
+            fail(f"{pal.get('entries')} palette entries measured against {populated} populated candidates: "
+                 "the entry count has to follow the candidates it was read from, or the per-channel means are "
+                 "averaged over a population nobody counted")
+        if sum(pal.get("only_constant_channel_at", []) or []) > populated:
+            fail("`only_constant_channel_at` counts more textures than there are populated palettes to measure")
     sha = r.get("source_sha256")
     if sha and (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
         fail(f"source_sha256 is not a lowercase sha256 hex digest ({sha[:12]}…); the report must name the "
