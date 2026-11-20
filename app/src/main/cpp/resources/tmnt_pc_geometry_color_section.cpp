@@ -118,6 +118,10 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
 
     const uint64_t faceAt = at;
     const uint64_t faceBytes = triangles * 8 * sizeof(uint16_t);
+    if (size >= faceAt + faceBytes) {
+        out.tailMeasured = true;
+        out.tailBytesAfterFaceTable = size - faceAt - faceBytes;
+    }
     if (placement == TmntPcColorSectionLayout::kPlacementTail) {
         // In the tail the array has no neighbours to hide behind: it has to be what is left, exactly.
         if (size - faceAt != faceBytes + colorBytes) {
@@ -201,6 +205,42 @@ bool findTmntPcColorSection(const uint8_t* data, size_t size,
     if (candidates != 1) return false;
     out = found;
     return true;
+}
+
+void measureTmntPcColorSection(const uint8_t* data, size_t size,
+                               uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                               TmntPcColorSectionCensus& census) {
+    using Census = TmntPcColorSectionCensus;
+    ++census.records;
+    uint32_t accepted = 0;
+    bool tailSeen = false;
+    for (uint32_t placement = 0; placement < TmntPcColorSectionLayout::kPlacementCount; ++placement) {
+        for (uint32_t s = 0; s < TmntPcColorSectionLayout::kStrideCount; ++s) {
+            TmntPcColorSectionLayout probe{};
+            probeTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
+                                    TmntPcColorSectionLayout::kStrides[s], placement, probe);
+            if (probe.verdict < kColorSectionVerdictCount) ++census.verdicts[probe.verdict];
+            if (probe.verdict == kColorSectionAccepted) ++accepted;
+            // The leftover after the face table does not depend on the stride (the tail array is read
+            // after the face table whatever its width), so one tail candidate says it for both widths.
+            if (placement == TmntPcColorSectionLayout::kPlacementTail && !tailSeen) {
+                tailSeen = true;
+                uint32_t bucket = Census::kWidthNotReached;
+                if (probe.tailMeasured) {
+                    const uint64_t left = probe.tailBytesAfterFaceTable;
+                    if (vertexCount == 0 || left % vertexCount != 0 ||
+                        left / vertexCount >= Census::kWidthNotWhole) {
+                        bucket = Census::kWidthNotWhole;
+                    } else {
+                        bucket = static_cast<uint32_t>(left / vertexCount);
+                    }
+                }
+                ++census.tailWidths[bucket];
+            }
+        }
+    }
+    if (accepted == 1) ++census.accepted;
+    else if (accepted > 1) ++census.ambiguous;
 }
 
 } // namespace tmnt::resources

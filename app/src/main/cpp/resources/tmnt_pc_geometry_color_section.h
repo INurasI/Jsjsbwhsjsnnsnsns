@@ -66,6 +66,11 @@ struct TmntPcColorSectionLayout {
     uint64_t groupOffset = 0;
     uint64_t faceOffset = 0;
     bool normalSectionPresent = false;
+    // The face table ends here, so the bytes left after it are what a colour array could have filled.
+    // `tailMeasured` is false when the candidate stopped before reaching the face table; then the number is
+    // not a measurement and the census must not read it as one.
+    bool tailMeasured = false;
+    uint64_t tailBytesAfterFaceTable = 0;
     // Every section the candidate names lies inside the payload and the payload ends with it.
     bool structureFits = false;
     // Every component is finite and inside [0,1].
@@ -93,5 +98,30 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
 bool findTmntPcColorSection(const uint8_t* data, size_t size,
                             uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
                             TmntPcColorSectionLayout& out, uint32_t& candidates);
+
+/**
+ * The six probes counted, not decided. `verdicts` is per candidate (six per record, so the total is
+ * 6 x records), because "why did it not fit" is the question a refusal count leaves open. `tailWidths` is
+ * the width census: the bytes left after the face table, divided by the record's own vertex count, one
+ * record per bucket. Bucket 0 means nothing is left; `kWidthNotWhole` means what is left is not a whole
+ * number of bytes per vertex, or more than 30 of them; `kWidthNotReached` means the candidate stopped
+ * before the face table. The buckets partition the records, so their sum is the probed count exactly.
+ */
+struct TmntPcColorSectionCensus {
+    static constexpr uint32_t kWidthNotWhole = 31;
+    static constexpr uint32_t kWidthNotReached = 32;
+    static constexpr uint32_t kWidthBuckets = 33;
+
+    uint64_t records = 0;
+    uint64_t verdicts[kColorSectionVerdictCount] = {};
+    uint64_t tailWidths[kWidthBuckets] = {};
+    uint64_t accepted = 0;
+    uint64_t ambiguous = 0;
+};
+
+/** Runs the six probes over one record and counts what each said. Decides nothing. */
+void measureTmntPcColorSection(const uint8_t* data, size_t size,
+                               uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                               TmntPcColorSectionCensus& census);
 
 } // namespace tmnt::resources

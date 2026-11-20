@@ -707,6 +707,63 @@ class InvariantTests(unittest.TestCase):
             lambda d: d["color_sections"].update({"recovery_shortfalls": 2}))
         self.assertTrue(any("the colour-aware parse would build" in x for x in seen), seen)
 
+    def schema15_block(self, mutate=None):
+        """The schema-14 combination fixture, re-stamped as schema 15 with the census beside it.
+
+        The one probed record is asked six questions: the tail at 12 bytes a vertex is accepted, the four
+        in-body candidates (two placements at each width) end group_table_invalid, and the tail at 16 leaves
+        trailing bytes (it wants 48 where 36 are left). Its tail leftover is 12 per vertex, so the single width
+        bucket is 12. The level and link populations were
+        asked nothing, so their census is empty and must still be present.
+        """
+        names = ("accepted", "not_probeable", "body_out_of_bounds", "group_table_invalid", "trailing_bytes",
+                 "coordinates_not_finite", "colors_out_of_range", "face_indices_out_of_range")
+
+        def empty():
+            return {"verdicts": {n: 0 for n in names}, "tail_widths": {}}
+
+        def m(d):
+            d["schema"] = 15
+            d["link_pass_color_census"] = empty()
+            d["not_bin_color_census"] = empty()
+            d["color_census"] = {
+                "verdicts": {"accepted": 1, "not_probeable": 0, "body_out_of_bounds": 0,
+                             "group_table_invalid": 4, "trailing_bytes": 1, "coordinates_not_finite": 0,
+                             "colors_out_of_range": 0, "face_indices_out_of_range": 0},
+                "tail_widths": {"12": 1}}
+            if mutate:
+                mutate(d)
+        return self.combination_block(m)
+
+    def test_a_consistent_census_is_accepted(self):
+        _, seen = self.schema15_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_census_whose_verdicts_do_not_total_six_per_probe_fails(self):
+        # one record cannot be judged by five candidates: a count that is not six times the probed records is
+        # either a candidate that went unscored or one counted twice
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["verdicts"].update({"group_table_invalid": 3}))
+        self.assertTrue(any("color_census verdicts sum to 5" in x for x in seen), seen)
+
+    def test_a_census_whose_width_buckets_do_not_partition_the_records_fails(self):
+        # the width buckets are one per record, so their total is the probed count, and a second bucket for
+        # the same record is the double count a per-candidate tally would silently produce
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["tail_widths"].update({"12": 2}))
+        self.assertTrue(any("color_census tail_widths sum to 2" in x for x in seen), seen)
+
+    def test_fewer_accepted_verdicts_than_accepted_records_fails(self):
+        # an accepted record must have been accepted by at least one candidate, so a census that shows fewer
+        # accepted verdicts than the accepted count has lost an accepted reading
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["verdicts"].update({"accepted": 0, "group_table_invalid": 5}))
+        self.assertTrue(any("counts 0 accepted verdicts" in x for x in seen), seen)
+
+    def test_a_schema_15_report_with_no_census_block_fails(self):
+        _, seen = self.schema15_block(lambda d: d.pop("color_census"))
+        self.assertTrue(any("no color_census block" in x for x in seen), seen)
+
     def test_a_schema_14_report_with_no_probe_block_fails(self):
         _, seen = self.combination_block(lambda d: d.pop("color_sections"))
         self.assertTrue(any("no color_sections block" in x for x in seen), seen)

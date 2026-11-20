@@ -525,6 +525,8 @@ def check_walk_host(r, fail):
                   "not_bin_": "not_bin_colors_reasons"}
     section_key = {"geometry_": "color_sections", "link_pass_": "link_pass_color_sections",
                    "not_bin_": "not_bin_color_sections"}
+    census_key = {"geometry_": "color_census", "link_pass_": "link_pass_color_census",
+                  "not_bin_": "not_bin_color_census"}
     for section, prefix, label in (("geometry_reject_causes", "geometry_", "the level "),
                                    ("link_pass_reject_causes", "link_pass_", "the link pass's "),
                                    ("not_bin_reject_causes", "not_bin_", "the skipped resources' ")):
@@ -597,6 +599,31 @@ def check_walk_host(r, fail):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the "
                          f"{reasons.get('flag_one_colour_per_vertex', 0)} in {reason_key[prefix]} that declare "
                          "one colour per vertex: the probe is only asked of those")
+                # The census (schema 15) is the same six probes counted instead of decided. Every refused record
+                # gets six verdicts and exactly one width bucket, so the verdicts total six times the probed count
+                # and the buckets total the probed count. An ambiguous record accepts at least twice, so accepted
+                # verdicts can exceed the accepted records but never fall short of them.
+                if r.get("schema", 1) >= 15:
+                    census = r.get(census_key[prefix])
+                    if census is None:
+                        fail(f"schema 15 counts the colour probe and {label}population has no "
+                             f"{census_key[prefix]} block")
+                    else:
+                        verdicts = census.get("verdicts", {})
+                        total = sum(verdicts.values())
+                        if total != 6 * probed:
+                            fail(f"{census_key[prefix]} verdicts sum to {total} against six per probed record "
+                                 f"({6 * probed}): every candidate reading gets exactly one verdict")
+                        widths = sum(census.get("tail_widths", {}).values())
+                        if widths != probed:
+                            fail(f"{census_key[prefix]} tail_widths sum to {widths} against {probed} probed "
+                                 "records: each record lands in exactly one width bucket")
+                        acc = sections.get("accepted", 0)
+                        amb = sections.get("ambiguous", 0)
+                        if verdicts.get("accepted", 0) < acc + 2 * amb:
+                            fail(f"{census_key[prefix]} counts {verdicts.get('accepted', 0)} accepted verdicts, "
+                                 f"fewer than the {acc} accepted records plus two for each of {amb} ambiguous "
+                                 "records")
                 alone = r.get(prefix + "reject_alone")
                 if alone is not None and probed > alone.get("colors", 0):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the {alone.get('colors', 0)} "

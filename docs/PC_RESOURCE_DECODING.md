@@ -744,9 +744,20 @@ this:
     the reader's; and a record whose array is followed by unexplained bytes is refused, because a tail array is
     only believed when it is what is left. What is *not* in this build is the call: the level path still asks
     for the plain parse, so the accepted set, the grounded levels and every refusal count above are unchanged.
-    Flipping that one call site is the next commit, and it is flipped on this artifact's `color_sections` — on
-    how many records confirm a reading, and on whether they all point at the same place and the same width —
-    rather than on the fixture, which is one record and therefore not evidence about a layout.
+    The flip was to be taken on this artifact's `color_sections`, and the archive has answered it: at schema 14
+    no level record confirmed any of the six readings, so the call stays where it is. The colour-aware entry
+    point stays as the measured, tested alternative it would use, and it is not wired in on a count of zero.
+  * The width census (schema 15) asks the question a refusal count cannot: when a record's own bytes leave a
+    tail after its face table, how many bytes per declared vertex are left over? `color_census` counts the six
+    probe candidates of every probed record (`verdicts`, which total six per probed record), and gives every
+    probed record exactly one width bucket (`tail_widths`, which total the probed count). Two of the buckets are
+    not widths: `not_whole_or_over_30` is a leftover that is not a whole number of bytes per vertex, and
+    `not_reached` is a candidate that stopped before the face table, so it measured nothing. A width that many
+    records share, in the level population, is the candidate for a layout; a population with no shared width
+    says the reading is not a width this probe can find, and the colour section is dropped rather than guessed.
+    `tools/pc_lift_report_check.py` enforces both partitions, and `tests/test_tmnt_pc_geometry_reader.cpp` drives
+    the same census on records whose leftover is known by construction. Until CI publishes a schema-15 artifact
+    from the real archive, the census is an instrument that has been run only on the fixture.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block — including that the fixture's per-vertex record is
   probed once, accepted once, and located in the tail at three floats, with the level and link-pass

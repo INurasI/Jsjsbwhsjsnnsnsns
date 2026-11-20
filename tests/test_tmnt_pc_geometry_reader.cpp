@@ -573,9 +573,54 @@ static void testSceneExternal() {
     assert(blankDiagnostics.externalBytes == 0);
 }
 
+// The width census, driven on records whose leftover after the face table is known by construction. The
+// fixture's face table is one triangle (16 bytes) and the array is three vertices, so the tint tail leaves
+// 36 bytes: 12 per vertex. The opaque-tail variant leaves 40, which is not a whole number per vertex. A
+// record cut short before its face table is not measured at all, and the census has to say so rather than
+// report a width it never saw.
+static void testColorWidthCensus() {
+    using Census = TmntPcColorSectionCensus;
+    uint64_t verdictTotal = 0;
+
+    TmntPcColorSectionCensus tinted{};
+    const std::vector<uint8_t> tint = geometryPayloadWithColors();
+    measureTmntPcColorSection(tint.data(), tint.size(), 3u, 3u, 1u, tinted);
+    assert(tinted.records == 1);
+    assert(tinted.accepted == 1 && tinted.ambiguous == 0);
+    assert(tinted.tailWidths[12] == 1);
+    uint64_t placed = 0;
+    for (uint64_t n : tinted.tailWidths) placed += n;
+    assert(placed == tinted.records);  // the buckets partition the records
+    for (uint64_t n : tinted.verdicts) verdictTotal += n;
+    assert(verdictTotal == 6);         // three placements times two widths, one verdict each
+    assert(tinted.verdicts[kColorSectionAccepted] == 1);
+
+    TmntPcColorSectionCensus unexplained{};
+    const std::vector<uint8_t> opaque = geometryPayloadWithColors(12u, 0.25f, /*keepOpaqueTail=*/true);
+    measureTmntPcColorSection(opaque.data(), opaque.size(), 3u, 3u, 1u, unexplained);
+    assert(unexplained.accepted == 0);
+    assert(unexplained.tailWidths[Census::kWidthNotWhole] == 1);  // 40 bytes over 3 vertices
+    assert(unexplained.tailWidths[12] == 0);
+
+    // The coordinate array is refused on its values, not its width, so it is measured at 12 per vertex and
+    // accepted by nothing; the census keeps what the width said apart from what the values said.
+    TmntPcColorSectionCensus coordinates{};
+    const std::vector<uint8_t> coordinateBytes = geometryPayloadWithColors(12u, 12.5f);
+    measureTmntPcColorSection(coordinateBytes.data(), coordinateBytes.size(), 3u, 3u, 1u, coordinates);
+    assert(coordinates.accepted == 0);
+    assert(coordinates.tailWidths[12] == 1);
+
+    TmntPcColorSectionCensus truncated{};
+    const std::vector<uint8_t> cut = std::vector<uint8_t>(tint.begin(), tint.begin() + 60);
+    measureTmntPcColorSection(cut.data(), cut.size(), 3u, 3u, 1u, truncated);
+    assert(truncated.tailWidths[Census::kWidthNotReached] == 1);
+    assert(truncated.tailWidths[Census::kWidthNotWhole] == 0);
+}
+
 int main() {
     testGeometry();
     testColorSectionParse();
+    testColorWidthCensus();
     testScene();
     testSceneExternal();
     std::cout << "TMNT PC geometry/scene reader tests passed\n";

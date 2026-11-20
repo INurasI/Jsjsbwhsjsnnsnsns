@@ -181,6 +181,8 @@ struct Row {
     // The colour-array probe, per record that refused for the colour requirement alone: probed, accepted,
     // ambiguous, refused, then the accepted readings by place and by width (see TmntPcSceneDiagnostics).
     uint64_t geometryColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    // the colour census: 8 verdict counts, then 33 tail-width buckets (see TmntPcColorSectionCensus)
+    uint64_t geometryColorCensus[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     std::map<uint32_t, uint32_t> geometryRejectSignatures;
     // Probe of a resource the assembler never opens (a name not ending in `.bin`). These carry the same
     // census as the fields above but live on their own, so reading the actor resources cannot move one
@@ -198,6 +200,7 @@ struct Row {
     uint64_t probeAlone[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorsReason[4] = {0, 0, 0, 0};
     uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t probeColorCensus[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
@@ -463,6 +466,8 @@ void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row)
     row.probeColorSection[10] = sceneStats.colorAwareRecoveryShortfalls;
     row.probeColorSection[11] = sceneStats.colorAwareTriangles;
     row.probeColorSection[12] = sceneStats.colorAwareSourceVertices;
+    for (uint32_t i = 0; i < 8; ++i) row.probeColorCensus[i] = sceneStats.colorSectionVerdicts[i];
+    for (uint32_t i = 0; i < 33; ++i) row.probeColorCensus[8 + i] = sceneStats.colorSectionTailWidths[i];
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.probeSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -626,6 +631,9 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryColorSection[10] = sceneStats.colorAwareRecoveryShortfalls;
     row.geometryColorSection[11] = sceneStats.colorAwareTriangles;
     row.geometryColorSection[12] = sceneStats.colorAwareSourceVertices;
+    for (uint32_t i = 0; i < 8; ++i) row.geometryColorCensus[i] = sceneStats.colorSectionVerdicts[i];
+    for (uint32_t i = 0; i < 33; ++i)
+        row.geometryColorCensus[8 + i] = sceneStats.colorSectionTailWidths[i];
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -724,6 +732,9 @@ struct Report {
     uint64_t colorSectionTotals[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t linkColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t notBinColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t colorCensusTotals[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t linkColorCensus[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t notBinColorCensus[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
@@ -797,6 +808,7 @@ struct Report {
         for (const auto& [mask, n] : row.geometryRejectSignatures) linkSignatureTotals[mask] += n;
         for (uint32_t i = 0; i < 4; ++i) linkColorsReason[i] += row.geometryColorsReason[i];
         for (uint32_t i = 0; i < 13; ++i) linkColorSection[i] += row.geometryColorSection[i];
+        for (uint32_t i = 0; i < 41; ++i) linkColorCensus[i] += row.geometryColorCensus[i];
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -843,6 +855,7 @@ struct Report {
                     for (const auto& [mask, n] : row.probeSignatures) notBinSignatures[mask] += n;
                     for (uint32_t i = 0; i < 4; ++i) notBinColorsReason[i] += row.probeColorsReason[i];
                     for (uint32_t i = 0; i < 13; ++i) notBinColorSection[i] += row.probeColorSection[i];
+                    for (uint32_t i = 0; i < 41; ++i) notBinColorCensus[i] += row.probeColorCensus[i];
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -869,6 +882,7 @@ struct Report {
         for (const auto& [mask, n] : row.geometryRejectSignatures) signatureTotals[mask] += n;
         for (uint32_t i = 0; i < 4; ++i) colorsReasonTotals[i] += row.geometryColorsReason[i];
         for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
+        for (uint32_t i = 0; i < 41; ++i) colorCensusTotals[i] += row.geometryColorCensus[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1005,7 +1019,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 14,\n";
+        o << "  \"schema\": 15,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -1145,6 +1159,33 @@ struct Report {
                   << ", \"would_parse_triangles\": " << v[11]
                   << ", \"would_parse_source_vertices\": " << v[12] << " },\n";
             };
+            // The census behind the blocks above, counted rather than decided. `verdicts` is per probe
+            // candidate (six per refused record, so the total is six times `probed`), and `tail_widths` is
+            // one bucket per record: the bytes left after its face table, per declared vertex. Those buckets
+            // partition the records, so they sum to `probed` exactly; a width that no record shows is absent.
+            const auto colorCensus = [&](const char* label, const uint64_t* v) {
+                static const char* const verdictNames[8] = {
+                    "accepted", "not_probeable", "body_out_of_bounds", "group_table_invalid",
+                    "trailing_bytes", "coordinates_not_finite", "colors_out_of_range",
+                    "face_indices_out_of_range"};
+                o << "  \"" << label << "\": { \"verdicts\": { ";
+                for (uint32_t i = 0; i < 8; ++i)
+                    o << (i ? ", " : "") << '"' << verdictNames[i] << "\": " << v[i];
+                o << " }, \"tail_widths\": { ";
+                bool first = true;
+                for (uint32_t i = 0; i < 33; ++i) {
+                    if (!v[8 + i]) continue;
+                    const std::string key = i == 31   ? "not_whole_or_over_30"
+                                            : i == 32 ? "not_reached"
+                                                      : std::to_string(i);
+                    o << (first ? "" : ", ") << '"' << key << "\": " << v[8 + i];
+                    first = false;
+                }
+                o << " } },\n";
+            };
+            colorCensus("color_census", colorCensusTotals);
+            colorCensus("link_pass_color_census", linkColorCensus);
+            colorCensus("not_bin_color_census", notBinColorCensus);
             colorSections("color_sections", colorSectionTotals);
             colorSections("link_pass_color_sections", linkColorSection);
             colorSections("not_bin_color_sections", notBinColorSection);
@@ -2051,7 +2092,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 14") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 15") != std::string::npos);
     // The fixture carries one record that declares exactly one colour per vertex and nothing else wrong with
     // it, so the probe has to find it — in the tail, at float3, and uniquely. Had this been counted as an
     // acceptance on faith (a placement taken from the candidate list rather than from the record), the numbers
@@ -2062,6 +2103,15 @@ int runSelfTest() {
                        "\"before_groups\": 0, \"tail\": 1 }, \"accepted_widths\": { \"rgb_float3\": 1, "
                        "\"rgba_float4\": 0 }, \"would_parse\": 1, \"recovery_shortfalls\": 0, "
                        "\"would_parse_triangles\": 1, \"would_parse_source_vertices\": 3 }") != std::string::npos);
+    // The census behind that block, emitted from the same record: of the six probe candidates, the tail at 12
+    // is accepted once, the four in-body candidates (two placements at each width) end group_table_invalid,
+    // and the tail at 16 leaves trailing_bytes (it wants 48 where 36 are left). The leftover after the face
+    // table is 36 bytes over three vertices, so the one width bucket is 12 per vertex.
+    REQUIRE(json.find("\"not_bin_color_census\": { \"verdicts\": { \"accepted\": 1, \"not_probeable\": 0, "
+                       "\"body_out_of_bounds\": 0, \"group_table_invalid\": 4, \"trailing_bytes\": 1, "
+                       "\"coordinates_not_finite\": 0, \"colors_out_of_range\": 0, "
+                       "\"face_indices_out_of_range\": 0 }, \"tail_widths\": { \"12\": 1 } }") !=
+            std::string::npos);
     // The fixture's colours-only record declares hasColors=1 with a colour count of one per vertex, so it
     // belongs to that reason and to none of the others: the split is measured at the reader's own words, not
     // re-derived downstream from a flag nobody else can see. Together with the block above this is the pair

@@ -80,6 +80,11 @@ struct TmntPcSceneDiagnostics {
     size_t colorSectionsRefused = 0;
     size_t colorSectionPlacements[3] = {0, 0, 0};
     size_t colorSectionStrides[2] = {0, 0};
+    // The census over the same records, counted rather than decided: where each of the six probes ended,
+    // and the width each record's own leftover after its face table would give per vertex (see
+    // TmntPcColorSectionCensus). Sizes are fixed by that struct: 8 verdicts, 33 width buckets.
+    size_t colorSectionVerdicts[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    size_t colorSectionTailWidths[33] = {};
     // What the colour-aware entry point of the same reader would have made of the records the probe located:
     // a count, and the triangles and source vertices in them. This is a measurement of an unread path, not a
     // change to the level — the recovered meshes are thrown away — and it exists because "the array is in the
