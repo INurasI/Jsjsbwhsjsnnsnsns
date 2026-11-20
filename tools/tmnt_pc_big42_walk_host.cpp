@@ -29,6 +29,7 @@
 #include "game/pc_scene_collision.h"
 #include "resources/tmnt_big42_reader.h"
 #include "resources/tmnt_pc_resource_decoder.h"
+#include "resources/tmnt_pc_geometry_reader.h"
 #include "resources/tmnt_pc_scene_reader.h"
 
 #include <algorithm>
@@ -138,6 +139,13 @@ struct Row {
     size_t largestBlockRatio = 0;
     bool wowNamed = false;
     std::string refusalShape;
+    // How many records share a (key, type) pair, and how many of those pairs are the geometry type the
+    // assembler resolves links to. Widening link resolution from "unique key" to "unique key and type"
+    // changed nothing on the real archive, which is only explainable if the refused levels carry two
+    // records of the same key *and* the same type; that claim needs its own number rather than an
+    // inference, so the tool counts the multiplicities it can see in the FileEntry stream.
+    size_t duplicateTypedKeys = 0;
+    size_t duplicateGeometryTypedKeys = 0;
     size_t skippedNonWalkable = 0;
     size_t skippedNonFinite = 0;
     size_t floorCells = 0;
@@ -184,6 +192,8 @@ std::string rowJson(const Row& row) {
       << ", \"largest_block_bytes\": " << row.largestBlockBytes
       << ", \"largest_block_ratio\": " << row.largestBlockRatio
       << ", \"largest_stored_block_bytes\": " << row.largestStoredBlockBytes
+      << ", \"duplicate_typed_keys\": " << row.duplicateTypedKeys
+      << ", \"duplicate_geometry_keys\": " << row.duplicateGeometryTypedKeys
       << ", \"wow_named\": " << (row.wowNamed ? "true" : "false")
       << ", \"floor_cells\": " << row.floorCells
       << ", \"ground_truncated\": " << (row.groundTruncated ? "true" : "false")
@@ -251,6 +261,23 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     row.verbatimChunks = decodeStats.verbatimChunkCount;
     row.opaqueTailBytes = opaqueTail.size();
     row.explicitTerminator = decodeStats.explicitTerminator;
+
+    // Independent of the assembler: parse the entry stream the same way the reader does and tally the
+    // (key, type) multiplicities. `TmntPcFileEntryReader` is bounded, so this cannot cost more than the
+    // pass the scene reader already made.
+    {
+        std::vector<TmntPcFileEntry> entryRows;
+        std::string entryError;
+        if (TmntPcFileEntryReader().read(decoded.data(), decoded.size(), entryRows, entryError)) {
+            std::map<std::pair<uint32_t, uint32_t>, uint32_t> perPair;
+            for (const auto& e : entryRows) perPair[{e.key, e.type}] += 1;
+            for (const auto& [pair, n] : perPair) {
+                if (n < 2) continue;
+                ++row.duplicateTypedKeys;
+                if (pair.second == TmntPcGeometryReader::kPayloadType) ++row.duplicateGeometryTypedKeys;
+            }
+        }
+    }
 
     ObjMesh mesh;
     TmntPcSceneDiagnostics sceneStats;
@@ -333,6 +360,10 @@ struct Report {
     // decoded-byte comparison below is a floor rather than a census.
     uint32_t neverDecoded = 0;
     uint32_t groundTruncated = 0;
+    uint32_t rowsWithDuplicateTypedKeys = 0;
+    uint32_t rowsWithDuplicateGeometryKeys = 0;
+    uint32_t refusedLevelRowsWithDuplicateGeometryKeys = 0;
+    uint64_t maxDuplicateTypedKeys = 0;
     uint32_t withSpawn = 0;
     uint32_t floorless = 0;
     uint32_t ambiguousAxis = 0;
@@ -359,6 +390,15 @@ struct Report {
         maxGround = std::max<uint64_t>(maxGround, row.groundTriangles);
         maxBlockBytes = std::max<uint64_t>(maxBlockBytes, row.largestBlockBytes);
         maxStoredBlockBytes = std::max<uint64_t>(maxStoredBlockBytes, row.largestStoredBlockBytes);
+        if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
+        if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
+        if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
+            maxDuplicateTypedKeys = static_cast<uint64_t>(row.duplicateGeometryTypedKeys);
+        }
+        if (row.stage == "geometry" && row.version13Objects > 0 && row.linkedObjects == 0 &&
+            row.duplicateGeometryTypedKeys > 0) {
+            ++refusedLevelRowsWithDuplicateGeometryKeys;
+        }
         if (!row.refusalShape.empty()) {
             // `_wow`-named refusals are the port's remaining work; the others are resources that were never
             // levels. Averaging them together is how "the reader refuses most of the archive" gets said
@@ -486,6 +526,11 @@ struct Report {
         o << "    \"levels_over_vertex_cap\": " << overVertexCap << ",\n";
         o << "    \"levels_over_instance_cap\": " << overInstanceCap << "\n";
         o << "  },\n";
+        o << "  \"key_multiplicity\": {\"rows_with_duplicate_typed_keys\": "
+          << rowsWithDuplicateTypedKeys << ", \"rows_with_duplicate_geometry_keys\": "
+          << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
+          << refusedLevelRowsWithDuplicateGeometryKeys << ", \"max_duplicate_geometry_keys_in_one_resource\": "
+          << maxDuplicateTypedKeys << "},\n";
         o << "  \"refusal_shapes\": {";
         first = true;
         for (const auto& [shape, count] : refusalShapes) {
@@ -803,6 +848,41 @@ int runSelfTest() {
     put32(garbage, 4, 4);
     garbage[8] = 1; garbage[9] = 2; garbage[10] = 3; garbage[11] = 4;
     entries.emplace_back("level_garbage.bin", garbage);
+    // A FileEntry stream, hand-built: one unique geometry record under its key, and a second key carrying
+    // two records of the geometry type. The entry reader accepts it, the assembler still refuses to guess,
+    // and the tool can now say how many candidates it would have had to choose between — the difference
+    // between "the link rule is wrong" and "the levels really are ambiguous", which the archive walk turned
+    // out to be the second one.
+    std::vector<uint8_t> sharedKeyChain;
+    {
+        auto put = [&sharedKeyChain](uint32_t v) {
+            for (int i = 0; i < 4; ++i) sharedKeyChain.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        auto appendEntry = [&sharedKeyChain, &put](uint32_t key, const std::vector<uint8_t>& payload) {
+            put(static_cast<uint32_t>(payload.size()));
+            put(0xeeffc099u);  // the marker this container's entry records carry
+            put(key);
+            sharedKeyChain.insert(sharedKeyChain.end(), payload.begin(), payload.end());
+        };
+        std::vector<uint8_t> geometryRecord(16, 0);
+        geometryRecord[0] = 1;  // TmntPcGeometryReader::kPayloadType
+        appendEntry(0x1001u, geometryRecord);
+        appendEntry(0x1002u, geometryRecord);
+        appendEntry(0x1002u, geometryRecord);
+    }
+    auto wrapResource = [](const std::vector<uint8_t>& payload) {
+        std::vector<uint8_t> out;
+        auto put = [&out](uint32_t v) {
+            for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        put(static_cast<uint32_t>(payload.size()));
+        put(static_cast<uint32_t>(payload.size()));  // one verbatim block, no compression to get wrong
+        out.insert(out.end(), payload.begin(), payload.end());
+        put(0);
+        put(0);  // explicit terminator, so nothing is left as an opaque tail
+        return out;
+    };
+    entries.emplace_back("level_shared_geometry_key_wow.bin", wrapResource(sharedKeyChain));
     entries.emplace_back("model.geo", makeResource(4, true));
     const std::filesystem::path archive = writeSyntheticArchive(directory, entries);
 
@@ -830,21 +910,25 @@ int runSelfTest() {
 
     // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
     // extension filter kept three of four, and each of the three landed where its bytes said it should.
-    REQUIRE(report.entriesListed == 5);
-    REQUIRE(report.entriesValid == 5);
-    REQUIRE(report.binEntries == 4);
+    REQUIRE(report.entriesListed == 6);
+    REQUIRE(report.entriesValid == 6);
+    REQUIRE(report.binEntries == 5);
     REQUIRE(report.stages["skipped-not-bin"] == 1);
-    REQUIRE(report.stages["geometry"] == 3);
+    REQUIRE(report.stages["geometry"] == 4);
     REQUIRE(report.stages["decode"] == 1);
     // `_wow` naming is what separates a level the reader cannot assemble from a resource that was never a
     // level, so the per-stage split has to be measured here rather than inferred by whoever reads the report
-    REQUIRE(report.stageWow["geometry"] == 2);
+    REQUIRE(report.stageWow["geometry"] == 3);
     REQUIRE(report.stageOther["geometry"] == 1);
+    // the multiplicity tally is the point of the new entry: two records under one key and the geometry type
+    REQUIRE(report.rowsWithDuplicateGeometryKeys == 1);
+    REQUIRE(report.maxDuplicateTypedKeys == 1);
     REQUIRE(report.stageOther["decode"] == 1);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(report.stageWow["skipped-not-bin"] == 0);
     REQUIRE(report.overVertexCap == 0 && report.overInstanceCap == 0);
-    REQUIRE(report.refusalShapes.size() == 2);
+    REQUIRE(report.refusalShapes.size() == 3);
+    REQUIRE(report.refusalShapes["level: FileEntry chain without a version-13 GAO"] == 1);
     REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.refusalShapes["not a level: no FileEntry chain in the decoded stream"] == 1);
     // …and the rejected row stops there. A rejected resource has no decoded bytes to hand on, so it must
@@ -852,7 +936,9 @@ int runSelfTest() {
     REQUIRE(report.neverDecoded == 1);
     // the two accepted blocks and nothing else: a rejected row contributes no decoded bytes, and the
     // expected total is read off the fixture's own sizes rather than typed out
-    REQUIRE(report.totalDecoded == static_cast<uint64_t>(nineMebibytes) + oversized + 4u);
+    REQUIRE(report.totalDecoded == static_cast<uint64_t>(nineMebibytes) + oversized + 4u +
+                                       sharedKeyChain.size());
+    REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.totalOversized == 2);
     REQUIRE(report.neededOversizedBlocks == 2);
     // max, not sum: the biggest single resource decode is the 9 MiB one (the sum is asserted below)
@@ -868,7 +954,7 @@ int runSelfTest() {
     }
     // the decoded sum is asserted above, next to `maxDecoded`; the stored sum is derived from the fixture
     REQUIRE(report.totalStored == expectedStored);
-    REQUIRE(report.binEntries == 4 && report.wowEntries == 2);
+    REQUIRE(report.binEntries == 5 && report.wowEntries == 3);
     REQUIRE(report.oldStoredCapBlocked == 0);
     const Row* over = nullptr;
     const Row* nine = nullptr;

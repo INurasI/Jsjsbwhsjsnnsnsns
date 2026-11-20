@@ -405,7 +405,7 @@ jobs:
             app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             -o /tmp/tmnt_pc_big42_walk_host
           /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
-          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 3, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 2, 'other': 1}, d['stage_kinds']; assert d['schema'] == 3, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 4, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 3, 'other': 1}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['schema'] == 3, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
 
       - name: Run Python archive reader tests
         run: |

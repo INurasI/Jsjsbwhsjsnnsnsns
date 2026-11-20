@@ -434,8 +434,16 @@ this:
   key *and* type are still refused because nothing in the stream picks between them.
   `tests/test_tmnt_pc_geometry_reader.cpp` pins both halves: a geometry record sharing its key with a
   type-9 sibling now assembles, a second type-1 record under the same key does not.
-  Whether that turns 284 refusals into walkable floors is a question for the next walk, not an assertion
-  here; the 180 and the 15 are unmeasured work behind it.
+  **It did not, and that is the measured answer** (run `44701110475` produced a byte-identical report: still
+  269 walkable, still 284 in that bucket). So the ambiguity in those levels is not a payload sharing a key
+  with a geometry record; it is two or more records with the same key *and* the geometry type, which this
+  reader will not guess between and which no retuning of the lookup can fix. `key_multiplicity` in the report
+  counts exactly that per resource (`rows_with_duplicate_geometry_keys`, and how many duplicate pairs the
+  worst resource has), and `tools/tmnt_pc_big42_walk_host.cpp` carries a hand-built FileEntry stream with a
+  duplicated geometry key so the count itself is tested. The widening stays — a type-9 sibling must not cost
+  a level its geometry, and that is now tested in both directions — but it is not credited with any coverage
+  it did not produce. What those 284 need is the link table the GAO actually indexes into, not a looser
+  uniqueness rule; the 180 and the 15 are separate work behind it.
 * **269 walkable levels is the coverage as measured, and the 479 gap now has a shape.** Of 748 `_wow`-named
   resources, 269 assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name

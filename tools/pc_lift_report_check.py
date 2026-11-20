@@ -253,6 +253,20 @@ def check_walk_host(r, fail):
         if row.get("stage") not in ("read", "decode"):
             fail(f"a `decode_failures` row has stage {row.get('stage')!r}; the section exists to name the "
                  "resources that never produced bytes, so it must not collect anything else")
+    mult = r.get("key_multiplicity", {})
+    if mult:
+        for field in ("rows_with_duplicate_typed_keys", "rows_with_duplicate_geometry_keys",
+                      "refused_levels_with_duplicate_geometry_keys"):
+            if mult.get(field, 0) > bins:
+                fail(f"{mult[field]} `{field}` exceeds the {bins} `.bin` resources the archive holds")
+        if mult.get("rows_with_duplicate_geometry_keys", 0) > mult.get("rows_with_duplicate_typed_keys", 0):
+            fail("more resources have duplicated geometry-type keys than duplicated typed keys at all: the "
+                 "first is a subset of the second, so the tally is counting something else")
+        refused = mult.get("refused_levels_with_duplicate_geometry_keys", 0)
+        geometry_wow = kinds.get("geometry", {}).get("wow", 0) if kinds else 0
+        if geometry_wow and refused > geometry_wow:
+            fail(f"{refused} refused `_wow` levels with duplicate geometry keys against {geometry_wow} refused "
+                 "`_wow` entries")
     shapes = r.get("refusal_shapes", {})
     # Schema 2 emitted `refusal_shapes` from diagnostics the scene reader zeroed on every refusal, so every
     # bucket in that report said "no FileEntry chain" whatever the bytes were. Classifying those numbers as
