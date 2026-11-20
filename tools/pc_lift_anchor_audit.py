@@ -20,8 +20,17 @@ they are counted separately (measured over the batch, first disagreement per bod
 
 and `first_mismatch_kind` splits the drift into "control-flow immediate differs" (the lift recorded a
 bound import target where the file keeps a loader-time rel32 — 830 bodies, a *view* difference, not a
-mis-translation), "no such instruction at that VA in the section" (137 bodies, a hole in the image
-reconstruction) and "same mnemonic, different operands" (1). `structurally_anchored` counts a body as
+mis-translation), "no such instruction at that VA in the section" (137 bodies) and "same mnemonic,
+different operands" (1).
+
+Read that second class carefully, because its label overstates it. `actual` is one *linear* capstone
+sweep from the body's first claim, so a claim counts as "no such instruction at that VA" whenever it is
+not on that sweep, which also happens when an earlier instruction decodes to a different length than the
+lift spaced its comments by (the rest of the body is all there, just at another alignment) and when the
+body is longer than the sweep window (the window stops, the code does not). Calling all 137 "a hole in
+the reconstruction" was an interpretation, not a measurement. `tools/pc_lift_hole_survey.py` exists to
+separate those causes per body; until it has been run over the batch, this audit counts the class
+honestly and explains nothing about it. `structurally_anchored` counts a body as
 anchored when its only disagreements are control-flow immediates, which is the number to quote about
 how much of the batch sits on real code; the exact-match count is the number to quote about fidelity.
 
@@ -201,7 +210,12 @@ def main() -> int:
             continue
         off = v0 - SEC_VA
         actual = {}
-        for ins in cap.disasm(image[off:off + args.max_insns], va):
+        # The sweep has to be *addressed* from v0, the same place it is *read* from. It used to be
+        # addressed from `va`, the entry VA the body is registered under, so for the bodies where the
+        # two disagree (counted just above) every decoded address was shifted by va - v0 and every
+        # claim in the body mismatched no matter what its bytes were: such a body could not come out
+        # "anchored" by construction. The counter above was the only trace of it.
+        for ins in cap.disasm(image[off:off + args.max_insns], v0):
             actual[ins.address] = normalize(f"{ins.mnemonic} {ins.op_str}")
             if ins.address > max(c for c, _ in claims):
                 break

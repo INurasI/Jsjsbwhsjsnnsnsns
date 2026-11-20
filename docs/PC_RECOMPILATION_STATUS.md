@@ -444,9 +444,9 @@ drift is not what it looks like, which is why the audit classifies *causes*:
   bound, and the reconstruction on disk keeps the loader-time displacement. Calling these
   "mis-anchored" would be wrong: they are anchored in shape. Counting them with the exact matches
   gives **1 635 structurally anchored bodies, 89.93% of the batch**.
-* **no such instruction at that VA — 137 bodies.** The body claims an address the reconstruction
-  does not cover (truncated or absent bytes), which is a boundary/coverage defect in the image
-  reconstruction, not in the lift.
+* **no such instruction at that VA — 137 bodies.** The body claims an address that the audit's sweep
+  does not visit. That is the whole of what the class says. Reading it as "the reconstruction lacks
+  these bytes" was a leap, and the subsection after this one is what came from noticing.
 * **same mnemonic, different operands — 1 body.**
 
 The cross-check the audit exists for is the last one: `--against-selection` joins the audit with
@@ -457,12 +457,91 @@ Unicorn running those same bytes) agree on the whole overlap, in both directions
 anchored bodies are *not* comparable, which is the measure of how much room the shape rules — not
 anchoring, not the image — are costing.
 
+#### What "no such instruction" measures, and a bug that was hiding inside it
+
+The audit builds its picture of a body as **one linear capstone sweep** from the body's first claimed
+address, and calls a claim "no such instruction at that VA" when the claim is not a key in that map.
+Three different things produce that, and only one of them is an image problem:
+
+* one instruction between two claims decodes to a different length than the lift spaced its comments by
+  → the sweep walks past the rest of the body, which is all still there;
+* the body is longer than the sweep window (`--max-insns` bytes, default 4 000) → the window stops, the
+  code does not;
+* nothing at or near the claimed address yields that instruction → *only here* is "absent from this
+  reconstruction" the right sentence.
+
+So the 137 count off-sweep claims, not image coverage, and the ranking of open work below is rewritten
+accordingly. `tools/pc_lift_hole_survey.py` separates the three per body. It re-anchors the sweep at the
+last claim that *did* match and reports `re-synced-here` (the audit's own window or method), `shifted`
+(address attribution in the provenance comments, with the delta) or `not-in-sweep`; it reports
+`length_disagreement`, the index, VA, both lengths and the raw bytes of the first instruction whose size
+disagrees with the lift's own spacing, which is the line someone would actually go and fix; it checks
+whether the claim and its neighbours replay at a constant delta somewhere else in the section (a second
+copy, found by searching for a 32-bit immediate out of the claim, with constants occurring more than 60
+times rejected as noise); whether the claimed VA falls inside another lifted body's claimed range (the
+function-boundary problem that made the byte-coverage numbers untrustworthy, and fixed in the lifter
+rather than in the image); and how the addresses cluster over 64-byte and 4 KiB buckets, since a hundred
+holes inside one span and a hundred spread over 90 MB are different amounts of work.
+
+Building it turned up a bug in the audit, which is the more important half of this section. The sweep was
+*read* from the file offset of `v0` (the first claimed instruction) but *labelled* from `va` (the entry
+VA in `RECOMP_ENTER`). For the 73 bodies where those two disagree, every decoded address was shifted by
+`va - v0`, so no claim in the body could match and the verdict was determined by the annotation mismatch
+rather than by the bytes: those bodies could not come out "anchored" whatever the image said. The fix is
+one word (`cap.disasm(image[off:...], v0)`), and `tests/test_pc_lift_anchor_audit.py` pins it with a
+fixture whose two VAs are two bytes apart — that test reports `matched: 0, class: not anchored` against
+the old code and `anchored` against the fixed tool, which is the only reason to believe it tests
+anything.
+
+**Consequence for the numbers on this page:** the table above (850 / 863 / 105, the 77.29% instruction
+rate, the 1 635 structural count) and `docs/artifacts/pc_lift_anchor_audit.json` were measured with the
+pre-fix base, so the class counts for up to 73 bodies are wrong in the direction of pessimism and
+`first_mismatch_kind` — including the 137 and the 830 — contains their share. Only a re-run over the
+reconstructed image moves them. That image is not in the sandbox any more (see "Analysis environment"
+below), so the re-run is pending and nothing here has been restated as though it had been measured. The
+survey has likewise never seen the real batch: what ships is the tool plus six branch tests on synthetic
+fixtures, which is a claim about the tool, not about the 137.
+
 Two caveats. The audit shares capstone with the lift, so a capstone bug is invisible to it. And
 "anchored" is anchored **to this reconstruction**: auditing against the packed original is not
 even measurable, since that file has no bytes at the section offset the lift was built from
 (`SEC_RAW 0x6EE000 + SEC_LEN 0x55D00AD` exceeds its 7 266 304 bytes), so all 1 818 come back as
 "start VA outside the section". The reconstruction is the only anchor available, which is also why
 the section constants are duplicated between the two tools and have to stay in step.
+
+## Analysis environment: what is in git and what is not
+
+Every PC-lift number on this page was measured on files that are **not in the repository**, in one
+scratch tree. That is deliberate — the game binary is proprietary and user-supplied, and the repo keeps
+`*.exe`, `*.bf` and the rest out — but it makes the sandbox filesystem part of the toolchain. When the
+sandbox was rebuilt and `/tmp` was cleared, the analysis line stopped dead while the *results* survived
+untouched, because every measured report had been committed as JSON. Writing the split down is what
+makes the next such gap a chore instead of a loss:
+
+| Path | What it is | Rebuildable in a fresh sandbox? |
+| --- | --- | --- |
+| `TMNTGame_static_unpacked.exe` | the reconstructed image that the audit, the differential and the survey read their bytes from (`SEC_RAW 0x6EE000`, `SEC_LEN 0x55D00AD`) | **no** — derived from the user's game binary, which cannot be fetched from here |
+| `lifted_combined/recomp_candidates.c` | the 22.7 MB lift output: 1 822 bodies with their provenance comments, the input to the audit and the survey | **no** — same reason; it is what the lifter emitted from that image |
+| `lift_spine_v2/` | `tmnt_lift_spine_partial.o` and `recomp_dispatch.c` | yes, from the two rows above, with `tools/pc_lift_build.py` |
+| `harness3/` | the runner (compile of `tools/pc_lift_testrunner.c` + `pe_loader.o` + spine), the mutant binaries, the control-suite reports | yes — the recipe is the header of `tools/pc_lift_harness.c`, driven by `tools/pc_lift_emu_controls.sh` |
+| `pcrecomp/runtime/{recomp32,win32hle}` | the host runtime headers plus `host_lite.c`/`guest_mem.c` that the runner and the spine compile against | only if that checkout still exists somewhere: nothing in the repo pins its revision |
+| `tmnt-analysis-tools` | `capstone`, installed with `pip --target`; the audit, the survey and the differential's selection all exit immediately without it | yes: `python3 -m pip install --target=/tmp/tmnt-analysis-tools capstone` (5.0.7 is what these numbers used) |
+
+Two gaps this exposes that are worth closing before the next analysis round, both cheap:
+
+* **the reconstructed image has no recorded hash.** "Binary identity and PE facts" carries the SHA-256
+  of the *packed original*, but the file every measurement actually reads has none, so a re-run after a
+  rebuild cannot prove it is looking at the same bytes. The rig already has a fingerprint that costs one
+  process launch (`hashonly`, a CRC-32 over the mapped span, `0xD8D0B99A`); it should be written into
+  every report instead of into a sentence in this document.
+* **the runtime checkout is unpinned.** The runner's register globals, `RECOMP_RETADDR` and the line
+  layout all come from those headers, and the fault-equivalence round changed the runner's *field count*,
+  so a silent runtime change would arrive as `protocol:tuple-length-mismatch` skips rather than as a
+  compile error. Pinning the revision (or vendoring the handful of headers the rig needs) turns that
+  failure mode into a diff.
+
+Until then the honest summary is: the tools and the measurements are in git, the inputs are in the
+user's hands, and a fresh sandbox can rebuild the first but not the second.
 
 ## Android port boundary
 
@@ -514,16 +593,18 @@ what it actually buys, measured rather than estimated:
    need the same treatment there (both are currently no-ops or `clock_gettime` off MSVC), and the x87
    `double` stack should be checked against a real 80-bit-dependent function before trusting
    float-heavy bodies.
-5. **Reconstruct the 137 regions the audit finds missing, not the 830 it finds renamed.** The
-   anchoring audit splits the non-exact bodies by cause, and the two halves want opposite work: 830
-   bodies differ only in a `call`/`jmp` immediate that names an import-bound target — that is the
-   reconstruction lacking the loader's IAT view, and it is arguably *correct as is*, so the right
-   move is to teach the audit to accept a bound target rather than to "fix" the image. The other 137
-   claim addresses where the section has no instruction at all: those are holes in the
-   reconstruction, they are what makes the byte-coverage heuristics untrustworthy, and until they are
-   filled no denominator over code bytes means anything. Ranked by consequence: 137 holes > 801
+5. **Sort the 137 before reconstructing anything, then reconstruct what survives the sorting.** This
+   item used to read "reconstruct the 137 regions the audit finds missing, not the 830 it finds
+   renamed". The second half was right — an 830-body disagreement in a `call`/`jmp` immediate alone is
+   the reconstruction lacking the loader's IAT view, arguably correct as is, and the fix belongs in the
+   audit's tolerance rather than in the image. The first half was too confident: "no such instruction at
+   that VA" is an off-sweep claim, and one way to produce it is a defect in the audit's own method (fixed,
+   see the subsection above). So the step is now: re-run the audit over the reconstructed image with the
+   corrected base, run `tools/pc_lift_hole_survey.py` over the batch, and only then decide how much
+   reconstruction the `not-in-sweep` residue really implies. Ranked by consequence, with the middle terms
+   now conditional: 137 claims *sorted* > whatever turns out to be genuinely absent > 801
    shape-unreachable anchored functions > 769 indirect-call bodies (needs a code-address/vtable model;
-   the fault-equivalence work that item 2 proposed is done and does not substitute for it) > 830
-   renamed immediates.
+   the fault-equivalence work in item 2 is done and does not substitute for it) > 830 renamed immediates.
+   Until the audit is re-run, none of the anchoring counts on this page should be quoted as final.
 6. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
    argument construction path and keep unknown pointer-table slots explicit (do not execute the game).
