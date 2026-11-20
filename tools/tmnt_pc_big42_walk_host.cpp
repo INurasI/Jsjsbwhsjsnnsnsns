@@ -425,7 +425,9 @@ struct Report {
     uint64_t linkRefusalsFromCache = 0;  // repeats of a refusal the archive already answered
     uint64_t linkEmptyRecords = 0;       // a record of the right key and type with no bytes behind it
     uint64_t linkHolderLacksType = 0;      // the key names one resource that has no such record type
-    uint64_t linkTypeUnderAnotherKey = 0;  // ...and that resource does have that type under another key
+    uint64_t linkTypeUnderAnotherKey = 0;
+    uint64_t linkTypeUniqueInHolder = 0;  // …and that holder has exactly one of them, so there is a determinate
+                                          // record to take rather than a choice to invent  // ...and that resource does have that type under another key
     uint64_t linkResourcesUnusable = 0;
     uint64_t linkCapRefusals = 0;  // a level refused by its own budget: this must stay 0, or a cap decides coverage
     uint64_t linkMapKeys = 0;
@@ -462,6 +464,7 @@ struct Report {
         }
         linkEmptyRecords += stats.emptyRecord;
         linkTypeUnderAnotherKey += stats.askedTypeUnderAnotherKey;
+        linkTypeUniqueInHolder += stats.askedTypeUniqueInHolder;
         linkResourcesUnusable += stats.unreadable;
         linkCapRefusals += stats.capRefusals;
         if (row.stage != "geometry") ++linkLevelsAssembled;
@@ -643,6 +646,7 @@ struct Report {
         o << "    \"levels_recoverable_by_file_link_rule\": " << linkLevelsRecoverableByFileLink << ",\n";
         o << "    \"unique_holder_without_that_record_type\": " << linkHolderLacksType << ",\n";
         o << "    \"that_type_held_under_another_key\": " << linkTypeUnderAnotherKey << ",\n";
+        o << "    \"that_type_unique_in_its_holder\": " << linkTypeUniqueInHolder << ",\n";
         o << "    \"resources_unusable\": " << linkResourcesUnusable << ",\n";
         o << "    \"cap_refusals\": " << linkCapRefusals << ",\n";
         o << "    \"key_map_keys\": " << linkMapKeys << ",\n";
@@ -1212,6 +1216,9 @@ int runSelfTest() {
     REQUIRE(report.linkBytes == static_cast<uint64_t>(selfTestGeometryPayload().size()));
     REQUIRE(report.linkHolderLacksType == 1);
     REQUIRE(report.linkTypeUnderAnotherKey == 1);
+    // the fixture's holder keeps exactly one geometry record, which is the case a rule could take without
+    // choosing; a real archive where this is smaller than the count above would need a selection rule first
+    REQUIRE(report.linkTypeUniqueInHolder == 1);
     REQUIRE(report.linkResourcesRead == 2);
     REQUIRE(report.linkKeysAbsent == 0);
     REQUIRE(report.linkKeysAmbiguous == 0);

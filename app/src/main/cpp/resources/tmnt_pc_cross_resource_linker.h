@@ -118,6 +118,10 @@ public:
         // plain miss, and it is what tells a reader whether a different selection rule would find geometry.
         size_t holderLacksAskedType = 0;
         size_t askedTypeUnderAnotherKey = 0;
+        // …and of those, how many holders carry exactly one such record. It is the difference between a rule
+        // that has a determinate thing to take and one that would have to choose, which is refused everywhere
+        // else in this reader.
+        size_t askedTypeUniqueInHolder = 0;
         size_t unreadable = 0;        // the resource could not be read, decoded or framed
         size_t capRefusals = 0;       // refused because the level's own budget was spent, not because of the key
         // The two ways a refusal is not a fresh fact about the archive, counted because the first cross-resource

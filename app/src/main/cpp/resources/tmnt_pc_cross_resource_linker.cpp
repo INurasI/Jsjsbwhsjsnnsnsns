@@ -229,12 +229,12 @@ bool TmntPcCrossResourceLinker::findRecord(uint32_t key, uint32_t type, std::vec
             // needs a rule for picking between holders, the other needs a link that walks into a file and
             // takes what that file offers.
             ++stats_.holderLacksAskedType;
+            size_t ofType = 0;
             for (const auto& record : resource->records) {
-                if (record.type == type) {
-                    ++stats_.askedTypeUnderAnotherKey;
-                    break;
-                }
+                if (record.type == type) ++ofType;
             }
+            if (ofType > 0) ++stats_.askedTypeUnderAnotherKey;
+            if (ofType == 1) ++stats_.askedTypeUniqueInHolder;
         } else {
             ++stats_.ambiguousRecord;
         }

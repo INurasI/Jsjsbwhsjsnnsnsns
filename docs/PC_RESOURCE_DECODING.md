@@ -501,10 +501,14 @@ this:
   question — a level with one link left unresolvable is still not walkable — so `cross_resource
   .levels_recoverable_by_file_link_rule` counts the levels whose *every* distinct refusal has that shape, and
   `tests/test_tmnt_pc_big42_walk_host.cpp`'s own fixture carries one such level alongside one the current rule
-  already recovers, which is what makes the counter checkable before a real archive is in front of it. That
-  counter ships with this commit, so no number for it is quoted here: 111 links of that shape across 53 levels
-  says the per-ask count, and whether any single level's links are *all* of that shape is the next run's
-  measurement, not this one's. The rule stays unimplemented until it is. Coverage stays 269 of 748.
+  already recovers, which is what makes the counter checkable before any archive has to tell us whether it
+  works. The run answered it: **8 of the 53** levels have every distinct refusal of that shape — the first
+  nonzero recovery figure this pipeline has produced for any candidate rule, and the reason the file-link idea
+  is worth implementing rather than arguing about. One precondition is still a question rather than a fact, so
+  it is counted beside the candidate number: `that_type_unique_in_its_holder` says how many of those holders
+  keep *exactly one* record of the asked type, which is the difference between a determinate record to take and
+  a choice this reader refuses everywhere else. The rule stays unimplemented until that figure and the 8 come
+  from the same run; coverage stays 269 of 748.
 
   What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
   calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
