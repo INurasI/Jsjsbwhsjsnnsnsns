@@ -615,7 +615,13 @@ this:
   render counter it guards. The JNI load messages quote both ("24 linked objects, 0 rendered") because the
   app-side sentence had the same conflation. Nothing about coverage changes; the point is that the tool can
   now tell "no GAO linked" from "linked and then thrown away", which is the pair the 15 rows and the 177 rows
-  differ on.
+  differ on — and the re-run reads out the pair: the 15 labelled rows carry 27 linked objects and 27 rejected
+  geometry records with zero rendered, so every object those levels linked was thrown away at geometry
+  expansion, exactly what the skybox-and-accessory identification predicted; all four other refusal classes
+  show 0 linked and 0 rendered, so the labels and the sums now describe the same walk. The grounded side of
+  the same pair — 16,193 linked against 14,689 rendered over the 269 working levels, with 184 of them losing
+  at least one instance at expansion — is the reminder that "linked, then rejected" is normal even in levels
+  that walk fine, not a symptom the 15 suffer uniquely.
   * The guard for the shipped copy of the manifest paid for itself immediately: `test_pc_levels_manifest_asset`
     failed because the walk job `cp`'d the manifest into `app/src/main/assets/` but staged only `docs/artifacts`
     for commit, so the tree carried an asset one generation behind the artifact it claims to copy. The asset

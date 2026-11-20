@@ -511,6 +511,12 @@ EXEMPT = {
 # ---------------------------------------------------------------- doc coupling
 # (document, regex with captures in the order `expect` returns, artifact, expect, what it is)
 CLAIMS = [
+    ("decoding", r"the (\d+) labelled rows carry (\d+) linked objects and (\d+) rejected\s+geometry records",
+     "pc_big42_levels",
+     lambda a: [sum(1 for r in a["refused"] if "linked objects" in r.get("shape", "")),
+                sum(r["linked_objects"] for r in a["refused"] if "linked objects" in r.get("shape", "")),
+                sum(r["rejected_geometry_records"] for r in a["refused"] if "linked objects" in r.get("shape", ""))],
+     "the 15-row reconciliation: every linked object in that class was rejected at expansion"),
     # (doc, regex over it, artifact, expected values, description) — the numbers prose quotes, tied to bytes.
     ("decoding", r"recovers (\d+) of the (\d+) it\s+re-attempts", "pc_big42_walk_host",
      lambda a: [a["cross_resource"]["levels_assembled"], a["cross_resource"]["levels_attempted"]],
