@@ -705,11 +705,38 @@ this:
     shape a colour array would have), a flag with some other count, and an impossible count with no flag —
     because "parse the colour array" is only a plan for records whose header says one exists. The reason buckets
     are the archive's to fill in; the buckets themselves are pinned here, and the fixture's actor resource
-    carries a record of the first kind so the split cannot silently become a no-op.
+    carries a record of the second kind — one entry per vertex, with an array of tints actually present in
+    its bytes — so the split cannot silently become a no-op and the next question has something to be asked
+    of locally.
+  * That next question is not "is a colour count declared" but "does the declared array have a place in
+    this record", and the archive answers that one too. The header says where the array *begins* only if
+    the sections that follow it are where the header says they are, so the reader now asks each candidate
+    the record's own arithmetic: the array at float3 or float4 per vertex, in front of the positions,
+    between the UVs and the group table, or as the tail; and each candidate is judged by whether the group
+    table read *through* it is still a group table, whether the face indices still land inside the vertex
+    array, whether the positions and UVs are still finite, and — for the array itself — whether every
+    component is a number inside [0,1], which is where a tint differs from a coordinate. A candidate that
+    puts the array in the wrong place moves the group table off the group table, so most records settle
+    themselves; `app/src/main/cpp/resources/tmnt_pc_geometry_color_section.h` is that measurement and
+    nothing else, and `tests/test_tmnt_pc_geometry_color_section.cpp` holds it to account on records whose
+    truth is known, including the three that must *not* produce an answer: a record carrying no array, an
+    array of coordinates, and — written by hand, because no generator does it by accident — a record whose
+    group and face tables repeat at exactly an array's width apart, where two placements really are
+    equally consistent. That last one is reported as ambiguous rather than resolved, which is the rule that
+    keeps the whole census from becoming a place where a guess could sit.
+  * The consequence for the port is deliberately narrow at first: the geometry reader's acceptance rules are
+    unchanged, so `color_sections` (and its `link_pass_`/`not_bin_` twins) counts what the archive would give
+    up if and only if the reading is confirmed, and the numbers stay comparable with the refusal census above
+    because nothing in that census moved. Wiring a confirmed layout into the accepted path is the step after
+    this one, and it is taken on the artifact's numbers, not on the fixture's.
   The fixture walks the end-to-end path (`--self-test` refuses an external
-  metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
-  the bit classification including the captured pair, and the checker rejects a census whose buckets do
-  not add up to its denominator or whose report total is not the sum of the rows it aggregates.
+  metadata-7 geometry and pins the exact emitted block — including that the fixture's per-vertex record is
+  probed once, accepted once, and located in the tail at three floats, with the level and link-pass
+  populations showing an empty census because neither contains such a record),
+  `tests/test_tmnt_pc_geometry_reader.cpp` pins the bit classification including the captured pair, and the
+  checker rejects a census whose buckets do not add up to its denominator, whose probe outcomes do not
+  partition what was probed, or whose probe claims to have asked more records than the reason and single-cause
+  censuses allow.
   No reader rule changed: the relaxation the census might justify is a decision, and this turn commits
   only the instrument.
 

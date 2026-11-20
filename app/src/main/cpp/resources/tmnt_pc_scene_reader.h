@@ -66,6 +66,20 @@ struct TmntPcSceneDiagnostics {
     // flag with some other count, and the count-invalid-without-a-flag case. Kept as a value census rather than
     // a cause bit so the seven-bucket vocabulary the whole artifact set is written against does not move.
     size_t rejectColorsReason[4] = {0, 0, 0, 0};
+    // The next question after `flag_one_colour_per_vertex` is not whether the header declares a colour array
+    // — it is whether the array has a place in this record's body that the record itself confirms, since a
+    // placement read from the counts is only worth what the structure under it agrees to. These count the
+    // probe's outcomes over the records that refuse for the colour requirement and nothing else, where the
+    // rest of the header is already known trustworthy: `probed` splits into `accepted` (exactly one reading
+    // of the six was consistent), `ambiguous` (more than one was, so nothing was chosen) and `refused` (none
+    // was). `placements` and `strides` are the accepted readings, and they are the census a layout is decided
+    // on: one row agreeing proves nothing, a population agreeing on the same place and the same width does.
+    size_t colorSectionsProbed = 0;
+    size_t colorSectionsAccepted = 0;
+    size_t colorSectionsAmbiguous = 0;
+    size_t colorSectionsRefused = 0;
+    size_t colorSectionPlacements[3] = {0, 0, 0};
+    size_t colorSectionStrides[2] = {0, 0};
     static constexpr uint32_t kCauseSignatureCount = 128;  // every subset of the seven header causes
     size_t rejectedGeometrySignatures[kCauseSignatureCount] = {};
     size_t rejectedGeometryAlone[8] = {0, 0, 0, 0, 0, 0, 0, 0};

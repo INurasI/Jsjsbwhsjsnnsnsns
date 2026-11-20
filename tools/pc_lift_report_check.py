@@ -523,6 +523,8 @@ def check_walk_host(r, fail):
                    "group_count", "metadata")
     reason_key = {"geometry_": "colors_reject_reasons", "link_pass_": "link_pass_colors_reasons",
                   "not_bin_": "not_bin_colors_reasons"}
+    section_key = {"geometry_": "color_sections", "link_pass_": "link_pass_color_sections",
+                   "not_bin_": "not_bin_color_sections"}
     for section, prefix, label in (("geometry_reject_causes", "geometry_", "the level "),
                                    ("link_pass_reject_causes", "link_pass_", "the link pass's "),
                                    ("not_bin_reject_causes", "not_bin_", "the skipped resources' ")):
@@ -562,6 +564,37 @@ def check_walk_host(r, fail):
                 fail(f"{reason_key[prefix]} sums to {sum(reasons.values())} against "
                      f"{block.get('causes', {}).get('colors', 0)} colours causes: every record that fired that "
                      "cause is in exactly one of the four reasons")
+            # The colour-array probe (schema 14). It is asked of records that refuse for the colour
+            # requirement alone and declare one entry per vertex, so its three outcomes have to partition
+            # what it was asked, its accepted readings have to be counted in both of the two views of those
+            # readings, and it can never exceed the population it was drawn from. Without the last of
+            # these, a probe wired to the wrong records would still print a self-consistent block.
+            if r.get("schema", 1) >= 14:
+                sections = r.get(section_key[prefix])
+                if sections is None:
+                    fail(f"schema 14 probes the colour array and {label}population has no "
+                         f"{section_key[prefix]} block")
+                    continue
+                outcomes = (sections.get("accepted", 0) + sections.get("ambiguous", 0) +
+                            sections.get("refused", 0))
+                if sections.get("probed", -1) != outcomes:
+                    fail(f"{section_key[prefix]} probed {sections.get('probed')} but its outcomes sum to "
+                         f"{outcomes}: accepted, ambiguous and refused are the whole answer, not a sample")
+                for view, want in (("accepted_places", sections.get("accepted", 0)),
+                                   ("accepted_widths", sections.get("accepted", 0))):
+                    got = sum(sections.get(view, {}).values())
+                    if got != want:
+                        fail(f"{section_key[prefix]}{view} sums to {got} against {want} accepted records: the "
+                             "place and the width are two views of the same accepted readings")
+                probed = sections.get("probed", 0)
+                if reasons is not None and probed > reasons.get("flag_one_colour_per_vertex", 0):
+                    fail(f"{section_key[prefix]} probed {probed} records, more than the "
+                         f"{reasons.get('flag_one_colour_per_vertex', 0)} in {reason_key[prefix]} that declare "
+                         "one colour per vertex: the probe is only asked of those")
+                alone = r.get(prefix + "reject_alone")
+                if alone is not None and probed > alone.get("colors", 0):
+                    fail(f"{section_key[prefix]} probed {probed} records, more than the {alone.get('colors', 0)} "
+                         "that refused for the colour requirement and nothing else")
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})

@@ -1,5 +1,6 @@
 #include "tmnt_pc_scene_reader.h"
 
+#include "tmnt_pc_geometry_color_section.h"
 #include "tmnt_pc_geometry_reader.h"
 #include "tmnt_pc_indexed_texture_reader.h"
 #include "tmnt_pc_material_reader.h"
@@ -414,6 +415,29 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                             : TmntPcGeometryDiagnostics::kColorReasonFlagOther);
                     (void)overCount;  // the flag case takes precedence; overCount only names the fourth bucket
                     ++diagnostics.rejectColorsReason[reason];
+                    // The one shape a colour array would actually take, in a record whose header is otherwise
+                    // trustworthy: ask the record where its array is, and count what it says. Nothing here
+                    // changes what the geometry reader accepts, so the refusal census above stays comparable.
+                    if (reason == TmntPcGeometryDiagnostics::kColorReasonFlagPerVertex &&
+                        geometryDiagnostics.headerRejectCauses ==
+                            TmntPcGeometryDiagnostics::kCauseColors) {
+                        TmntPcColorSectionLayout section{};
+                        uint32_t candidates = 0;
+                        ++diagnostics.colorSectionsProbed;
+                        if (findTmntPcColorSection(geometryBytes, geometryBytesCount,
+                                                   geometryDiagnostics.headerVertexCount,
+                                                   geometryDiagnostics.headerUvCount,
+                                                   geometryDiagnostics.headerGroupCount,
+                                                   section, candidates)) {
+                            ++diagnostics.colorSectionsAccepted;
+                            if (section.placement < 3) ++diagnostics.colorSectionPlacements[section.placement];
+                            if (section.strideIndex < 2) ++diagnostics.colorSectionStrides[section.strideIndex];
+                        } else if (candidates > 1) {
+                            ++diagnostics.colorSectionsAmbiguous;
+                        } else {
+                            ++diagnostics.colorSectionsRefused;
+                        }
+                    }
                 }
                 continue;
             }

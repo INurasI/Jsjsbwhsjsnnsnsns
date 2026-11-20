@@ -70,6 +70,7 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
         const uint32_t colors = diagnostics.headerHasColors;
         const uint32_t colorWords = diagnostics.headerColorCount;
         const uint32_t vertexWords = diagnostics.headerVertexCount;
+        const uint32_t uvWords = diagnostics.headerUvCount;
         diagnostics = TmntPcGeometryDiagnostics{};
         diagnostics.headerRejectCauses = causes;
         diagnostics.headerGroupCount = group;
@@ -77,6 +78,7 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
         diagnostics.headerHasColors = colors;
         diagnostics.headerColorCount = colorWords;
         diagnostics.headerVertexCount = vertexWords;
+        diagnostics.headerUvCount = uvWords;
         error = message;
         return false;
     };
@@ -103,6 +105,7 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     diagnostics.headerHasColors = hasColors;
     diagnostics.headerColorCount = colorCount;
     diagnostics.headerVertexCount = vertexCount;
+    diagnostics.headerUvCount = uvCount;
     if (vertexCount == 0 || vertexCount > kMaxVertices)
         diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseVertexCount;
     if (colorCount > vertexCount || hasColors != 0)

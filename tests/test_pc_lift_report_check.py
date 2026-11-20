@@ -618,7 +618,7 @@ class InvariantTests(unittest.TestCase):
                     "group_count", "metadata")
 
         def m(d):
-            d["schema"] = 13
+            d["schema"] = 14
             d["geometry_reject_causes"] = {
                 "parse_failures": 3, "rejected_geometry_records_total": 3,
                 "causes": {k: v for k, v in (("colors", 2), ("group_count", 2), ("metadata", 1))}}
@@ -635,6 +635,19 @@ class InvariantTests(unittest.TestCase):
                                           "flag_other_count": 0, "count_invalid_without_flag": 0}
             d["link_pass_colors_reasons"] = {k: 0 for k in d["colors_reject_reasons"]}
             d["not_bin_colors_reasons"] = {k: 0 for k in d["colors_reject_reasons"]}
+            # The colour-array probe, schema 14: asked once, of the one record that refuses for colours alone
+            # and declares a per-vertex count, and it found the array in the tail as three floats. The other
+            # two populations were asked nothing, which is what the bounds below check.
+            zero_sections = {"probed": 0, "accepted": 0, "ambiguous": 0, "refused": 0,
+                             "accepted_places": {"before_positions": 0, "before_groups": 0, "tail": 0},
+                             "accepted_widths": {"rgb_float3": 0, "rgba_float4": 0}}
+            d["color_sections"] = {"probed": 1, "accepted": 1, "ambiguous": 0, "refused": 0,
+                                   "accepted_places": {"before_positions": 0, "before_groups": 0, "tail": 1},
+                                   "accepted_widths": {"rgb_float3": 1, "rgba_float4": 0}}
+            d["link_pass_color_sections"] = {k: (dict(v) if isinstance(v, dict) else v)
+                                             for k, v in zero_sections.items()}
+            d["not_bin_color_sections"] = {k: (dict(v) if isinstance(v, dict) else v)
+                                           for k, v in zero_sections.items()}
             # the other two populations exist in the shipped report and are empty here; the presence rule below
             # does not care which population is empty, so all three have to carry the pair
             d["link_pass_reject_signatures"] = {}
@@ -663,6 +676,38 @@ class InvariantTests(unittest.TestCase):
     def test_a_consistent_combination_census_is_accepted(self):
         _, seen = self.combination_block()
         self.assertEqual(seen, [], seen)
+
+    def test_a_probe_that_invents_records_beyond_its_population_fails(self):
+        # the probe is only ever asked of records the header already named: one that reports having asked more
+        # questions than there were per-vertex colours refusals is counting records it was not given
+        _, seen = self.combination_block(lambda d: d["color_sections"].update({"probed": 5, "refused": 4}))
+        self.assertTrue(any("more than the" in x and "one colour per vertex" in x for x in seen), seen)
+
+    def test_a_probe_that_drops_an_outcome_fails(self):
+        # accepted + ambiguous + refused is the whole answer to one question; a block that reports an outcome
+        # it did not record is a block whose counts cannot be turned into a plan
+        _, seen = self.combination_block(lambda d: d["color_sections"].update({"refused": 1}))
+        self.assertTrue(any("but its outcomes sum to" in x for x in seen), seen)
+
+    def test_a_probe_whose_places_do_not_add_up_to_its_accepted_count_fails(self):
+        # the place and the width are two views of the same accepted readings, so each view has to total the
+        # accepted count; this reports one accepted record and two places, which is a record counted twice
+        _, seen = self.combination_block(
+            lambda d: d["color_sections"]["accepted_places"].update({"tail": 2}))
+        self.assertTrue(any("accepted_places sums to 2 against 1 accepted" in x for x in seen), seen)
+
+    def test_a_schema_14_report_with_no_probe_block_fails(self):
+        _, seen = self.combination_block(lambda d: d.pop("color_sections"))
+        self.assertTrue(any("no color_sections block" in x for x in seen), seen)
+
+    def test_a_probe_asked_beyond_the_records_it_may_ask_fails(self):
+        # the probe is asked of one shape only: a record that refuses for the colour requirement and for
+        # nothing else, with one colour declared per vertex. Two bounds say the same census from the other
+        # side — against the reason bucket and against the alone count — because a probe wired to the wrong
+        # rows would pass a single check and still be measuring a different population than the doc claims.
+        _, seen = self.combination_block(lambda d: d["color_sections"].update({"probed": 2, "refused": 1}))
+        self.assertTrue(any("more than the" in x and "one colour per vertex" in x for x in seen), seen)
+        self.assertTrue(any("refused for the colour requirement and nothing else" in x for x in seen), seen)
 
     def test_signatures_that_do_not_account_for_every_refusal_fail(self):
         # the histogram is one row per refused record; a sum that is not the failure count means a record was

@@ -1,3 +1,4 @@
+#include "resources/tmnt_pc_geometry_color_section.h"
 #include "resources/tmnt_pc_geometry_reader.h"
 #include "resources/tmnt_pc_indexed_texture_reader.h"
 #include "resources/tmnt_pc_material_reader.h"
@@ -130,6 +131,25 @@ static void testGeometry() {
     // record from one that declares a colour per vertex, and the reader is what knows the difference.
     assert(diagnostics.headerHasColors == 1u && diagnostics.headerColorCount == 0u &&
            diagnostics.headerVertexCount == 3u);
+    // The colour-array probe is asked in terms of these published words rather than by re-reading the
+    // payload, so a wrong `headerUvCount` would make every probe in the archive measure the wrong body.
+    // Three UVs is what the fixture's header declares, and it is the third of the words the probe takes.
+    assert(diagnostics.headerUvCount == 3u);
+    // And the same question, asked of a record that declares the flag with no array behind it: nothing in
+    // its body is a per-vertex tint block, so the probe has to come back empty-handed rather than reuse the
+    // UVs or the opaque tail as one.
+    bytes = geometryPayload();
+    set32(bytes, 24, 1u);  // hasColors, with colourCount left at zero
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
+    {
+        TmntPcColorSectionLayout layout{};
+        uint32_t candidates = 0;
+        assert(!findTmntPcColorSection(bytes.data(), bytes.size(),
+                                      diagnostics.headerVertexCount, diagnostics.headerUvCount,
+                                      diagnostics.headerGroupCount, layout, candidates));
+        assert(candidates != 1);
+    }
 
     // The shape the device-captured actor geometry shows: a 0xF0CEFACE word exactly where the reader
     // reads groupCount, and 1 exactly where it reads metadata. Pinning the pair here is what lets the

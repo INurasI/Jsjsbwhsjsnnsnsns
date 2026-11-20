@@ -1,0 +1,206 @@
+#include "tmnt_pc_geometry_color_section.h"
+
+#include <cmath>
+#include <cstring>
+
+namespace tmnt::resources {
+namespace {
+
+constexpr uint64_t kBodyStart = 44;  // ten header words, then the normal-section flag
+constexpr uint32_t kFloatBytes = 4;
+constexpr uint32_t kMaxProbeVertices = 65535;
+constexpr uint64_t kMaxProbeTriangles = 150000;
+constexpr uint32_t kMaxProbeGroups = 256;
+constexpr uint32_t kMaxProbeMaterialSlot = 4096;
+
+uint32_t readLe32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+uint16_t readLe16(const uint8_t* p) {
+    return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+}
+
+float readLeFloat(const uint8_t* p) {
+    const uint32_t bits = readLe32(p);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+uint32_t strideIndexOf(uint32_t bytesPerVertex) {
+    for (uint32_t i = 0; i < TmntPcColorSectionLayout::kStrideCount; ++i)
+        if (TmntPcColorSectionLayout::kStrides[i] == bytesPerVertex) return i;
+    return TmntPcColorSectionLayout::kStrideCount;
+}
+
+} // namespace
+
+bool probeTmntPcColorSection(const uint8_t* data, size_t size,
+                             uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                             uint32_t bytesPerVertex, uint32_t placement,
+                             TmntPcColorSectionLayout& out) {
+    out = TmntPcColorSectionLayout{};
+    out.placement = placement;
+    out.strideIndex = strideIndexOf(bytesPerVertex);
+    const bool usable = out.strideIndex < TmntPcColorSectionLayout::kStrideCount &&
+                        placement < TmntPcColorSectionLayout::kPlacementCount;
+    if (!data || !usable || vertexCount == 0 || vertexCount > kMaxProbeVertices ||
+        groupCount == 0 || groupCount > kMaxProbeGroups || uvCount > kMaxProbeVertices ||
+        size < kBodyStart) {
+        out.verdict = kColorSectionNotProbeable;
+        return false;
+    }
+    out.bytesPerVertex = bytesPerVertex;
+    out.components = bytesPerVertex / kFloatBytes;
+
+    // Every offset below is derived from the record's declared counts and the candidate, so a
+    // candidate that names the wrong place or the wrong width moves the group table off the group
+    // table — which is what makes the structural checks below able to tell candidates apart.
+    const uint64_t colorBytes = uint64_t(vertexCount) * bytesPerVertex;
+    const auto inBounds = [&](uint64_t at, uint64_t bytes) {
+        return at <= size && bytes <= size - at;
+    };
+    uint64_t at = kBodyStart;
+    const uint32_t normalFlag = readLe32(data + 40);
+    if (normalFlag > 1) { out.verdict = kColorSectionNotProbeable; return false; }
+    out.normalSectionPresent = normalFlag != 0;
+
+    uint64_t colorAt = 0;
+    if (placement == TmntPcColorSectionLayout::kPlacementBeforePositions) {
+        colorAt = at;
+        if (!inBounds(at, colorBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
+        at += colorBytes;
+    }
+    const uint64_t positionAt = at;
+    const uint64_t positionBytes = uint64_t(vertexCount) * 3 * kFloatBytes;
+    if (!inBounds(at, positionBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
+    at += positionBytes;
+    const uint64_t normalAt = out.normalSectionPresent ? at : 0;
+    if (out.normalSectionPresent) {
+        if (!inBounds(at, positionBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
+        at += positionBytes;
+    }
+    const uint64_t uvAt = at;
+    const uint64_t uvBytes = uint64_t(uvCount) * 2 * kFloatBytes;
+    if (!inBounds(at, uvBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
+    at += uvBytes;
+    if (placement == TmntPcColorSectionLayout::kPlacementBeforeGroups) {
+        colorAt = at;
+        if (!inBounds(at, colorBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
+        at += colorBytes;
+    }
+    const uint64_t groupAt = at;
+    if (!inBounds(at, uint64_t(groupCount) * 8)) {
+        out.verdict = kColorSectionBodyOutOfBounds;
+        return false;
+    }
+    at += uint64_t(groupCount) * 8;
+
+    // The face table's length is not in the header — it follows from the group counts, which is why a
+    // candidate that misplaces the array usually shows up here as a nonsense group table.
+    uint64_t triangles = 0;
+    for (uint32_t group = 0; group < groupCount; ++group) {
+        const uint64_t entry = groupAt + uint64_t(group) * 8;
+        const uint32_t count = readLe32(data + entry);
+        const int32_t materialSlot = static_cast<int32_t>(readLe32(data + entry + 4));
+        if (count == 0 || materialSlot < 0 || uint32_t(materialSlot) >= kMaxProbeMaterialSlot) {
+            out.verdict = kColorSectionGroupTableInvalid;
+            return false;
+        }
+        triangles += count;
+        if (triangles > kMaxProbeTriangles) {
+            out.verdict = kColorSectionGroupTableInvalid;
+            return false;
+        }
+    }
+    out.triangles = triangles;
+
+    const uint64_t faceAt = at;
+    const uint64_t faceBytes = triangles * 8 * sizeof(uint16_t);
+    if (placement == TmntPcColorSectionLayout::kPlacementTail) {
+        // In the tail the array has no neighbours to hide behind: it has to be what is left, exactly.
+        if (size - faceAt != faceBytes + colorBytes) {
+            out.trailingBytes = size - faceAt;
+            out.verdict = kColorSectionTrailingBytes;
+            return false;
+        }
+        colorAt = faceAt + faceBytes;
+        out.trailingBytes = 0;
+    } else {
+        if (!inBounds(faceAt, faceBytes)) {
+            out.verdict = kColorSectionBodyOutOfBounds;
+            return false;
+        }
+        out.trailingBytes = size - (faceAt + faceBytes);
+    }
+    out.colorOffset = colorAt;
+    out.positionOffset = positionAt;
+    out.normalOffset = normalAt;
+    out.uvOffset = uvAt;
+    out.groupOffset = groupAt;
+    out.faceOffset = faceAt;
+    out.structureFits = true;
+
+    for (uint64_t section = 0; section < 3; ++section) {
+        const uint64_t start = section == 0 ? positionAt : section == 1 ? normalAt : uvAt;
+        const uint64_t count = section == 2 ? uint64_t(uvCount) * 2
+                             : section == 1 ? (out.normalSectionPresent
+                                                   ? uint64_t(vertexCount) * 3 : 0)
+                                            : uint64_t(vertexCount) * 3;
+        for (uint64_t i = 0; i < count; ++i) {
+            if (!std::isfinite(readLeFloat(data + start + i * kFloatBytes))) {
+                out.verdict = kColorSectionCoordinatesNotFinite;
+                return false;
+            }
+        }
+    }
+
+    bool inRange = true;
+    for (uint64_t i = 0; i < uint64_t(vertexCount) * out.components; ++i) {
+        const float value = readLeFloat(data + colorAt + i * kFloatBytes);
+        if (!std::isfinite(value) || value < 0.0f || value > 1.0f) { inRange = false; break; }
+    }
+    out.componentsBounded = inRange;
+    if (!inRange) { out.verdict = kColorSectionColorsOutOfRange; return false; }
+
+    bool indices = true;
+    for (uint64_t face = 0; face < triangles && indices; ++face) {
+        const uint64_t entry = faceAt + face * 16;
+        for (uint32_t corner = 0; corner < 3; ++corner) {
+            if (readLe16(data + entry + corner * 2) >= vertexCount) { indices = false; break; }
+        }
+        if (!indices) break;
+        if (uvCount != 0) {
+            for (uint32_t corner = 0; corner < 3; ++corner) {
+                if (readLe16(data + entry + 6 + corner * 2) >= uvCount) { indices = false; break; }
+            }
+        }
+    }
+    out.indicesInRange = indices;
+    if (!indices) { out.verdict = kColorSectionFaceIndicesOutOfRange; return false; }
+    out.verdict = kColorSectionAccepted;
+    return true;
+}
+
+bool findTmntPcColorSection(const uint8_t* data, size_t size,
+                            uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                            TmntPcColorSectionLayout& out, uint32_t& candidates) {
+    candidates = 0;
+    TmntPcColorSectionLayout found{};
+    for (uint32_t placement = 0; placement < TmntPcColorSectionLayout::kPlacementCount; ++placement) {
+        for (uint32_t s = 0; s < TmntPcColorSectionLayout::kStrideCount; ++s) {
+            TmntPcColorSectionLayout probe{};
+            if (probeTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
+                                        TmntPcColorSectionLayout::kStrides[s], placement, probe)) {
+                ++candidates;
+                found = probe;
+            }
+        }
+    }
+    if (candidates != 1) return false;
+    out = found;
+    return true;
+}
+
+} // namespace tmnt::resources

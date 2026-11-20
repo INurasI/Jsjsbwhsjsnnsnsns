@@ -26,6 +26,7 @@ struct TmntPcGeometryDiagnostics {
     uint32_t headerHasColors = 0;
     uint32_t headerColorCount = 0;
     uint32_t headerVertexCount = 0;
+    uint32_t headerUvCount = 0;
     static constexpr uint32_t kCauseHeaderTooShort = 1u << 0;
     static constexpr uint32_t kCauseTypeOrRevision = 1u << 1;
     static constexpr uint32_t kCauseVertexCount = 1u << 2;
