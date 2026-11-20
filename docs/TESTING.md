@@ -6,7 +6,7 @@
 
 **Historical PS2 status:** The ARM64 debug APK and Kotlin scanner tests passed in GitHub Actions. The user has confirmed on an Android phone that original GEO geometry loads directly from the PS2 ISO and renders. Device model/GPU and broader input behavior are not yet recorded. The original TMNT game itself is not yet playable.
 
-Latest APK: [TMNT Android debug preview 198 — 0.9.8 controls/FPS/log](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-44351998542).
+Latest APK actually published: [TMNT Android debug preview 266](https://github.com/INurasI/TMNT-2007-Android-port/releases/tag/android-preview-44510377493) (the previous line named preview 198, three previews behind; both are PS2-era viewers). The PC walk build is not among them: run `44682439646` compiled the ARM64 APK and passed `:app:testDebugUnitTest`, but the step that attaches the binary to a prerelease failed because the repository's Actions/release storage quota is full, and `actions/upload-artifact` reported the same limit in the next step. A binary nobody can download is not a deliverable, so no release is claimed for it: freeing storage (75 old `android-preview-*` releases each carry an APK) and re-running the job is the open step, not a code change.
 
 ## Stages (from task §10)
 
