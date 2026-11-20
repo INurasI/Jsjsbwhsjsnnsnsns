@@ -439,7 +439,7 @@ class InvariantTests(unittest.TestCase):
 
     def test_a_consistent_naming_block_is_accepted(self):
         def m(d):
-            d["schema"] = 7
+            d["schema"] = 8
             d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 1,
                                     "refused_levels_geometry_records_here": 9,
                                     "refused_levels_geometry_records_named": 2}
@@ -477,7 +477,7 @@ class InvariantTests(unittest.TestCase):
         just loud.
         """
         def m(d):
-            d["schema"] = 7
+            d["schema"] = 8
             d["geometry_naming"] = {"levels_refused": 5, "levels_with_unnamed_geometry_records": 2,
                                     "refused_levels_geometry_records_here": 9,
                                     "refused_levels_geometry_records_named": 4}
@@ -522,7 +522,7 @@ class InvariantTests(unittest.TestCase):
     def palette_block(self, mutate=None):
         """A grounded baseline and a palette measurement that add up; the control asserts that first."""
         def m(d):
-            d["schema"] = 7
+            d["schema"] = 8
             ground = d.get("stages", {}).get("ground", 0)   # the report's own count: stages must keep summing
             d["grounded_record_types"] = {"record_types_are_top_eight_samples": True, "levels": ground,
                                          "gao_records": 12, "record_types": {"1": 9}, "gao_versions": {"13": 12}}

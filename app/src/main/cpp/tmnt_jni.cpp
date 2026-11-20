@@ -409,7 +409,13 @@ JNIEXPORT jint JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameCyclePaletteMode(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
     if (g_originalMesh.indexedTextureCandidates.empty()) return -1;
-    g_paletteChannelMode = (g_paletteChannelMode + 1) & 3;
+    // The cycle offers only the byte orders the archive leaves open. Measured over the palettes of all 269
+    // grounded levels (docs/artifacts/pc_big42_walk_host.json, `palette_channels`): of 1013 fully populated
+    // candidate palettes, 715 have exactly one constant channel and it is byte 3, whose values are 88.1%
+    // 0xFF at mean 238 — alpha, last. Byte-first alpha (the ARGB/ABGR readings) contradicts those bytes, so
+    // those modes were dropped from the cycle rather than merely de-prioritised. RGBA-vs-BGRA — whether the
+    // first byte is R or B — is not settled by this measurement and stays a user-visible toggle.
+    g_paletteChannelMode = g_paletteChannelMode ^ 1;
     return g_paletteChannelMode;
 }
 
@@ -1771,8 +1777,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
         g_nativeGameplay.resetPlayer();
         std::ostringstream message;
         message << "Loaded PC static-geometry preview from BIG v42 #" << entryIndex
-                << ": " << sceneStats.renderedObjects << " linked objects, "
-                << sceneStats.triangles << " triangles (" << sceneStats.fileEntries
+                << ": " << sceneStats.linkedObjects << " linked objects, " << sceneStats.renderedObjects
+                << " rendered, " << sceneStats.triangles << " triangles (" << sceneStats.fileEntries
                 << " FileEntries); " << sceneStats.rejectedGeometry << " linked geometry records outside the supported subset; "
                 << sceneStats.materialReferencesUnresolvedLocally
                 << " material references were not present uniquely in this resource; "
@@ -1781,7 +1787,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
                 << " groups reach a bounded local indexed-texture candidate; "
                 << sceneStats.indexedTexturesRetained << " unique raw texture candidates retained ("
                 << sceneStats.retainedTextureIndexBytes << " index bytes)."
-                << " Diagnostic texture rendering is enabled; palette channel order is unverified (tap the top-left mode button to cycle)."
+                << " Diagnostic texture rendering is enabled; alpha's byte position is measured from the archive"
+                      " (last byte of the palette entries); R/B order is a user toggle (tap the mode button)."
                 << " Animation, visibility, world logic and gameplay are not loaded.";
         if (oversizedBlocks) {
             message << " " << oversizedBlocks << " stored block(s) were larger than the 128 KiB envelope "
@@ -1844,8 +1851,8 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42SceneWalkable(JNIEnv* env, 
         auto percent = [](float fraction) { return static_cast<int>(fraction * 100.0f + 0.5f); };
         std::ostringstream message;
         message << "Loaded PC walkable level preview from BIG v42 #" << entryIndex
-                << ": " << sceneStats.renderedObjects << " linked objects, "
-                << sceneStats.triangles << " triangles (" << sceneStats.fileEntries << " FileEntries)."
+                << ": " << sceneStats.linkedObjects << " linked objects, " << sceneStats.renderedObjects
+                << " rendered, " << sceneStats.triangles << " triangles (" << sceneStats.fileEntries << " FileEntries)."
                 << " Up axis read from the level: " << tmnt::game::pcUpAxisName(axis)
                 << " (" << percent(axisChoice.upwardAreaFraction[0]) << "% of face area is horizontal for Y-up, "
                 << percent(axisChoice.upwardAreaFraction[1]) << "% for Z-up; "

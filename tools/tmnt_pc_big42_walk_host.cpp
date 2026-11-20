@@ -154,6 +154,12 @@ struct Row {
     size_t version13Objects = 0;
     size_t largestStoredBlockBytes = 0;
     size_t linkedObjects = 0;
+    // The instance count that actually reached the combined mesh. The manifest carried this under the name
+    // `linked_objects` until schema 8, which is why the archive report summed a field the refusal labels
+    // contradicted: the labels were computed from `sceneStats.linkedObjects` (placement accepted) while the
+    // row copied `sceneStats.renderedObjects` (expansion accepted). The 0-sum and "linked objects, no
+    // triangle inside the bounds" were both true, about different things.
+    size_t renderedObjects = 0;
     size_t rejectedGeometry = 0;
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
@@ -249,6 +255,7 @@ std::string rowJson(const Row& row) {
       << ", \"explicit_terminator\": " << (row.explicitTerminator ? "true" : "false")
       << ", \"file_entries\": " << row.fileEntries
       << ", \"linked_objects\": " << row.linkedObjects
+      << ", \"rendered_objects\": " << row.renderedObjects
       << ", \"rejected_geometry_records\": " << row.rejectedGeometry
       << ", \"triangles\": " << row.triangles
       << ", \"ground_triangles\": " << row.groundTriangles
@@ -442,7 +449,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                                        : "version-13 GAOs whose records are too short to name a link")
                           :                                    "linked objects, no triangle inside the bounds";
     }
-    row.linkedObjects = sceneStats.renderedObjects;
+    row.linkedObjects = sceneStats.linkedObjects;
+    row.renderedObjects = sceneStats.renderedObjects;
     row.gaoWithoutGeometryLink = sceneStats.gaoWithoutGeometryLink;
     row.gaoWithoutMaterialLink = sceneStats.gaoWithoutMaterialLink;
     row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
@@ -679,7 +687,7 @@ struct Report {
         if (row.triangles * 3ull > static_cast<uint64_t>(TmntPcSceneReader::kMaxExpandedVertices)) {
             ++overVertexCap;
         }
-        if (row.linkedObjects > static_cast<size_t>(TmntPcSceneReader::kMaxInstances)) ++overInstanceCap;
+        if (row.renderedObjects > static_cast<size_t>(TmntPcSceneReader::kMaxInstances)) ++overInstanceCap;
         if (row.stage == "read" || row.stage == "decode") {
             if (decodeFailures.size() < 400) decodeFailures.push_back(row);
         }
@@ -763,7 +771,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 7,\n";
+        o << "  \"schema\": 8,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -878,10 +886,6 @@ struct Report {
             const auto u64 = [](const std::map<std::string, uint64_t>& m, const std::string& k) {
                 const auto it = m.find(k);
                 return it == m.end() ? uint64_t{0} : it->second;
-            };
-            const auto u32 = [](const std::map<std::string, uint32_t>& m, const std::string& k) {
-                const auto it = m.find(k);
-                return it == m.end() ? uint32_t{0} : it->second;
             };
             const auto inner = [](const std::map<uint32_t, uint64_t>& tally) {
                 std::ostringstream t;
@@ -1010,6 +1014,7 @@ struct Report {
               << ", \"triangles\": " << row.triangles
               << ", \"ground_triangles\": " << row.groundTriangles
               << ", \"linked_objects\": " << row.linkedObjects
+      << ", \"rendered_objects\": " << row.renderedObjects
               << ", \"floor_cells\": " << row.floorCells
               << ", \"has_spawn\": " << (row.hasSpawn ? "true" : "false")
               << ", \"axis\": " << (row.axis < 0 ? "null" : (row.axis == 0 ? "\"y_up\"" : "\"z_up_to_y_up\""))
@@ -1046,6 +1051,7 @@ struct Report {
               // triangle lost them in the geometry subset. Without them the next bucket split has to wait for
               // another run.
               << ", \"linked_objects\": " << row.linkedObjects
+      << ", \"rendered_objects\": " << row.renderedObjects
               << ", \"rejected_geometry_records\": " << row.rejectedGeometry
               << ", \"stored_bytes\": " << row.storedBytes
               << "}";
@@ -1619,7 +1625,11 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 7") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 8") != std::string::npos);
+    // Both counters present as distinct JSON fields, because conflating them in one field is the whole
+    // reason schema 8 exists.
+    REQUIRE(json.find("\"linked_objects\": ") != std::string::npos);
+    REQUIRE(json.find("\"rendered_objects\": ") != std::string::npos);
     // The histograms are keyed off the tool's own copy of the ".gao" record type, so they have to be proved
     // against the fixture the assembler itself reads: two GAO records, both version 13, three geometry
     // records, and one bucket whose members hold nothing at all — present rather than absent.
@@ -1728,6 +1738,7 @@ int runSelfTest() {
         r.triangles = 3;
         r.groundTriangles = 2;
         r.linkedObjects = 1;
+        r.renderedObjects = 1;
         r.floorCells = 4;
         r.hasSpawn = true;
         r.measuredAxis = true;

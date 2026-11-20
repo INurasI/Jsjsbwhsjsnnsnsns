@@ -573,27 +573,54 @@ this:
     reads that file yet; a picker built from it is the next step, and the tie between manifest and report is
     checked in `validate` (skipped, not passed, until the first run that produces it).
 
-  What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
-  calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
-  and enabling it is the step after the run that measures what the resolver recovers. The 180 (no version-13
+  What is *not* claimed: the app's level-load path does not attach the resolver — and the archive run says
+  that is where it stays: re-attempting the 53 refused levels whose geometry key has no record in their own
+  resource, the resolver recovers 0 of the 53 it re-attempts (`cross_resource.levels_assembled`, recomputable),
+  with no key resolving to a foreign record anywhere in the pass. Attaching it would ship a full-archive scan
+  per level load for a measured return of nothing, so the resolver stays a tool-side instrument and the parity
+  question is closed by that number, not by argument. The 180 (no version-13
   GAO in the chain) and the 15 (linked objects whose triangles all fell outside the bounds) are separate work
   behind it. The typed resolution stays — a foreign record sharing a key must not cost a level its geometry,
   tested in both directions — but it is credited with no coverage it did not produce.
-* **The comparison and the palette measurement** (schema 7, second block). The walk now also aggregates the
+* **The comparison and the palette measurement** (introduced at schema 7, second block). The walk now also aggregates the
   grounded population's record types and GAO versions, so "no level hides its geometry under a record type the
   assembler has never been shown" is answered by two histograms beside each other rather than by the refused
-  one alone. `palette_channels` measures the palettes the scene reader retained for the levels that *do*
+  one alone — and the answer is now measured rather than inferred: the grounded rows hold 13,056 type-1 records
+  against 179 across the whole refused population, and the type keys refused resources do carry (0, 4, 5, 52,
+  56, 60, 64, …) all appear in grounded resources too. No record type is abundant in refused rows and absent
+  from grounded ones, so "some other type hides level geometry here" has no byte behind it, and version-12 GAOs
+  turn up inside working levels as well (80 of them), which closes the other half: v12 records are not a level
+  format the reader refuses, they are non-geometry records that happen to be versioned 12.
+  `palette_channels` measures the palettes the scene reader retained for the levels that *do*
   assemble: per-channel counts of zero and `0xFF` bytes, per-channel means, how many retained candidates have
-  exactly one constant channel and at which position — the fact that would settle which of the four diagnostic
-  byte orders the GLES path should keep, stated as bytes rather than as a guess. A candidate whose palette does
+  exactly one constant channel and at which position — the fact that settles which of the four diagnostic
+  byte orders the GLES path keeps: of 1045 retained candidates, 1013 have a palette filling the reader's
+  1024-byte array, and of those 715 have exactly one constant channel and it is at byte 3, which is 0xFF in
+  88.1% of the measured entries at mean 238. Alpha-last is the archive's own statement, so ARGB and ABGR are
+  out of the on-device cycle entirely (`g_paletteChannelMode ^= 1` in `tmnt_jni.cpp`, and the mode button now
+  offers RGBA/BGRA only); whether byte 0 is R or B is *not* settled by this measurement — the per-channel means
+  97.4/107/113 are colorimetry, not order, and 298 palettes have no single constant channel at all — so the
+  toggle stays and no default is asserted. A candidate whose palette does
   not fill the reader's fixed 1024-byte array is counted and excluded (`candidates_retained` vs
   `candidates_fully_populated`), because padding zeros would otherwise be read as a channel value; the helper is
   tested against a mesh built inside `--self-test`, so the measurement is not first exercised on a 757 MB run.
+* **The 0-sum of `linked_objects` was a field mapping, and schema 8 says so.** The archive report summed
+  `linked_objects` to zero over the refused rows while 15 rows carried the label "linked objects, no triangle
+  inside the bounds" — and reading both counters in the walk host showed why: the labels are computed from
+  `sceneStats.linkedObjects` (the GAO resolved a key and its placement decoded) while the row copied
+  `sceneStats.renderedObjects` (the instance survived geometry parsing and reached the combined mesh). Both
+  numbers were true, of different things; one field name hid that. The manifest now carries
+  `linked_objects` and `rendered_objects` side by side, the refusal-shape labels keep their placement-accepted
+  source, and `levels_over_instance_cap` — a cap the scene reader enforces on the render pass — counts the
+  render counter it guards. The JNI load messages quote both ("24 linked objects, 0 rendered") because the
+  app-side sentence had the same conflation. Nothing about coverage changes; the point is that the tool can
+  now tell "no GAO linked" from "linked and then thrown away", which is the pair the 15 rows and the 177 rows
+  differ on.
   * The guard for the shipped copy of the manifest paid for itself immediately: `test_pc_levels_manifest_asset`
     failed because the walk job `cp`'d the manifest into `app/src/main/assets/` but staged only `docs/artifacts`
     for commit, so the tree carried an asset one generation behind the artifact it claims to copy. The asset
     path is staged now, and the test is what makes the two stay together.
-* **The refused levels are about to be judged on their records, not their names** (schema 7 of the walk). The
+* **The refused levels are judged on their records, not their names** (introduced at schema 7 of the walk). The
   tool's own pass over each FileEntry stream now emits `record_types` — the eight commonest payload types in
   that resource — and `gao_versions`, the version word of every `".gao"` record it holds, whether or not the
   assembler would accept it, aggregated per refusal shape in `refused_record_types` and per level in the

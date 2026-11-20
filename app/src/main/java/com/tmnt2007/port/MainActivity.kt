@@ -1483,7 +1483,11 @@ class MainActivity : ComponentActivity() {
         }
         private val activePointers = HashMap<Int, Pair<Float, Float>>()
         private val paletteModePointerIds = HashSet<Int>()
-        private val paletteModeLabels = arrayOf("RGBA", "BGRA", "ARGB", "ABGR")
+        // Two entries, not four: the archive measurement (docs/artifacts/pc_big42_walk_host.json,
+        // `palette_channels`) puts the constant near-0xFF channel at the LAST byte of each palette entry, so the
+        // alpha-first readings (ARGB, ABGR) contradict the bytes and are not offered. RGBA vs BGRA — whether
+        // byte 0 is R or B — is still undecided, which is why the toggle exists.
+        private val paletteModeLabels = arrayOf("RGBA", "BGRA")
         private var paletteMode = 0
 
         init {

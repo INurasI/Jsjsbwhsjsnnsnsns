@@ -31,3 +31,5 @@ tmnt-inventory.json
 # Tool temp
 /tmp/
 /tmp_*/
+
+.scratch/

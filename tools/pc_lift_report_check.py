@@ -43,7 +43,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 ART = REPO / "docs" / "artifacts"
-DOCS = {"docs": REPO / "docs" / "PC_RECOMPILATION_STATUS.md", "readme": REPO / "README.md"}
+DOCS = {"docs": REPO / "docs" / "PC_RECOMPILATION_STATUS.md", "readme": REPO / "README.md",
+        "decoding": REPO / "docs" / "PC_RESOURCE_DECODING.md"}
 
 # keys in `classes` that are annotations, not members of the partition: a body can be "anchored" *and*
 # have its entry VA differ from its first claim, so summing all four keys overcounts by exactly 73
@@ -510,6 +511,24 @@ EXEMPT = {
 # ---------------------------------------------------------------- doc coupling
 # (document, regex with captures in the order `expect` returns, artifact, expect, what it is)
 CLAIMS = [
+    # (doc, regex over it, artifact, expected values, description) — the numbers prose quotes, tied to bytes.
+    ("decoding", r"recovers (\d+) of the (\d+) it\s+re-attempts", "pc_big42_walk_host",
+     lambda a: [a["cross_resource"]["levels_assembled"], a["cross_resource"]["levels_attempted"]],
+     "the measured return of attaching the cross-resource resolver to level loads"),
+    ("decoding", r"the grounded rows hold ([\d,]+) type-1 records\s+against ([\d,]+) across the whole refused",
+     "pc_big42_walk_host",
+     lambda a: [a["grounded_record_types"]["record_types"].get("1", 0),
+                sum(v["record_types"].get("1", 0) for v in a["refused_record_types"]["shapes"].values())],
+     "geometry-type abundance: the comparison that closes the hidden-geometry question"),
+    ("decoding", r"of (\d+) retained candidates, (\d+) have a palette filling", "pc_big42_walk_host",
+     lambda a: [a["palette_channels"]["candidates_retained"],
+                a["palette_channels"]["candidates_fully_populated"]],
+     "how many indexed textures the reader retained vs could be measured"),
+    ("decoding", r"of those (\d+) have exactly one constant channel and it is at byte (\d), which is 0xFF in\s+([\d.]+)%",
+     "pc_big42_walk_host",
+     lambda a: [a["palette_channels"]["only_constant_channel_at"][3], 3,
+                round(100.0 * a["palette_channels"]["ff"][3] / a["palette_channels"]["entries"], 1)],
+     "the measured alpha-last fact the on-device palette cycle is cut down to"),
     ("docs", r"Of the ([\d,]+) lifted functions, \*\*([\d,]+) \(([\d.]+)%\)", "pc_lift_anchor_audit",
      lambda a: [a["functions_seen"], a["classes"]["anchored"],
                 pct(a["classes"]["anchored"], a["functions_seen"])],
