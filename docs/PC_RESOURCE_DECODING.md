@@ -545,6 +545,14 @@ this:
     `gaoWithoutMaterialLink` so the shape stays visible. What this recovers on the archive is the next run's
     number, not this one's: 63 is the count of levels the old rule could have been blocking, and whether their
     records parse as static geometry and place finitely is exactly what the walk measures.
+    The run after the change measured it, and the answer is that the material rule was not what blocked those
+    levels: the whole-archive report came back byte-identical (same `stages`, same `refusal_shapes`, same
+    coverage), so a level whose GAO names a local record still refuses for what happens *after* the link —
+    placement or the static subset. The rule stays because it was wrong on its own terms, not because it was
+    expensive, and no coverage is claimed for it. `docs/artifacts/pc_big42_levels.json` now carries
+    `linked_objects` and `rejected_geometry_records` per refused level, which is what tells those two apart on
+    the next run; expecting a report to change without a per-row field to point at is how a bucket ends up
+    explained by the wrong cause again.
   * The 180 "no version-13 GAO in the chain" levels got their own answer from the same counts and it is a
     negative one: across all 180 of them the resources hold 2 type-1 records in total, none of them named.
     These are not levels whose geometry is waiting for a rule — there is no geometry in the file to link. No

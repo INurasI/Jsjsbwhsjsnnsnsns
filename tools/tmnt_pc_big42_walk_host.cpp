@@ -814,6 +814,12 @@ struct Report {
               << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
               << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
               << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
+              // The two counts that say how far a refused level got *after* a link resolved: a level with
+              // named records and no linked object lost them at placement, and one with linked objects and no
+              // triangle lost them in the geometry subset. Without them the next bucket split has to wait for
+              // another run.
+              << ", \"linked_objects\": " << row.linkedObjects
+              << ", \"rejected_geometry_records\": " << row.rejectedGeometry
               << ", \"stored_bytes\": " << row.storedBytes
               << "}";
         }
