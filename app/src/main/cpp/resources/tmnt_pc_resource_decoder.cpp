@@ -75,6 +75,8 @@ bool TmntPcResourceDecoder::decode(const uint8_t* input, size_t inputBytes,
                 // of a floor.
                 ++stats.oversizedBlockCount;
             }
+            stats.largestStoredBlockBytes = std::max(stats.largestStoredBlockBytes,
+                                                     static_cast<size_t>(storedBytes));
             stats.largestBlockBytes = std::max(stats.largestBlockBytes, static_cast<size_t>(decodedBytes));
             stats.largestBlockRatio = std::max(stats.largestBlockRatio,
                                                static_cast<size_t>(decodedBytes) / storedBytes);

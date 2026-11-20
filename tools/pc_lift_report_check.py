@@ -235,7 +235,16 @@ def check_walk_host(r, fail):
     if sum(r.get("rejections", {}).values()) > bins:
         fail("more rejections than `.bin` entries to reject")
     kinds = r.get("stage_kinds", {})
+    # The kind split only became a partition of every stage at schema 2; the schema-1 artifact a runner
+    # committed before that left the skipped rows out on purpose. Judging it by the later rule would make the
+    # report look wrong when it is only older, so the rule is gated and the stale shape stays readable.
+    if r.get("schema", 1) >= 2:
+        if set(kinds) != set(stages):
+            fail(f"stage_kinds covers {sorted(kinds)} but the archive walk reported stages {sorted(stages)}: "
+                 "the split is only usable if it partitions the same population the stages do")
     for stage, split in kinds.items():
+        if r.get("schema", 1) < 2:
+            break
         if stage in stages and split.get("wow", 0) + split.get("other", 0) != stages[stage]:
             fail(f"stage `{stage}` holds {stages[stage]} entries but its kind split sums to "
                  f"{split.get('wow', 0) + split.get('other', 0)}: the split is what separates 'a level the "
@@ -244,6 +253,17 @@ def check_walk_host(r, fail):
         if row.get("stage") not in ("read", "decode"):
             fail(f"a `decode_failures` row has stage {row.get('stage')!r}; the section exists to name the "
                  "resources that never produced bytes, so it must not collect anything else")
+    shapes = r.get("refusal_shapes", {})
+    if shapes:
+        level_shapes = sum(c for k, c in shapes.items() if k.startswith("level: "))
+        other_shapes = sum(c for k, c in shapes.items() if k.startswith("not a level: "))
+        if level_shapes + other_shapes > bins:
+            fail(f"{level_shapes + other_shapes} named refusal shapes for {bins} `.bin` entries: a shape is "
+                 "assigned per row, so more shapes than rows means one row was counted twice")
+        geometry_wow = kinds.get("geometry", {}).get("wow", 0) if kinds else 0
+        if geometry_wow and level_shapes > geometry_wow:
+            fail(f"{level_shapes} `_wow` refusal shapes against {geometry_wow} refused `_wow` entries; the "
+                 "shape histogram and the stage split describe the same rows and must not disagree")
     bounds = r.get("bounds", {})
     totals = r.get("totals", {})
     # The point of walking the archive is that a cap has to be *seen* to cover it. These are the relations

@@ -126,6 +126,8 @@ struct Row {
     bool explicitTerminator = false;
     uint64_t triangles = 0;
     size_t fileEntries = 0;
+    size_t version13Objects = 0;
+    size_t largestStoredBlockBytes = 0;
     size_t linkedObjects = 0;
     size_t rejectedGeometry = 0;
     size_t groundTriangles = 0;
@@ -135,6 +137,7 @@ struct Row {
     size_t largestBlockBytes = 0;
     size_t largestBlockRatio = 0;
     bool wowNamed = false;
+    std::string refusalShape;
     size_t skippedNonWalkable = 0;
     size_t skippedNonFinite = 0;
     size_t floorCells = 0;
@@ -180,6 +183,7 @@ std::string rowJson(const Row& row) {
       << ", \"skipped_non_finite\": " << row.skippedNonFinite
       << ", \"largest_block_bytes\": " << row.largestBlockBytes
       << ", \"largest_block_ratio\": " << row.largestBlockRatio
+      << ", \"largest_stored_block_bytes\": " << row.largestStoredBlockBytes
       << ", \"wow_named\": " << (row.wowNamed ? "true" : "false")
       << ", \"floor_cells\": " << row.floorCells
       << ", \"ground_truncated\": " << (row.groundTruncated ? "true" : "false")
@@ -243,6 +247,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     row.oversizedBlocks = decodeStats.oversizedBlockCount;
     row.largestBlockBytes = decodeStats.largestBlockBytes;
     row.largestBlockRatio = decodeStats.largestBlockRatio;
+    row.largestStoredBlockBytes = decodeStats.largestStoredBlockBytes;
     row.verbatimChunks = decodeStats.verbatimChunkCount;
     row.opaqueTailBytes = opaqueTail.size();
     row.explicitTerminator = decodeStats.explicitTerminator;
@@ -252,6 +257,15 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     const bool geometryOk =
         TmntPcSceneReader().decodeStaticGeometry(decoded.data(), decoded.size(), mesh, sceneStats, error);
     row.fileEntries = sceneStats.fileEntries;
+    row.version13Objects = sceneStats.version13Objects;
+    // The refusal shape is only knowable here, from the diagnostics the assembler filled in before it
+    // decided there was nothing to draw.
+    if (!geometryOk) {
+        row.refusalShape = sceneStats.fileEntries == 0     ? "no FileEntry chain in the decoded stream"
+                          : sceneStats.version13Objects == 0 ? "FileEntry chain without a version-13 GAO"
+                          : sceneStats.linkedObjects == 0    ? "version-13 GAOs, no unique geometry link"
+                          :                                    "linked objects, no triangle inside the bounds";
+    }
     row.linkedObjects = sceneStats.renderedObjects;
     row.rejectedGeometry = sceneStats.rejectedGeometry;
     row.triangles = sceneStats.triangles;
@@ -303,6 +317,8 @@ struct Report {
     uint64_t maxDecoded = 0;
     uint64_t maxGround = 0;
     uint64_t maxBlockBytes = 0;
+    uint64_t maxStoredBlockBytes = 0;
+    std::map<std::string, uint32_t> refusalShapes;
     uint64_t maxBlockRatio = 0;
     uint64_t maxBlocks = 0;
     uint32_t overVertexCap = 0;
@@ -325,6 +341,9 @@ struct Report {
 
     void add(Row&& row) {
         ++stages[row.stage];
+        // The kind split covers every stage, including the entries that were never candidates: a reader who
+        // checks that the two partitions agree must not have to know which stages this tool bothers to walk.
+        (row.wowNamed ? stageWow : stageOther)[row.stage] += 1;
         if (row.stage == "skipped-not-bin") {
             rows.push_back(std::move(row));
             return;
@@ -339,6 +358,13 @@ struct Report {
         maxDecoded = std::max<uint64_t>(maxDecoded, row.decodedBytes);
         maxGround = std::max<uint64_t>(maxGround, row.groundTriangles);
         maxBlockBytes = std::max<uint64_t>(maxBlockBytes, row.largestBlockBytes);
+        maxStoredBlockBytes = std::max<uint64_t>(maxStoredBlockBytes, row.largestStoredBlockBytes);
+        if (!row.refusalShape.empty()) {
+            // `_wow`-named refusals are the port's remaining work; the others are resources that were never
+            // levels. Averaging them together is how "the reader refuses most of the archive" gets said
+            // about a corpus that is mostly not levels.
+            ++refusalShapes[(row.wowNamed ? "level: " : "not a level: ") + row.refusalShape];
+        }
         maxBlockRatio = std::max<uint64_t>(maxBlockRatio, row.largestBlockRatio);
         maxBlocks = std::max<uint64_t>(maxBlocks, row.chunkCount);
         // 3 expanded vertices per triangle is what TmntPcSceneReader reserves for, so this counts the levels
@@ -348,7 +374,6 @@ struct Report {
             ++overVertexCap;
         }
         if (row.linkedObjects > static_cast<size_t>(TmntPcSceneReader::kMaxInstances)) ++overInstanceCap;
-        (row.wowNamed ? stageWow : stageOther)[row.stage] += 1;
         if (row.stage == "read" || row.stage == "decode") {
             if (decodeFailures.size() < 400) decodeFailures.push_back(row);
         }
@@ -419,6 +444,10 @@ struct Report {
         o << "    \"ground_max_triangles\": " << kAppGroundMaxTriangles << ",\n";
         o << "    \"spawn_clearance\": " << numberOrNot(kAppSpawnClearance, 4) << "\n";
         o << "  },\n";
+        // Bumped whenever the report's shape changes, so a checker can require the invariants of the version
+        // it is reading without failing the artifact a previous run committed. Schema 2 added `stage_kinds`
+        // covering every stage (1 left the skipped rows out) and `refusal_shapes`.
+        o << "  \"schema\": 2,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -448,11 +477,19 @@ struct Report {
         o << "    \"largest_level_triangles\": " << maxTriangles << ",\n";
         o << "    \"largest_ground_triangles\": " << maxGround << ",\n";
         o << "    \"largest_block_bytes\": " << maxBlockBytes << ",\n";
+        o << "    \"largest_stored_block_bytes\": " << maxStoredBlockBytes << ",\n";
         o << "    \"largest_block_ratio\": " << maxBlockRatio << ",\n";
         o << "    \"largest_block_count\": " << maxBlocks << ",\n";
         o << "    \"levels_over_vertex_cap\": " << overVertexCap << ",\n";
         o << "    \"levels_over_instance_cap\": " << overInstanceCap << "\n";
         o << "  },\n";
+        o << "  \"refusal_shapes\": {";
+        first = true;
+        for (const auto& [shape, count] : refusalShapes) {
+            o << (first ? " " : ", ") << quoted(shape) << ": " << count;
+            first = false;
+        }
+        o << (first ? "},\n" : "},\n");
         o << "  \"stage_kinds\": {";
         first = true;
         for (const auto& [stage, count] : stages) {
@@ -801,7 +838,12 @@ int runSelfTest() {
     REQUIRE(report.stageWow["geometry"] == 2);
     REQUIRE(report.stageOther["geometry"] == 1);
     REQUIRE(report.stageOther["decode"] == 1);
+    REQUIRE(report.stageOther["skipped-not-bin"] == 1);
+    REQUIRE(report.stageWow["skipped-not-bin"] == 0);
     REQUIRE(report.overVertexCap == 0 && report.overInstanceCap == 0);
+    REQUIRE(report.refusalShapes.size() == 2);
+    REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
+    REQUIRE(report.refusalShapes["not a level: no FileEntry chain in the decoded stream"] == 1);
     // …and the rejected row stops there. A rejected resource has no decoded bytes to hand on, so it must
     // not appear in a later stage's counts; this line is what catches a missing `return row;` in that branch.
     REQUIRE(report.neverDecoded == 1);
@@ -854,6 +896,8 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 2") != std::string::npos);
+    REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);
     REQUIRE(json.find("blocked_examples") != std::string::npos);
     size_t opens = 0, closes = 0;

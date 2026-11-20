@@ -337,11 +337,15 @@ number:
   60 % against 33 %), the third was 44 % against 41 %, which is the ambiguous branch by construction. So
   the source-Z-up convention the PS2 path already uses is *supported by* real PC geometry, without this
   document claiming it is established: two clear cases and one tie is not a convention.
-* **A bound was doing the rejecting, not the format.** Two resources died on `decodedBytes > 128 KiB`, a
-  number carried in from a 1,702-resource sample and never compared against the archive. It was replaced by
-  an 8 MiB per-block ceiling, which the walk below then showed to be the same mistake one size up — so the
-  ceiling is gone entirely, and the deviation is counted and sized instead. Both materialization budgets
-  moved 16 MiB → 64 MiB so the UI, the reader and the decoder agree.
+* **Two refusals in that log were bounds, and both bounds were wrong.** They died on
+  `decodedBytes > 128 KiB`, a number carried in from a 1,702-resource sample and never compared against the
+  archive; its replacement, an 8 MiB per-block ceiling, was the same mistake one size up. The walk below
+  removed both. What it did *not* do is unblock those two entries, and the log does not name which indices
+  they were — but no `_wow`-named level refuses framing in this archive: the seven that do are metadata
+  whose declared block overruns its own stored length, and the app lists them alongside levels. So whatever
+  the phone refused, it was not a level this reader could have assembled by widening a number. Both
+  materialization budgets moved 16 MiB → 64 MiB so the UI, the reader and the decoder agree, which the walk
+  also measured as not the obstacle.
 
 Nothing in this section is gameplay evidence. There is no character, no material assignment proof, no
 walls, ceilings, animation, audio or scripted gameplay, and the body remains a labelled box.
@@ -374,28 +378,37 @@ index entry of the 757,573,632-byte archive (`f7f8e7ec…`) and committed the co
 | axis choice across the 269 walkable levels | 103 Y-up, 166 Z-up→Y-up |
 | walkable levels whose axis measurement was ambiguous | 68 |
 
-Five things follow from that table, and each of them is a fact about the archive rather than about a
-sample of it:
+The first walk (run `44695117563`) and a second one after the bound was removed (run `44696822216`) say
+this:
 
-* **No block anywhere in the archive is above the 128 KiB envelope.** So the rule that rejected two real
-  levels on a phone was never protecting anything: on this archive it fires only on resources whose blocks
-  are *many megabytes*, and it fires by rejecting them. Seven such resources exist, four of them refused
-  for exceeding a per-block ceiling that the walk had to exist before anyone could notice was invented.
+* **No block in the archive is above the 128 KiB envelope, and no level was ever refused for it.** Across
+  the 1,702 resources whose framing was read, the largest block declared 131,072 decoded bytes — exactly
+  the envelope. The rule that fired twice on a phone therefore never rejected a level: it rejected
+  `TimeLine.bin`, `versiontag.bin`, `PS2_Loading_Bar.bin`, `PS2_Loading_Blank.bin`, `WOLInfo.bin`,
+  `MagmaPackageKeys.bin` and `MagmaTextureKeys.bin`, the seven resources that still refuse, all of them
+  metadata rather than `_wow`-named level data. Their framing is not the block container this decoder
+  models — six declare a block larger than the resource's stored length, one has a half-empty size pair —
+  and that is a format gap, not a number to retune. Both bounds that were tried (128 KiB, then 8 MiB) had
+  been describing a sample, and neither was what stood between the app and a playable level.
   The decoder now holds a block to the checks that are about its bytes — containment in the stored resource,
   exact decompression to the declared count, the caller's output budget, and `kMaxChunks` — counts any
-  out-of-envelope block, and reports its size. Nothing refuses a block for its size, and
-  `tests/test_tmnt_pc_resource_decoder.cpp` asserts that no size-wording appears in the rejection of a
-  128 KiB + 1 claim.
+  out-of-envelope block, and reports its size on both sides of the pair. Nothing refuses a block for its
+  size, and `tests/test_tmnt_pc_resource_decoder.cpp` asserts that from both directions: a 1 GiB claim is
+  refused by the budget when the budget is tight and by the decompressor when it is loose, and a
+  128 KiB + 1 claim may not mention any size wording at all.
 * **The materialization caps are now measured as sufficient, not guessed.** The largest level needs 228,054
   expanded vertices against the 450,000 the scene reader reserves (1.97× headroom), and no level's floor
   came near the 250,000-triangle ground budget, so `kMaxExpandedVertices` and `buildPcSceneGround`'s budget
   stay where they are — with `levels_over_vertex_cap` and `budget_truncated_levels` in the report as the
-  checks that fail the moment an archive disagrees. A cap nobody can measure against data is how two
-  resources ended up refused on a device.
+  checks that fail the moment an archive disagrees. The largest resource decoded 14,284,981 bytes inside a
+  64 MiB budget, used 109 blocks of the 8,192 allowed, and compressed at most 245:1, which is the same
+  measurement for the two caps that no longer exist: a bound nobody can compare against data is a bound
+  nobody can defend.
 * **The 64 MiB budgets block nothing, and the old 16/32 MiB pair blocked nothing either.** Largest stored
-  resource is 10,031,100 bytes. So the cap moves were not what unblocked the levels — the block rule was —
-  and the honest reading is that the app's per-resource budget has ~6.5× headroom over the archive's worst
-  case, which is the number to retune against if a future resource is refused for size.
+  resource is 10,031,100 bytes, largest decoded 14,284,981. So neither the cap moves nor the block rule
+  unblocked a level: what the app cannot load today, it cannot load because of what its bytes mean, not
+  because of how big they are. The ~4.5× headroom over the archive's worst decoded case is the number to
+  retune against if a future resource is refused for size, and it is in the artifact, not in this sentence.
 * **269 walkable levels is the real coverage, and the 479 gap is named.** Of 748 `_wow`-named resources, 269
   assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name

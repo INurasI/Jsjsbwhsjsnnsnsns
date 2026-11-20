@@ -17,8 +17,13 @@ struct TmntPcDecodeStats {
     size_t oversizedBlockCount = 0;
     // The widest block and the largest decoded/stored ratio this resource actually needed, so a caller can
     // show how far outside the observed envelope a deviation is instead of only that one existed.
+    size_t largestStoredBlockBytes = 0;
     size_t largestBlockBytes = 0;
     size_t largestBlockRatio = 0;
+    // The stored half of the same pair, measured and never judged. `decodedBytes > kChunkBytes` is the
+    // predicate the envelope rule used, and it is the one that refused real resources on a device; whether
+    // incompressible blocks also step outside the envelope on the stored side is a fact about the archive,
+    // so it is recorded here instead of being assumed by whoever next wants a bound.
     size_t compressedChunkCount = 0;
     size_t verbatimChunkCount = 0;
     size_t decodedBytes = 0;
