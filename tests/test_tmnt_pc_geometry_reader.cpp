@@ -640,6 +640,18 @@ static void testColorWidthCensus() {
     // a record cut short fails at the positions it cannot read, for the tail and for the control alike
     assert(truncated.stages[4][kStagePositions] == 1);
     assert(truncated.stages[6][kStagePositions] == 1);
+
+    // The refusal shape of the tint record: 164 bytes, 112 before the tint, so only 12 bytes per vertex leaves a
+    // whole number of 16-byte faces; and the record counts as one of each bucket on its own axis.
+    TmntPcColorRefusalShape shape{};
+    measureTmntPcColorRefusalShape(tint.data(), tint.size(), 3u, 3u, 1u, shape);
+    assert(shape.records == 1);
+    assert(shape.fitsByWidth[3] == 1);   // width 12
+    assert(shape.fitsByWidth[0] == 0);   // no array
+    assert(shape.uvBucket[1] == 1);      // one UV per vertex
+    assert(shape.vertexBucket[1] == 1);  // three vertices, floor(log2 3) = 1
+    assert(shape.groupBucket[1] == 1);   // one group
+    assert(shape.normalBucket[0] == 1);  // no normal section
 }
 
 int main() {

@@ -665,6 +665,27 @@ def check_walk_host(r, fail):
                         if col(step) != want:
                             fail(f"{census_key[prefix]} stages put {col(step)} probes at {step!r}, against {want} "
                                  f"{label}: the step a probe ends at and the verdict it gets are one fact, counted twice")
+                # The refusal shape (schema 17): the same colour-refused records, read without the group table. Each
+                # record lands in exactly one bucket of each axis, the records are the probed records, and no width
+                # can fit more records than there are.
+                shape_key = {"geometry_": "color_refusal_shape", "not_bin_": "not_bin_color_refusal_shape"}.get(prefix)
+                if r.get("schema", 1) >= 17 and shape_key is not None:
+                    shape = r.get(shape_key)
+                    if shape is None:
+                        fail(f"schema 17 measures the refusal shape and {label}population has no {shape_key} block")
+                    else:
+                        n = shape.get("records", -1)
+                        if n != probed:
+                            fail(f"{shape_key} measured {n} records against {probed} probed: the shape is read "
+                                 "from the same records the probe is asked of")
+                        for axis in ("uv_buckets", "vertex_log2", "group_buckets", "normal_flag"):
+                            got = sum(shape.get(axis, {}).values())
+                            if got != n:
+                                fail(f"{shape_key}.{axis} sums to {got} against {n} records: each record is in "
+                                     "exactly one bucket on that axis")
+                        for width, fits in shape.get("fits_by_width", {}).items():
+                            if fits > n:
+                                fail(f"{shape_key} fits {fits} records at width {width}, more than the {n} measured")
                 alone = r.get(prefix + "reject_alone")
                 if alone is not None and probed > alone.get("colors", 0):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the {alone.get('colors', 0)} "

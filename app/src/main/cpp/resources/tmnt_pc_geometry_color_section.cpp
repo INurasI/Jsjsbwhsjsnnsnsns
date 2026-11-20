@@ -267,4 +267,34 @@ void measureTmntPcColorSection(const uint8_t* data, size_t size,
     else if (accepted > 1) ++census.ambiguous;
 }
 
+void measureTmntPcColorRefusalShape(const uint8_t* data, size_t size,
+                                    uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                                    TmntPcColorRefusalShape& shape) {
+    using S = TmntPcColorRefusalShape;
+    ++shape.records;
+    const uint32_t normal = (data && size >= kBodyStart) ? readLe32(data + 40) : 0u;
+    ++shape.normalBucket[normal == 0 ? 0 : normal == 1 ? 1 : 2];
+    ++shape.uvBucket[uvCount == 0 ? 0 : uvCount == vertexCount ? 1 : 2];
+    uint32_t vertexLog2 = 0;
+    for (uint32_t v = vertexCount; v > 1; v >>= 1) ++vertexLog2;
+    ++shape.vertexBucket[vertexCount == 0 ? 0 : vertexLog2 < S::kVertexBuckets ? vertexLog2 : S::kVertexBuckets - 1];
+    uint32_t groupBucket = 6;
+    if (groupCount == 0) groupBucket = 0;
+    else if (groupCount == 1) groupBucket = 1;
+    else if (groupCount == 2) groupBucket = 2;
+    else if (groupCount <= 4) groupBucket = 3;
+    else if (groupCount <= 16) groupBucket = 4;
+    else if (groupCount <= 256) groupBucket = 5;
+    ++shape.groupBucket[groupBucket];
+    if (!data || size < kBodyStart || normal > 1) return;
+    static const uint32_t kShapeWidths[S::kWidths] = {0, 4, 8, 12, 16, 20, 24};
+    const uint64_t base = kBodyStart + uint64_t(vertexCount) * 3 * kFloatBytes * (1 + normal) +
+                          uint64_t(uvCount) * 2 * kFloatBytes + uint64_t(groupCount) * 8;
+    for (uint32_t i = 0; i < S::kWidths; ++i) {
+        const uint64_t spent = base + uint64_t(kShapeWidths[i]) * vertexCount;
+        if (size < spent) continue;
+        if ((size - spent) % (8 * sizeof(uint16_t)) == 0) ++shape.fitsByWidth[i];
+    }
+}
+
 } // namespace tmnt::resources

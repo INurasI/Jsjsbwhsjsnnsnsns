@@ -149,6 +149,11 @@ void copyColorCensus(const TmntPcSceneDiagnostics& stats, uint64_t* out) {
         for (uint32_t i = 0; i < 12; ++i) out[41 + r * 12 + i] = stats.colorSectionStages[r][i];
 }
 
+// The refusal shape of the same records, flattened: records, fits per width, uv, vertex, group and normal buckets.
+void copyColorShape(const TmntPcSceneDiagnostics& stats, uint64_t* out) {
+    for (uint32_t i = 0; i < 38; ++i) out[i] = stats.colorRefusalShape[i];
+}
+
 struct Row {
     uint32_t index = 0;
     std::string name;
@@ -211,6 +216,8 @@ struct Row {
     uint64_t probeColorsReason[4] = {0, 0, 0, 0};
     uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorCensus[kCensusSlots] = {};
+    uint64_t geometryColorShape[38] = {};   // the refusal shape, see copyColorShape
+    uint64_t probeColorShape[38] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
@@ -477,6 +484,7 @@ void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row)
     row.probeColorSection[11] = sceneStats.colorAwareTriangles;
     row.probeColorSection[12] = sceneStats.colorAwareSourceVertices;
     copyColorCensus(sceneStats, row.probeColorCensus);
+    copyColorShape(sceneStats, row.probeColorShape);
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.probeSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -641,6 +649,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryColorSection[11] = sceneStats.colorAwareTriangles;
     row.geometryColorSection[12] = sceneStats.colorAwareSourceVertices;
     copyColorCensus(sceneStats, row.geometryColorCensus);
+    copyColorShape(sceneStats, row.geometryColorShape);
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -742,6 +751,8 @@ struct Report {
     uint64_t colorCensusTotals[kCensusSlots] = {};
     uint64_t linkColorCensus[kCensusSlots] = {};
     uint64_t notBinColorCensus[kCensusSlots] = {};
+    uint64_t colorShapeTotals[38] = {};
+    uint64_t notBinColorShape[38] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
@@ -863,6 +874,7 @@ struct Report {
                     for (uint32_t i = 0; i < 4; ++i) notBinColorsReason[i] += row.probeColorsReason[i];
                     for (uint32_t i = 0; i < 13; ++i) notBinColorSection[i] += row.probeColorSection[i];
                     for (uint32_t i = 0; i < kCensusSlots; ++i) notBinColorCensus[i] += row.probeColorCensus[i];
+                    for (uint32_t i = 0; i < 38; ++i) notBinColorShape[i] += row.probeColorShape[i];
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -890,6 +902,7 @@ struct Report {
         for (uint32_t i = 0; i < 4; ++i) colorsReasonTotals[i] += row.geometryColorsReason[i];
         for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
         for (uint32_t i = 0; i < kCensusSlots; ++i) colorCensusTotals[i] += row.geometryColorCensus[i];
+        for (uint32_t i = 0; i < 38; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1026,7 +1039,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 16,\n";
+        o << "  \"schema\": 17,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -1211,6 +1224,23 @@ struct Report {
             colorCensus("color_census", colorCensusTotals);
             colorCensus("link_pass_color_census", linkColorCensus);
             colorCensus("not_bin_color_census", notBinColorCensus);
+            // The refusal shape: for each candidate width, how many colour-refused records have a whole number of
+            // 16-byte faces left once that width is taken off every vertex. A width that is really there fits every
+            // record that carries it; the others fit about one record in sixteen. Nothing here reads a group table.
+            const auto shapeBlock = [&](const char* label, const uint64_t* v) {
+                static const char* const widthNames[7] = {"0", "4", "8", "12", "16", "20", "24"};
+                o << "  \"" << label << "\": { \"records\": " << v[0] << ", \"fits_by_width\": { ";
+                for (uint32_t i = 0; i < 7; ++i) o << (i ? ", " : "") << '"' << widthNames[i] << "\": " << v[1 + i];
+                o << " }, \"uv_buckets\": { \"none\": " << v[8] << ", \"per_vertex\": " << v[9]
+                  << ", \"other\": " << v[10] << " }, \"vertex_log2\": { ";
+                for (uint32_t i = 0; i < 17; ++i) o << (i ? ", " : "") << '"' << i << "\": " << v[11 + i];
+                o << " }, \"group_buckets\": { \"0\": " << v[28] << ", \"1\": " << v[29]
+                  << ", \"2\": " << v[30] << ", \"3_4\": " << v[31] << ", \"5_16\": " << v[32]
+                  << ", \"17_256\": " << v[33] << ", \"more\": " << v[34] << " }, \"normal_flag\": { \"0\": "
+                  << v[35] << ", \"1\": " << v[36] << ", \"other\": " << v[37] << " } },\n";
+            };
+            shapeBlock("color_refusal_shape", colorShapeTotals);
+            shapeBlock("not_bin_color_refusal_shape", notBinColorShape);
             colorSections("color_sections", colorSectionTotals);
             colorSections("link_pass_color_sections", linkColorSection);
             colorSections("not_bin_color_sections", notBinColorSection);
@@ -2117,7 +2147,13 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 16") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 17") != std::string::npos);
+    // The fixture's one colour-refused record is 164 bytes with 3 vertices, 3 UVs, 1 group and no normals:
+    // 112 bytes of header, positions, UVs and group, then 36 bytes that are 12 per vertex. Only the 12-byte
+    // width leaves a whole number of faces, so that is the only width that fits.
+    REQUIRE(json.find("\"not_bin_color_refusal_shape\": { \"records\": 1, \"fits_by_width\": { "
+                       "\"0\": 0, \"4\": 0, \"8\": 0, \"12\": 1, \"16\": 0, \"20\": 0, \"24\": 0 }, "
+                       "\"uv_buckets\": { \"none\": 0, \"per_vertex\": 1, \"other\": 0 }") != std::string::npos);
     // The fixture carries one record that declares exactly one colour per vertex and nothing else wrong with
     // it, so the probe has to find it — in the tail, at float3, and uniquely. Had this been counted as an
     // acceptance on faith (a placement taken from the candidate list rather than from the record), the numbers

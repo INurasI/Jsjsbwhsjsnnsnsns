@@ -161,4 +161,33 @@ void measureTmntPcColorSection(const uint8_t* data, size_t size,
                                uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
                                TmntPcColorSectionCensus& census);
 
+/**
+ * The shape of a colour-refused record, read without deciding anything and without reading the group table.
+ * For each candidate colour width w (bytes per vertex) it asks one question: after the header, the normal
+ * section if the flag says there is one, the positions, the UVs and the groups, do the bytes left over, less
+ * w per vertex, come to a whole number of 16-byte faces? A record whose counts describe its body fits the
+ * width that is really there, every time; a width that is not there fits by chance about one record in
+ * sixteen. The control width 0 is the no-array case. `records` is the number of records measured.
+ */
+struct TmntPcColorRefusalShape {
+    static constexpr uint32_t kWidths = 7;             // 0, 4, 8, 12, 16, 20, 24
+    static constexpr uint32_t kVertexBuckets = 17;     // floor(log2(vertex count)), 0 for none, up to 16
+    static constexpr uint32_t kGroupBuckets = 7;       // 0, 1, 2, 3-4, 5-16, 17-256, more
+    static constexpr uint32_t kNormalBuckets = 3;      // flag 0, flag 1, flag above 1
+    static constexpr uint32_t kUvBuckets = 3;          // no UVs, one UV per vertex, other
+    static constexpr uint32_t kSlots = 1 + kWidths + kUvBuckets + kVertexBuckets + kGroupBuckets + kNormalBuckets;
+
+    uint64_t records = 0;
+    uint64_t fitsByWidth[kWidths] = {};
+    uint64_t uvBucket[kUvBuckets] = {};
+    uint64_t vertexBucket[kVertexBuckets] = {};
+    uint64_t groupBucket[kGroupBuckets] = {};
+    uint64_t normalBucket[kNormalBuckets] = {};
+};
+
+/** Adds one record's shape to `shape`. Decides nothing. */
+void measureTmntPcColorRefusalShape(const uint8_t* data, size_t size,
+                                    uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
+                                    TmntPcColorRefusalShape& shape);
+
 } // namespace tmnt::resources

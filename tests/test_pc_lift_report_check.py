@@ -722,8 +722,19 @@ class InvariantTests(unittest.TestCase):
         def empty():
             return {"verdicts": {n: 0 for n in names}, "tail_widths": {}, "stages": {}}
 
+        def shape(records=0, fits=None, uv=None, vertex=None, group=None, normal=None):
+            return {"records": records,
+                    "fits_by_width": {w: (fits or {}).get(w, 0) for w in ("0", "4", "8", "12", "16", "20", "24")},
+                    "uv_buckets": {k: (uv or {}).get(k, 0) for k in ("none", "per_vertex", "other")},
+                    "vertex_log2": {str(i): (vertex or {}).get(str(i), 0) for i in range(17)},
+                    "group_buckets": {k: (group or {}).get(k, 0) for k in ("0", "1", "2", "3_4", "5_16", "17_256", "more")},
+                    "normal_flag": {k: (normal or {}).get(k, 0) for k in ("0", "1", "other")}}
+
         def m(d):
-            d["schema"] = 16
+            d["schema"] = 17
+            # the one level record is the 12-byte tint record: 3 vertices, 3 UVs, 1 group, no normals
+            d["color_refusal_shape"] = shape(1, {"12": 1}, {"per_vertex": 1}, {"1": 1}, {"1": 1}, {"0": 1})
+            d["not_bin_color_refusal_shape"] = shape()
             d["link_pass_color_census"] = empty()
             d["not_bin_color_census"] = empty()
             d["color_census"] = {
@@ -794,6 +805,20 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.schema15_block(
             lambda d: d["color_census"]["stages"]["tail_12"].update({"accepted": 0, "widths": 1}))
         self.assertTrue(any("names step 'widths'" in x for x in seen), seen)
+
+    def test_a_shape_that_measures_other_records_than_the_probe_fails(self):
+        # the shape and the probe are read from the same colour-refused records; a shape over a different count is a
+        # second population wearing the first one's name
+        _, seen = self.schema15_block(lambda d: d["color_refusal_shape"].update({"records": 2}))
+        self.assertTrue(any("measured 2 records against 1 probed" in x for x in seen), seen)
+
+    def test_a_shape_bucket_that_does_not_partition_the_records_fails(self):
+        _, seen = self.schema15_block(lambda d: d["color_refusal_shape"]["vertex_log2"].update({"1": 2}))
+        self.assertTrue(any("vertex_log2 sums to 2 against 1" in x for x in seen), seen)
+
+    def test_a_schema_17_report_with_no_shape_block_fails(self):
+        _, seen = self.schema15_block(lambda d: d.pop("color_refusal_shape"))
+        self.assertTrue(any("no color_refusal_shape block" in x for x in seen), seen)
 
     def test_a_schema_16_census_with_no_stages_fails(self):
         _, seen = self.schema15_block(lambda d: d["color_census"].pop("stages"))
