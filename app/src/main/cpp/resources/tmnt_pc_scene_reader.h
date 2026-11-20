@@ -9,6 +9,28 @@
 
 namespace tmnt::resources {
 
+/**
+ * Supplies a record that the level's own resource does not contain.
+ *
+ * The scene reader resolves a GAO's geometry and material links inside the FileEntry stream it was handed;
+ * the archive walk showed that most levels it refuses reference a key that stream does not carry at all.
+ * An implementation makes that key resolvable, and the reader uses it only as a fallback: a record present
+ * locally is never replaced by a remote one, and a refusal to supply one is reported by the caller rather
+ * than turned into a guess.
+ */
+class TmntPcExternalRecordSource {
+public:
+    virtual ~TmntPcExternalRecordSource() = default;
+
+    /**
+     * Copies the payload of the record for `key` with type `type` into `payload`, or returns false.
+     * `error` should say which of the archive's facts refused it. Implementations are expected to bound
+     * themselves: the reader calls this once per unresolved link and will not retry.
+     */
+    virtual bool findRecord(uint32_t key, uint32_t type, std::vector<uint8_t>& payload,
+                            std::string& error) = 0;
+};
+
 struct TmntPcSceneDiagnostics {
     size_t fileEntries = 0;
     size_t version13Objects = 0;
@@ -25,6 +47,17 @@ struct TmntPcSceneDiagnostics {
     size_t rejectedGeometry = 0;
     uint64_t triangles = 0;
     uint64_t geometryOpaqueTailBytes = 0;
+    /// Links resolved through the external source rather than the resource's own stream, and the refusals
+    /// the source reported. A level assembled with these numbers is assembled from more than one file of the
+    /// archive, which a caller has to be able to say out loud.
+    // A GAO whose link DWORDs say "no material" or "no geometry" is not a level waiting for a resolver: it is
+    // an object the format itself leaves unlinked. Counted separately because folding them into the refused
+    // geometry count is how a bucket gets explained by the wrong cause.
+    size_t gaoWithoutGeometryLink = 0;
+    size_t gaoWithoutMaterialLink = 0;
+    size_t externalRecordsResolved = 0;
+    size_t externalRecordsRefused = 0;
+    size_t externalBytes = 0;
 };
 
 /**
@@ -44,9 +77,16 @@ public:
     static constexpr size_t kMaxInstances = 4096;
     static constexpr size_t kMaxExpandedVertices = 450000;
 
+    /**
+     * `external`, when given, is asked for a geometry record only after this stream has failed to supply one
+     * — a local record always wins, and a refusal from the source is counted rather than hidden. Without it
+     * the behaviour is exactly the one the archive walk measured: 269 of the archive's 748 `_wow` resources
+     * assemble, and 284 stop because their GAOs name keys this resource does not carry.
+     */
     bool decodeStaticGeometry(const uint8_t* decodedEntries, size_t decodedBytes,
                               ObjMesh& combinedMesh, TmntPcSceneDiagnostics& diagnostics,
-                              std::string& error) const;
+                              std::string& error,
+                              TmntPcExternalRecordSource* external = nullptr) const;
 };
 
 } // namespace tmnt::resources

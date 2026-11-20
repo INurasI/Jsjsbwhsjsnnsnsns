@@ -264,10 +264,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # 60 rather than the 30 the other data job uses: this walks every one of the archive's 1,855 index
-    # entries through the real decoder and geometry reader, and no local run has ever timed that, because
-    # no local run has ever had the archive. A timeout that truncates the measurement is worse than a slow job.
-    timeout-minutes: 60
+    # 90 rather than the 60 the pass over the entries alone needed: the refused levels are now walked a second
+    # time against the archive's own record-key map, which decodes the archive again. No local run has ever
+    # timed any of it, because no local run has ever had the archive. A timeout that truncates the measurement
+    # is worse than a slow job.
+    timeout-minutes: 90
     steps:
       - name: Checkout current branch
         uses: actions/checkout@v4
@@ -288,6 +289,7 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
             app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
             app/src/main/cpp/game/pc_scene_collision.cpp \
@@ -398,6 +400,7 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
             app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
             app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
             app/src/main/cpp/game/pc_scene_collision.cpp \
@@ -405,7 +408,7 @@ jobs:
             app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             -o /tmp/tmnt_pc_big42_walk_host
           /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
-          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 4, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 3, 'other': 1}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['schema'] == 3, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 5, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 3, 'other': 2}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['cross_resource']['levels_assembled'] == 1, d['cross_resource']; assert d['cross_resource']['levels_grounded'] == 1, d['cross_resource']; assert d['cross_resource']['records_resolved'] == 1, d['cross_resource']; assert d['cross_resource']['key_map_ambiguous_keys'] == 0, d['cross_resource']; assert d['schema'] == 4, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
 
       - name: Run Python archive reader tests
         run: |
@@ -473,6 +476,19 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
             tests/test_tmnt_pc_geometry_reader.cpp -o /tmp/test_tmnt_pc_geometry_reader
           /tmp/test_tmnt_pc_geometry_reader
+          # The cross-resource resolver, on a synthetic BIG v42 file it writes itself: this is the check that
+          # a key found outside a level's own resource resolves, and that an absent or ambiguous one is still
+          # refused. lzokay is in the link because the resource decoder needs it, which is why this line has no
+          # -Werror: the vendored file warns, and the warning is not this port's to fix.
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_tmnt_pc_cross_resource_linker.cpp -o /tmp/test_tmnt_pc_cross_resource_linker
+          /tmp/test_tmnt_pc_cross_resource_linker
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
             app/src/main/cpp/resources/tmnt_pc_material_reader.cpp tests/test_tmnt_pc_material_reader.cpp \
             -o /tmp/test_tmnt_pc_material_reader

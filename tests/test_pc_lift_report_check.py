@@ -285,6 +285,57 @@ class InvariantTests(unittest.TestCase):
         rc.check_diff(d, seen.append)
         self.assertEqual(seen, [], seen)
 
+    def cross_resource(self, mutate=None):
+        """A schema-4 report with a consistent resolver block, optionally edited."""
+        def m(d):
+            d["schema"] = 4
+            d.setdefault("bounds", {})["cross_resource_max_resources_per_level"] = 64
+            d["bounds"]["cross_resource_max_decoded_bytes_per_level"] = 64 * 1024 * 1024
+            d["cross_resource"] = {
+                "levels_attempted": 3, "levels_assembled": 1, "levels_grounded": 1,
+                "records_resolved": 4, "records_refused": 1, "external_decoded_bytes": 1024,
+                "external_resources_read": 3, "keys_absent_from_archive": 1, "keys_ambiguous": 0,
+                "resources_unusable": 0, "key_map_keys": 5000, "key_map_ambiguous_keys": 2,
+                "key_map_refused_resources": 7,
+            }
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_consistent_resolver_block_is_accepted(self):
+        # the control: the rules below have to be silent on data that adds up, or a red line in CI means
+        # nothing about the measurement it is attached to
+        _, seen = self.cross_resource()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_link_pass_that_asked_the_resolver_nothing_is_a_failure(self):
+        # the shape this repo has already been bitten by: a pass that runs, reports a count of levels touched,
+        # and never reaches the thing it was written to measure. Every level in the absent-key bucket has an
+        # unresolved link by definition, so the ask count cannot be below the level count.
+        def edit(d):
+            d["cross_resource"]["records_resolved"] = 0
+            d["cross_resource"]["records_refused"] = 0
+        _, seen = self.cross_resource(edit)
+        self.assertTrue(any("not reaching the resolver" in s for s in seen), seen)
+
+    def test_the_resolver_cannot_spend_more_than_its_own_budget(self):
+        # the report and the header have to describe one budget: if the walk reads 5,000 resources for 3
+        # levels while the app allows 64 per level, one of those two numbers is a fiction
+        def edit(d):
+            d["cross_resource"]["external_resources_read"] = 5000
+        _, seen = self.cross_resource(edit)
+        self.assertTrue(any("no longer describe one budget" in s for s in seen), seen)
+
+    def test_a_ground_set_needs_geometry_first(self):
+        def edit(d):
+            d["cross_resource"]["levels_grounded"] = 4
+        _, seen = self.cross_resource(edit)
+        self.assertTrue(any("a ground set needs geometry first" in s for s in seen), seen)
+
     def test_an_unrecognised_report_is_a_failure(self):
         art, docs = copy_tree(self.td)
         (art / "something_new.json").write_text(json.dumps({"a": 1}))

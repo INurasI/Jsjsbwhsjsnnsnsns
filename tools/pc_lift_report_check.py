@@ -203,6 +203,12 @@ def check_portability(r, fail):
                 fail(f"{t}: {len(names)} units named but {per[t]['failed']} failed")
 
 
+def bounds_cap(link, field):
+    """A per-level cap the report carries alongside the usage it bounds."""
+    value = link.get(field, 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
 def check_walk_host(r, fail):
     """Shape of a `tools/tmnt_pc_big42_walk_host.py` measurement over a real BIG v42 archive.
 
@@ -267,6 +273,44 @@ def check_walk_host(r, fail):
         if geometry_wow and refused > geometry_wow:
             fail(f"{refused} refused `_wow` levels with duplicate geometry keys against {geometry_wow} refused "
                  "`_wow` entries")
+    link = r.get("cross_resource", {})
+    # The pass that answers "does reading the rest of the archive recover the refused levels?". Its numbers are
+    # only meaningful against the buckets they were drawn from and the caps the resolver carries, so both sides
+    # are checked here: a run that measured nothing and a run that broke its own budget look the same apart.
+    if link and r.get("schema", 1) >= 4:
+        attempted = link.get("levels_attempted", 0)
+        resolved = link.get("records_resolved", 0) + link.get("records_refused", 0)
+        if resolved < attempted:
+            fail(f"{attempted} refused levels were re-walked against the archive's key map but only {resolved} "
+                 "links were asked of the resolver: a level in that bucket has an unresolved link by "
+                 "definition, so the pass is not reaching the resolver")
+        if link.get("levels_grounded", 0) > link.get("levels_assembled", 0):
+            fail(f"{link['levels_grounded']} levels grounded through the resolver against "
+                 f"{link.get('levels_assembled', 0)} that assembled: a ground set needs geometry first")
+        if link.get("key_map_refused_resources", 0) > bins:
+            fail(f"the record-key scan refused {link['key_map_refused_resources']} resources for an archive "
+                 f"with {bins} `.bin` entries")
+        if link.get("cap_refusals", 0):
+            fail(f"the resolver refused {link['cap_refusals']} link(s) for a per-level budget rather than for "
+                 "the key: one of the caps in tmnt_pc_cross_resource_linker.h is below what this archive "
+                 "contains, and a level is being lost to a number nobody retuned")
+        if link.get("key_map_ambiguous_keys", 0) > link.get("key_map_keys", 0):
+            fail("the key map reports more ambiguous keys than keys")
+        link_bounds = r.get("bounds", {})
+        for field, cap, unit in (
+            ("external_resources_read", bounds_cap(link_bounds, "cross_resource_max_resources_per_level"),
+             "resources per level"),
+            ("external_decoded_bytes", bounds_cap(link_bounds, "cross_resource_max_decoded_bytes_per_level"),
+             "decoded bytes per level"),
+        ):
+            if cap and link.get(field, 0) > attempted * cap:
+                fail(f"the resolver spent {link[field]} {unit} across {attempted} level(s), above the "
+                     f"{cap} per level the app allows: the report and the code no longer describe one budget")
+        geom_absent = r.get("refusal_shapes", {}).get(
+            "level: version-13 GAOs whose geometry key has no single geometry record here", 0)
+        if geom_absent and attempted > geom_absent:
+            fail(f"{attempted} levels were retried through the resolver against {geom_absent} levels refused "
+                 "for an absent geometry key: the retry set must be a subset of the bucket that motivated it")
     shapes = r.get("refusal_shapes", {})
     # Schema 2 emitted `refusal_shapes` from diagnostics the scene reader zeroed on every refusal, so every
     # bucket in that report said "no FileEntry chain" whatever the bytes were. Classifying those numbers as

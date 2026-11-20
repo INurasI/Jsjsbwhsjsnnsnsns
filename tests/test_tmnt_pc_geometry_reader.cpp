@@ -5,6 +5,8 @@
 
 #include <cassert>
 #include <cmath>
+#include <map>
+#include <tuple>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -253,8 +255,96 @@ static void testScene() {
     assert(!mesh.geometryGroups[0].hasCandidateMaterialKey);
 }
 
+// A GAO's geometry link does not always name a record inside its own resource: the real archive measured 284
+// levels whose key is absent from the FileEntry stream that carries the GAO. These fixtures pin what the reader
+// does about it, because the failure mode of a resolver is silently assembling a level from the wrong bytes.
+class FakeExternalSource final : public TmntPcExternalRecordSource {
+public:
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> records;
+    size_t calls = 0;
+
+    bool findRecord(uint32_t key, uint32_t type, std::vector<uint8_t>& payload,
+                    std::string& error) override {
+        ++calls;
+        const auto found = records.find({key, type});
+        if (found == records.end()) {
+            error = "the fake source holds no record " + std::to_string(key) + " of type " +
+                    std::to_string(type);
+            return false;
+        }
+        payload = found->second;
+        return true;
+    }
+};
+
+static void testSceneExternal() {
+    constexpr uint32_t kGaoKey = 0x10001234;
+    constexpr uint32_t kGeometryKey = 0x10001235;
+    constexpr uint32_t kMaterialKey = 0x2c001234;
+    const std::vector<uint8_t> geometry = geometryPayload();
+
+    TmntPcSceneReader reader;
+    ObjMesh mesh;
+    TmntPcSceneDiagnostics diagnostics;
+    std::string error;
+
+    // The geometry record lives outside: the level still assembles, and the counters say the triangle came
+    // from the resolver rather than from a record the reader invented.
+    std::vector<uint8_t> foreignGeometryStream;
+    appendEntry(foreignGeometryStream, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    FakeExternalSource source;
+    source.records[{kGeometryKey, TmntPcGeometryReader::kPayloadType}] = geometry;
+    assert(reader.decodeStaticGeometry(foreignGeometryStream.data(), foreignGeometryStream.size(), mesh,
+                                       diagnostics, error, &source));
+    assert(source.calls == 1);
+    assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
+    assert(diagnostics.externalRecordsResolved == 1);
+    assert(diagnostics.externalRecordsRefused == 0);
+    assert(diagnostics.externalBytes == geometry.size());
+
+    // A record in the resource itself is used in preference to the resolver, which is what keeps a level that
+    // already assembles from assembling differently once the resolver exists.
+    std::vector<uint8_t> localStream;
+    appendEntry(localStream, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(localStream, kGeometryKey, geometry);
+    FakeExternalSource competing;
+    competing.records[{kGeometryKey, TmntPcGeometryReader::kPayloadType}] =
+        std::vector<uint8_t>(geometry.size() * 2, 0);
+    TmntPcSceneDiagnostics localDiagnostics;
+    assert(reader.decodeStaticGeometry(localStream.data(), localStream.size(), mesh, localDiagnostics, error,
+                                       &competing));
+    assert(competing.calls == 0);
+    assert(localDiagnostics.triangles == 1);
+    assert(localDiagnostics.externalRecordsResolved == 0);
+    assert(localDiagnostics.externalBytes == 0);
+
+    // Nothing in the archive answers the key: the refusal is counted, and the entry and object counts survive
+    // it, because the refusal shape of a real level is read out of those counters.
+    TmntPcSceneDiagnostics refusedDiagnostics;
+    FakeExternalSource empty;
+    assert(!reader.decodeStaticGeometry(foreignGeometryStream.data(), foreignGeometryStream.size(), mesh,
+                                        refusedDiagnostics, error, &empty));
+    assert(refusedDiagnostics.externalRecordsRefused == 1);
+    assert(refusedDiagnostics.externalRecordsResolved == 0);
+    assert(refusedDiagnostics.fileEntries == 1);
+    assert(refusedDiagnostics.version13Objects == 1);
+    assert(refusedDiagnostics.linkedObjects == 0);
+
+    // A resolver that hands back no bytes is refused too: accepting them would let the reader report a link
+    // it resolved while assembling geometry from nothing.
+    TmntPcSceneDiagnostics blankDiagnostics;
+    FakeExternalSource blank;
+    blank.records[{kGeometryKey, TmntPcGeometryReader::kPayloadType}] = {};
+    assert(!reader.decodeStaticGeometry(foreignGeometryStream.data(), foreignGeometryStream.size(), mesh,
+                                        blankDiagnostics, error, &blank));
+    assert(blank.calls == 1);
+    assert(blankDiagnostics.externalRecordsRefused == 1);
+    assert(blankDiagnostics.externalBytes == 0);
+}
+
 int main() {
     testGeometry();
     testScene();
+    testSceneExternal();
     std::cout << "TMNT PC geometry/scene reader tests passed\n";
 }

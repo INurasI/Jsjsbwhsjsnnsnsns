@@ -422,7 +422,7 @@ this:
 
   | refused after framing | shape |
   | --- | --- |
-  | 284 | version-13 GAOs present, no *unique* geometry link |
+  | 284 | version-13 GAOs present, no *unique* geometry link (see the split below) |
   | 180 | a FileEntry chain with no version-13 GAO in it |
   | 15 | linked objects, but no triangle inside the bounds |
 
@@ -444,13 +444,44 @@ this:
   gives up otherwise, and why the reader's own test is named "material keys can be global and absent from
   this one FileEntry stream": the key space is the archive's, not the resource's.
   That is the shape of the remaining work, and it is not a bound to widen: assembling those levels needs
-  cross-resource resolution — resolve a GAO's geometry key against the BIG v42 index, read that resource,
-  and hand the payload to the same bounded geometry reader, under a cap on how many external resources one
-  level may pull in. Until that exists this port walks 269 of the archive's resources and refuses 284
-  levels for a reason that is named rather than guessed; the 180 (no version-13 GAO in the chain) and the
-  15 (linked objects whose triangles all fell outside the bounds) are separate work behind it. The typed
-  resolution stays — a foreign record sharing a key must not cost a level its geometry, tested in both
-  directions — but it is credited with no coverage it did not produce.
+  cross-resource resolution. `resources/tmnt_pc_cross_resource_linker.{h,cpp}` is that resolver, and the walk
+  now measures it: after the single pass over the archive it re-walks every level refused for an absent
+  geometry key with `TmntPcCrossResourceLinker` attached to the same `decodeStaticGeometry` the app calls, and
+  reports `cross_resource` — levels attempted, levels that assembled, levels that then grounded, records
+  resolved and refused, bytes and resources spent, and the key map's own counts. The reader side is pinned by
+  `tests/test_tmnt_pc_geometry_reader.cpp`: a level whose geometry record is served only by an external source
+  assembles with the same triangle the local record would have given it, a local record wins over the resolver
+  (which is never called), an empty payload is refused rather than assembled from nothing, and a refusal still
+  reports its `fileEntries` and `version13Objects` so the bucket it lands in is not an artefact of the failure.
+
+  Three things this changed about what may be claimed:
+
+  * **The 284 is a bucket, not a cause, and one row of it was misfiled by the reader's own skip rule.** A GAO
+    is dropped before any lookup when its material link DWORD is 0 or its geometry link is all-ones, so those
+    objects counted as "no geometry record here" although nothing was ever looked for. `gaoWithoutMaterialLink`
+    and `gaoWithoutGeometryLink` are now diagnostics, the walk assigns such a row the separate shape
+    "version-13 GAOs whose links name no resource at all", and the fixture that proves the resolver works had
+    to give its GAO a material key to reach the resolver at all — that is how the conflation was found. Until
+    a run with the split lands, no document here may state how many levels are waiting on cross-resource
+    linking specifically.
+  * **A GAO's link is a *record* key, not a file key.** Resolving it through the archive's index answers only
+    for keys the file records themselves carry; `TmntPcRecordKeyMap` therefore has two build modes, and
+    `tests/test_tmnt_pc_cross_resource_linker.cpp` asserts the difference on a synthetic archive: with the
+    index map the key stays absent, with the record scan it resolves to the right bytes. Which mode the real
+    archive needs is what `keys_absent_from_archive` and `key_map_keys` will say; the walk builds the map by
+    the record scan because that is the mode that can answer for the keys in question.
+  * **The resolver's caps are derived, and the report says whether they bind.** Resources per level is the
+    scene reader's existing `kMaxInstances` (a level cannot link more resources than it has objects to link),
+    and bytes per level is the app's existing per-resource budget. `cross_resource.cap_refusals` counts every
+    link refused by either, `tools/pc_lift_report_check.py` fails a report where it is nonzero, and
+    `kMaxResourcesPerLevel` is not a second number to retune on its own.
+
+  What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
+  calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
+  and enabling it is the step after the run that measures what the resolver recovers. The 180 (no version-13
+  GAO in the chain) and the 15 (linked objects whose triangles all fell outside the bounds) are separate work
+  behind it. The typed resolution stays — a foreign record sharing a key must not cost a level its geometry,
+  tested in both directions — but it is credited with no coverage it did not produce.
 * **269 walkable levels is the coverage as measured, and the 479 gap now has a shape.** Of 748 `_wow`-named
   resources, 269 assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name

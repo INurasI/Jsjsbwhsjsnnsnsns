@@ -163,7 +163,8 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                             size_t decodedBytes,
                                             ObjMesh& combinedMesh,
                                             TmntPcSceneDiagnostics& diagnostics,
-                                            std::string& error) const {
+                                            std::string& error,
+                                            TmntPcExternalRecordSource* external) const {
     combinedMesh = ObjMesh{};
     diagnostics = TmntPcSceneDiagnostics{};
     error.clear();
@@ -299,10 +300,43 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             if (!checkedRange(linkOffset, 8, objectBytes)) continue;
             const uint32_t geometryKey = readLe32(object + linkOffset);
             const uint32_t materialKey = readLe32(object + linkOffset + 4);
-            if (geometryKey == 0xffffffffu || materialKey == 0) continue;
+            if (geometryKey == 0xffffffffu) {
+                ++diagnostics.gaoWithoutGeometryLink;
+                continue;
+            }
+            if (materialKey == 0) {
+                ++diagnostics.gaoWithoutMaterialLink;
+                continue;
+            }
             const TmntPcFileEntry* geometryEntry =
                 uniqueOfType(geometryKey, TmntPcGeometryReader::kPayloadType);
-            if (!geometryEntry) continue;
+            // The bytes handed to the geometry reader, and who owns them: a local record borrows the decoded
+            // buffer, an external one is copied because nothing keeps a source's buffer alive past the call
+            // that filled it.
+            const uint8_t* geometryBytes = nullptr;
+            size_t geometryBytesCount = 0;
+            std::vector<uint8_t> externalGeometry;
+            if (geometryEntry) {
+                geometryBytes = decodedEntries + geometryEntry->payloadOffset;
+                geometryBytesCount = geometryEntry->payloadSize;
+            } else if (external != nullptr) {
+                // Asked only when this resource cannot answer for itself, which is the measured shape of the
+                // 284 refusals: the key is not duplicated here, it is absent here.
+                std::string externalError;
+                if (!external->findRecord(geometryKey, TmntPcGeometryReader::kPayloadType,
+                                          externalGeometry, externalError) || externalGeometry.empty()) {
+                    // An empty record is not a geometry payload, and accepting one would let the reader
+                    // claim it resolved a link it did not.
+                    ++diagnostics.externalRecordsRefused;
+                    continue;
+                }
+                geometryBytes = externalGeometry.data();
+                geometryBytesCount = externalGeometry.size();
+                ++diagnostics.externalRecordsResolved;
+                diagnostics.externalBytes += externalGeometry.size();
+            } else {
+                continue;
+            }
             const TmntPcFileEntry* materialEntry = unique(materialKey);
             const bool materialUniqueLocally = materialEntry != nullptr;
 
@@ -313,8 +347,7 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             ObjMesh sourceMesh;
             TmntPcGeometryDiagnostics geometryDiagnostics;
             std::string geometryError;
-            const uint8_t* geometry = decodedEntries + geometryEntry->payloadOffset;
-            if (!geometryReader.parse(geometry, geometryEntry->payloadSize,
+            if (!geometryReader.parse(geometryBytes, geometryBytesCount,
                                       sourceMesh, geometryDiagnostics, geometryError)) {
                 ++diagnostics.rejectedGeometry;
                 continue;
