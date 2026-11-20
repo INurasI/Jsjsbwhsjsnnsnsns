@@ -290,7 +290,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     if (!geometryOk) {
         row.refusalShape = sceneStats.fileEntries == 0     ? "no FileEntry chain in the decoded stream"
                           : sceneStats.version13Objects == 0 ? "FileEntry chain without a version-13 GAO"
-                          : sceneStats.linkedObjects == 0    ? "version-13 GAOs, no unique geometry link"
+                          : sceneStats.linkedObjects == 0
+                            ? "version-13 GAOs whose geometry key has no single geometry record here"
                           :                                    "linked objects, no triangle inside the bounds";
     }
     row.linkedObjects = sceneStats.renderedObjects;
@@ -851,8 +852,9 @@ int runSelfTest() {
     // A FileEntry stream, hand-built: one unique geometry record under its key, and a second key carrying
     // two records of the geometry type. The entry reader accepts it, the assembler still refuses to guess,
     // and the tool can now say how many candidates it would have had to choose between — the difference
-    // between "the link rule is wrong" and "the levels really are ambiguous", which the archive walk turned
-    // out to be the second one.
+    // between "the link rule is wrong" and "the levels really are ambiguous", and the archive answered
+    // neither: 507 resources repeat a typed key and not one of them repeats a geometry record, so the
+    // refused links name a key their own resource does not carry.
     std::vector<uint8_t> sharedKeyChain;
     {
         auto put = [&sharedKeyChain](uint32_t v) {
