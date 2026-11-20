@@ -762,6 +762,16 @@ this:
     of the level population hold only the `not_reached` bucket and there is no width to adopt. The reason the
     tail candidate stops before its face table is not yet measured; the next instrument has to say at which
     stage (positions, UVs, groups) each candidate stops, per placement, before any layout is proposed.
+    That stage census is now measured (schema 16, `color_census.stages`), and it closes the colour lead for
+    these records. Of the 1,300 level records that refuse for colours, the control that assumes no colour array
+    stops at the group table in 897 (a group with no triangles, or a negative material slot), and in the other
+    403 the group table passes its rule while the face table runs past the end of the record. The tail candidates
+    stop at exactly the same steps, stage for stage, so a 12- or 16-byte colour array at the end of the body does
+    not explain them; the in-body candidates mostly reach the face table and fail there. Because no record reaches
+    an exact face table, the width census has nothing to read. The group rule is weak on its own (it only checks
+    for a zero count and a negative slot, and nothing measured here says how often it passes by chance), so the 403 are a weaker claim than the 897: what is solid is
+    that no tested layout gives the same consistent walk for every record. The colour section is therefore not the
+    reason these records refuse; their header counts or body layout are what the next measurement has to examine.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block — including that the fixture's per-vertex record is
   probed once, accepted once, and located in the tail at three floats, with the level and link-pass
