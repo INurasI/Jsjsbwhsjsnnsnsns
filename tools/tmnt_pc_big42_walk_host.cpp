@@ -151,7 +151,7 @@ void copyColorCensus(const TmntPcSceneDiagnostics& stats, uint64_t* out) {
 
 // The refusal shape of the same records, flattened: records, fits per width, uv, vertex, group and normal buckets.
 void copyColorShape(const TmntPcSceneDiagnostics& stats, uint64_t* out) {
-    for (uint32_t i = 0; i < 38; ++i) out[i] = stats.colorRefusalShape[i];
+    for (uint32_t i = 0; i < 213; ++i) out[i] = stats.colorRefusalShape[i];
 }
 
 struct Row {
@@ -216,8 +216,8 @@ struct Row {
     uint64_t probeColorsReason[4] = {0, 0, 0, 0};
     uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorCensus[kCensusSlots] = {};
-    uint64_t geometryColorShape[38] = {};   // the refusal shape, see copyColorShape
-    uint64_t probeColorShape[38] = {};
+    uint64_t geometryColorShape[213] = {};   // the refusal shape and its sweep, see copyColorShape
+    uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
@@ -751,8 +751,8 @@ struct Report {
     uint64_t colorCensusTotals[kCensusSlots] = {};
     uint64_t linkColorCensus[kCensusSlots] = {};
     uint64_t notBinColorCensus[kCensusSlots] = {};
-    uint64_t colorShapeTotals[38] = {};
-    uint64_t notBinColorShape[38] = {};
+    uint64_t colorShapeTotals[213] = {};
+    uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
@@ -874,7 +874,7 @@ struct Report {
                     for (uint32_t i = 0; i < 4; ++i) notBinColorsReason[i] += row.probeColorsReason[i];
                     for (uint32_t i = 0; i < 13; ++i) notBinColorSection[i] += row.probeColorSection[i];
                     for (uint32_t i = 0; i < kCensusSlots; ++i) notBinColorCensus[i] += row.probeColorCensus[i];
-                    for (uint32_t i = 0; i < 38; ++i) notBinColorShape[i] += row.probeColorShape[i];
+                    for (uint32_t i = 0; i < 213; ++i) notBinColorShape[i] += row.probeColorShape[i];
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -902,7 +902,7 @@ struct Report {
         for (uint32_t i = 0; i < 4; ++i) colorsReasonTotals[i] += row.geometryColorsReason[i];
         for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
         for (uint32_t i = 0; i < kCensusSlots; ++i) colorCensusTotals[i] += row.geometryColorCensus[i];
-        for (uint32_t i = 0; i < 38; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
+        for (uint32_t i = 0; i < 213; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1241,6 +1241,27 @@ struct Report {
             };
             shapeBlock("color_refusal_shape", colorShapeTotals);
             shapeBlock("not_bin_color_refusal_shape", notBinColorShape);
+            // The sweep over group and UV entry sizes, for the geometry population: how many records fit each width once
+            // the group table and the UV array are taken at each entry size. The pair that fits nearly every record of
+            // a width is the layout; a pair that fits about one record in sixteen is not.
+            {
+                static const uint32_t sweepBytes[5] = {0, 4, 8, 12, 16};
+                static const char* const widthNames[7] = {"0", "4", "8", "12", "16", "20", "24"};
+                o << "  \"color_refusal_sweep\": {\n";
+                for (uint32_t g = 0; g < 5; ++g) {
+                    o << "    \"group_bytes_" << sweepBytes[g] << "\": {";
+                    for (uint32_t u = 0; u < 5; ++u) {
+                        o << (u ? ", " : " ") << "\"uv_bytes_" << sweepBytes[u] << "\": {";
+                        for (uint32_t i = 0; i < 7; ++i) {
+                            o << (i ? ", " : " ") << "\"" << widthNames[i] << "\": "
+                              << colorShapeTotals[38 + (g * 5 + u) * 7 + i];
+                        }
+                        o << " }";
+                    }
+                    o << " }" << (g + 1 < 5 ? "," : "") << "\n";
+                }
+                o << "  },\n";
+            }
             colorSections("color_sections", colorSectionTotals);
             colorSections("link_pass_color_sections", linkColorSection);
             colorSections("not_bin_color_sections", notBinColorSection);

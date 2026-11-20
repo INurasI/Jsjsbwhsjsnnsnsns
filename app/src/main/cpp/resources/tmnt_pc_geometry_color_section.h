@@ -176,6 +176,11 @@ struct TmntPcColorRefusalShape {
     static constexpr uint32_t kNormalBuckets = 3;      // flag 0, flag 1, flag above 1
     static constexpr uint32_t kUvBuckets = 3;          // no UVs, one UV per vertex, other
     static constexpr uint32_t kSlots = 1 + kWidths + kUvBuckets + kVertexBuckets + kGroupBuckets + kNormalBuckets;
+    // Entry sizes swept for the group table (bytes per group) and the UV array (bytes per UV). The entry sizes are
+    // not known from the archive, so every pair is measured with the same widths; the sweep is the answer, not a guess.
+    static constexpr uint32_t kSweepSizes = 5;                       // 0, 4, 8, 12, 16
+    static constexpr uint32_t kSweepSlots = kSweepSizes * kSweepSizes * kWidths;
+    static constexpr uint32_t kFlatSlots = kSlots + kSweepSlots;
 
     uint64_t records = 0;
     uint64_t fitsByWidth[kWidths] = {};
@@ -183,6 +188,8 @@ struct TmntPcColorRefusalShape {
     uint64_t vertexBucket[kVertexBuckets] = {};
     uint64_t groupBucket[kGroupBuckets] = {};
     uint64_t normalBucket[kNormalBuckets] = {};
+    // [group entry size index][uv entry size index][width index]: records that fit, for every swept pair.
+    uint64_t sweep[kSweepSizes][kSweepSizes][kWidths] = {};
 };
 
 /** Adds one record's shape to `shape`. Decides nothing. */

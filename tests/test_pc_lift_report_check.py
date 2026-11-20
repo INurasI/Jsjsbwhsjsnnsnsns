@@ -816,6 +816,12 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.schema15_block(lambda d: d["color_refusal_shape"]["vertex_log2"].update({"1": 2}))
         self.assertTrue(any("vertex_log2 sums to 2 against 1" in x for x in seen), seen)
 
+    def test_a_sweep_count_above_the_measured_records_fails(self):
+        def bad(d):
+            d["color_refusal_sweep"] = {"group_bytes_8": {"uv_bytes_8": {"12": 2}}}
+        _, seen = self.schema15_block(bad)
+        self.assertTrue(any("fits 2 at width 12, more than the 1 records" in x for x in seen), seen)
+
     def test_a_schema_17_report_with_no_shape_block_fails(self):
         _, seen = self.schema15_block(lambda d: d.pop("color_refusal_shape"))
         self.assertTrue(any("no color_refusal_shape block" in x for x in seen), seen)

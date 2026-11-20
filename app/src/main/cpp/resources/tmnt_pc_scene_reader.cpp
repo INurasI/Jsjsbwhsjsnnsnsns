@@ -449,9 +449,13 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                                            geometryDiagnostics.headerVertexCount,
                                                            geometryDiagnostics.headerUvCount,
                                                            geometryDiagnostics.headerGroupCount, shape);
-                            static_assert(TmntPcColorRefusalShape::kSlots == 38,
+                            static_assert(TmntPcColorRefusalShape::kFlatSlots == 213,
                                           "scene diagnostics size the refusal shape by hand");
                             size_t* out = diagnostics.colorRefusalShape;
+                            for (uint32_t g = 0; g < 5; ++g)
+                                for (uint32_t u = 0; u < 5; ++u)
+                                    for (uint32_t i = 0; i < 7; ++i)
+                                        out[38 + (g * 5 + u) * 7 + i] += shape.sweep[g][u][i];
                             out[0] += shape.records;
                             for (uint32_t i = 0; i < 7; ++i) out[1 + i] += shape.fitsByWidth[i];
                             for (uint32_t i = 0; i < 3; ++i) out[8 + i] += shape.uvBucket[i];

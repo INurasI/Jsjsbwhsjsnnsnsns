@@ -686,6 +686,17 @@ def check_walk_host(r, fail):
                         for width, fits in shape.get("fits_by_width", {}).items():
                             if fits > n:
                                 fail(f"{shape_key} fits {fits} records at width {width}, more than the {n} measured")
+                # The sweep over group and UV entry sizes (schema 17, geometry population): each count is a number of the
+                # same records, so none can exceed the records measured.
+                sweep = r.get("color_refusal_sweep") if prefix == "geometry_" else None
+                if sweep is not None and r.get("color_refusal_shape"):
+                    n = r["color_refusal_shape"].get("records", -1)
+                    for group_key, uvs in sweep.items():
+                        for uv_key, widths in uvs.items():
+                            for width, fits in widths.items():
+                                if fits > n:
+                                    fail(f"color_refusal_sweep {group_key}/{uv_key} fits {fits} at width {width}, "
+                                         f"more than the {n} records measured")
                 alone = r.get(prefix + "reject_alone")
                 if alone is not None and probed > alone.get("colors", 0):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the {alone.get('colors', 0)} "

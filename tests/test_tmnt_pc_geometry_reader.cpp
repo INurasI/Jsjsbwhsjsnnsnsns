@@ -652,6 +652,9 @@ static void testColorWidthCensus() {
     assert(shape.vertexBucket[1] == 1);  // three vertices, floor(log2 3) = 1
     assert(shape.groupBucket[1] == 1);   // one group
     assert(shape.normalBucket[0] == 1);  // no normal section
+    // the sweep at the layout the fixture was written with: 8-byte groups and 8-byte UVs (indices 2 and 2), width 12
+    assert(shape.sweep[2][2][3] == 1);
+    assert(shape.sweep[2][2][0] == 0);
 }
 
 int main() {

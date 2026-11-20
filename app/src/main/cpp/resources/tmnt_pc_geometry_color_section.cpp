@@ -288,6 +288,18 @@ void measureTmntPcColorRefusalShape(const uint8_t* data, size_t size,
     ++shape.groupBucket[groupBucket];
     if (!data || size < kBodyStart || normal > 1) return;
     static const uint32_t kShapeWidths[S::kWidths] = {0, 4, 8, 12, 16, 20, 24};
+    static const uint32_t kSweepBytes[S::kSweepSizes] = {0, 4, 8, 12, 16};
+    const uint64_t fixed = kBodyStart + uint64_t(vertexCount) * 3 * kFloatBytes * (1 + normal);
+    for (uint32_t g = 0; g < S::kSweepSizes; ++g) {
+        for (uint32_t u = 0; u < S::kSweepSizes; ++u) {
+            const uint64_t pairBase = fixed + uint64_t(uvCount) * kSweepBytes[u] + uint64_t(groupCount) * kSweepBytes[g];
+            for (uint32_t i = 0; i < S::kWidths; ++i) {
+                const uint64_t spent = pairBase + uint64_t(kShapeWidths[i]) * vertexCount;
+                if (size < spent) continue;
+                if ((size - spent) % (8 * sizeof(uint16_t)) == 0) ++shape.sweep[g][u][i];
+            }
+        }
+    }
     const uint64_t base = kBodyStart + uint64_t(vertexCount) * 3 * kFloatBytes * (1 + normal) +
                           uint64_t(uvCount) * 2 * kFloatBytes + uint64_t(groupCount) * 8;
     for (uint32_t i = 0; i < S::kWidths; ++i) {
