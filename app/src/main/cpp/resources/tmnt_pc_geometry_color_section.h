@@ -31,7 +31,7 @@ enum TmntPcColorSectionVerdict : uint32_t {
  * This reads nothing into a mesh. It walks the same section order the geometry reader walks, with a
  * colour array inserted at one candidate position, and asks the record to contradict it: the group
  * table and face table read *through* that candidate must still be self-consistent — every group
- * non-empty with a usable material slot, every face index inside the vertex array — and the payload
+ * non-empty with a non-negative material slot, every face index inside the vertex array — and the payload
  * must end where the candidate says it does. A candidate that puts the array in the wrong place moves
  * the group table off the group table, so it fails on structure rather than on faith. On top of that,
  * every colour component has to be a finite number inside [0,1], the range a per-vertex tint occupies

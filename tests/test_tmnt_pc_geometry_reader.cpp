@@ -129,8 +129,8 @@ static void testColorSectionParse() {
     // A record that carries the array in its tail *and* an unexplained tail after it is refused, and the
     // reason is the rule that keeps the tail reading honest: an array in the tail is believed only when it
     // is exactly what is left, so a record with bytes on both sides of where the array would end cannot be
-    // resolved by sliding it somewhere else either — every in-body placement puts the group table in the
-    // middle of the tint array, which is not a group table.
+    // resolved by sliding it somewhere else either: each in-body placement reads the body from a shifted
+    // offset, so none of them confirms a reading, and the tail reading leaves bytes it cannot explain.
     const std::vector<uint8_t> ambiguous = geometryPayloadWithColors(12u, 0.25f, /*keepOpaqueTail=*/true);
     ObjMesh tie;
     TmntPcGeometryDiagnostics tieDiagnostics;

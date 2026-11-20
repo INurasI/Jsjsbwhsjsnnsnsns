@@ -711,7 +711,7 @@ class InvariantTests(unittest.TestCase):
         """The schema-14 combination fixture, re-stamped as schema 15 with the census beside it.
 
         The one probed record is asked six questions: the tail at 12 bytes a vertex is accepted, the four
-        in-body candidates (two placements at each width) end group_table_invalid, and the tail at 16 leaves
+        in-body candidates (two placements at each width) end body_out_of_bounds, and the tail at 16 leaves
         trailing bytes (it wants 48 where 36 are left). Its tail leftover is 12 per vertex, so the single width
         bucket is 12. The level and link populations were
         asked nothing, so their census is empty and must still be present.
@@ -728,7 +728,7 @@ class InvariantTests(unittest.TestCase):
             d["not_bin_color_census"] = empty()
             d["color_census"] = {
                 "verdicts": {"accepted": 1, "not_probeable": 0, "body_out_of_bounds": 0,
-                             "group_table_invalid": 4, "trailing_bytes": 1, "coordinates_not_finite": 0,
+                             "body_out_of_bounds": 4, "trailing_bytes": 1, "coordinates_not_finite": 0,
                              "colors_out_of_range": 0, "face_indices_out_of_range": 0},
                 "tail_widths": {"12": 1}}
             if mutate:
@@ -743,7 +743,7 @@ class InvariantTests(unittest.TestCase):
         # one record cannot be judged by five candidates: a count that is not six times the probed records is
         # either a candidate that went unscored or one counted twice
         _, seen = self.schema15_block(
-            lambda d: d["color_census"]["verdicts"].update({"group_table_invalid": 3}))
+            lambda d: d["color_census"]["verdicts"].update({"body_out_of_bounds": 3}))
         self.assertTrue(any("color_census verdicts sum to 5" in x for x in seen), seen)
 
     def test_a_census_whose_width_buckets_do_not_partition_the_records_fails(self):
@@ -757,7 +757,7 @@ class InvariantTests(unittest.TestCase):
         # an accepted record must have been accepted by at least one candidate, so a census that shows fewer
         # accepted verdicts than the accepted count has lost an accepted reading
         _, seen = self.schema15_block(
-            lambda d: d["color_census"]["verdicts"].update({"accepted": 0, "group_table_invalid": 5}))
+            lambda d: d["color_census"]["verdicts"].update({"accepted": 0, "body_out_of_bounds": 5}))
         self.assertTrue(any("counts 0 accepted verdicts" in x for x in seen), seen)
 
     def test_a_schema_15_report_with_no_census_block_fails(self):

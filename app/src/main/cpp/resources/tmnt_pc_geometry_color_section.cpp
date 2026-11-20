@@ -9,9 +9,7 @@ namespace {
 constexpr uint64_t kBodyStart = 44;  // ten header words, then the normal-section flag
 constexpr uint32_t kFloatBytes = 4;
 constexpr uint32_t kMaxProbeVertices = 65535;
-constexpr uint64_t kMaxProbeTriangles = 150000;
 constexpr uint32_t kMaxProbeGroups = 256;
-constexpr uint32_t kMaxProbeMaterialSlot = 4096;
 
 uint32_t readLe32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
@@ -104,15 +102,15 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
         const uint64_t entry = groupAt + uint64_t(group) * 8;
         const uint32_t count = readLe32(data + entry);
         const int32_t materialSlot = static_cast<int32_t>(readLe32(data + entry + 4));
-        if (count == 0 || materialSlot < 0 || uint32_t(materialSlot) >= kMaxProbeMaterialSlot) {
+        // The same two rules the geometry reader applies to a group, and no others: a group with no
+        // triangles, or a negative material slot, is not a group. Upper bounds on the count or the slot
+        // were tried here and removed — they were numbers this file had not measured, and a probe stricter
+        // than the reader would refuse records the reader's own walk would take.
+        if (count == 0 || materialSlot < 0) {
             out.verdict = kColorSectionGroupTableInvalid;
             return false;
         }
         triangles += count;
-        if (triangles > kMaxProbeTriangles) {
-            out.verdict = kColorSectionGroupTableInvalid;
-            return false;
-        }
     }
     out.triangles = triangles;
 

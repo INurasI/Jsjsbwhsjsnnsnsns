@@ -2104,11 +2104,11 @@ int runSelfTest() {
                        "\"rgba_float4\": 0 }, \"would_parse\": 1, \"recovery_shortfalls\": 0, "
                        "\"would_parse_triangles\": 1, \"would_parse_source_vertices\": 3 }") != std::string::npos);
     // The census behind that block, emitted from the same record: of the six probe candidates, the tail at 12
-    // is accepted once, the four in-body candidates (two placements at each width) end group_table_invalid,
+    // is accepted once, the four in-body candidates (two placements at each width) end body_out_of_bounds,
     // and the tail at 16 leaves trailing_bytes (it wants 48 where 36 are left). The leftover after the face
     // table is 36 bytes over three vertices, so the one width bucket is 12 per vertex.
     REQUIRE(json.find("\"not_bin_color_census\": { \"verdicts\": { \"accepted\": 1, \"not_probeable\": 0, "
-                       "\"body_out_of_bounds\": 0, \"group_table_invalid\": 4, \"trailing_bytes\": 1, "
+                       "\"body_out_of_bounds\": 4, \"group_table_invalid\": 0, \"trailing_bytes\": 1, "
                        "\"coordinates_not_finite\": 0, \"colors_out_of_range\": 0, "
                        "\"face_indices_out_of_range\": 0 }, \"tail_widths\": { \"12\": 1 } }") !=
             std::string::npos);
