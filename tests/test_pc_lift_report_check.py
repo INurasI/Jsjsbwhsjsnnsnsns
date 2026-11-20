@@ -288,13 +288,15 @@ class InvariantTests(unittest.TestCase):
     def cross_resource(self, mutate=None):
         """A schema-4 report with a consistent resolver block, optionally edited."""
         def m(d):
-            d["schema"] = 4
+            d["schema"] = 5
             d.setdefault("bounds", {})["cross_resource_max_resources_per_level"] = 64
             d["bounds"]["cross_resource_max_decoded_bytes_per_level"] = 64 * 1024 * 1024
             d["cross_resource"] = {
                 "levels_attempted": 3, "levels_assembled": 1, "levels_grounded": 1,
                 "records_resolved": 4, "records_refused": 1, "external_decoded_bytes": 1024,
-                "external_resources_read": 3, "keys_absent_from_archive": 1, "keys_ambiguous": 0,
+                "external_resources_read": 3, "keys_absent_from_archive": 1, "keys_ambiguous": 1,
+                "refusals_from_cache": 0, "empty_records": 0,
+                "unique_holder_without_that_record_type": 0, "that_type_held_under_another_key": 0,
                 "resources_unusable": 0, "key_map_keys": 5000, "key_map_ambiguous_keys": 2,
                 "key_map_refused_resources": 7,
             }
@@ -329,6 +331,15 @@ class InvariantTests(unittest.TestCase):
             d["cross_resource"]["external_resources_read"] = 5000
         _, seen = self.cross_resource(edit)
         self.assertTrue(any("no longer describe one budget" in s for s in seen), seen)
+
+    def test_a_refused_link_no_class_claims_is_a_failure(self):
+        # the tie that makes the resolver's number readable: every refused link has to belong to one of the
+        # classes, or the report says "it failed" without knowing how, which is the shape the first
+        # cross-resource run was in (476 refused, 348 classified) and had to be re-measured to explain
+        def edit(d):
+            d["cross_resource"]["records_refused"] = 5
+        _, seen = self.cross_resource(edit)
+        self.assertTrue(any("no class claims" in s for s in seen), seen)
 
     def test_a_ground_set_needs_geometry_first(self):
         def edit(d):

@@ -289,6 +289,15 @@ def check_walk_host(r, fail):
                  "resource under another key, against "
                  f"{link.get('unique_holder_without_that_record_type', 0)} resources held the key without that "
                  "record type: the first is a subset of the second")
+        explained = (link.get("keys_ambiguous", 0) + link.get("unique_holder_without_that_record_type", 0) +
+                     link.get("refusals_from_cache", 0) + link.get("empty_records", 0))
+        # Schema 5 is where the refusal classes add up to the refused count. The schema-4 artifact says 476
+        # refused against 348 classified and is not wrong about the archive — the tool of that tree had no
+        # counter for repeats of a refusal or for an empty record, so it could not close the sum.
+        if r.get("schema", 1) >= 5 and link.get("records_refused", 0) != explained:
+            fail(f"{link['records_refused']} refused links against {explained} classified refusals (several "
+                 "holders, wrong type in the one holder, cached refusal, empty record): a refused link that no "
+                 "class claims is the report saying the resolver failed without knowing why")
         accounted = (link.get("records_resolved", 0) + link.get("keys_ambiguous", 0) +
                      link.get("unique_holder_without_that_record_type", 0))
         if link.get("levels_attempted", 0) and accounted < link["levels_attempted"]:

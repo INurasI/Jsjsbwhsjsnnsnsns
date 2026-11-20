@@ -331,5 +331,39 @@ int main() {
         std::remove(archive.c_str());
     }
 
+    {
+        // A record of the asked key and type with no bytes behind it is refused as its own fact. The FileEntry
+        // reader gives a zero-length payload type 0, so this is reachable only for a type-0 ask — which is
+        // exactly why the counter exists rather than an assumption: on the real archive it says whether 0-byte
+        // records account for the refusals the previous run could not classify.
+        FakeFetcher fetcher;
+        std::vector<uint8_t> bare;
+        append32(bare, 0);  // payloadSize 0
+        append32(bare, TmntPcFileEntryReader::kObservedMagic);
+        append32(bare, 0x7000);
+        fetcher.stored[0x7000] = wrapResource(bare);
+        TmntPcCrossResourceLinker linker(fetcher);
+        std::vector<uint8_t> payload;
+        std::string error;
+        assert(!linker.findRecord(0x7000, 0, payload, error));
+        assert(error.find("with no bytes in it") != std::string::npos);
+        assert(linker.stats().emptyRecord == 1);
+    }
+
+    {
+        // A dead key asked twice is refused twice and read once, which is the accounting the report checker
+        // uses to tie the refused count to the classes.
+        FakeFetcher fetcher;
+        fetcher.status[0x8000] = TmntPcFetchStatus::kResourceUnusable;
+        TmntPcCrossResourceLinker linker(fetcher);
+        std::vector<uint8_t> payload;
+        std::string error;
+        assert(!linker.findRecord(0x8000, kGeometryType, payload, error));
+        assert(!linker.findRecord(0x8000, kGeometryType, payload, error));
+        assert(linker.stats().unreadable == 1);
+        assert(linker.stats().refusalsFromCache == 1);
+        assert(linker.stats().resourcesRead == 1);
+    }
+
     std::cout << "TMNT PC cross-resource linker tests passed\n";
 }

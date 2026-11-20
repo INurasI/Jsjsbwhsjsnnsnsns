@@ -417,6 +417,8 @@ struct Report {
     uint64_t linkResourcesRead = 0;
     uint64_t linkKeysAbsent = 0;
     uint64_t linkKeysAmbiguous = 0;
+    uint64_t linkRefusalsFromCache = 0;  // repeats of a refusal the archive already answered
+    uint64_t linkEmptyRecords = 0;       // a record of the right key and type with no bytes behind it
     uint64_t linkHolderLacksType = 0;      // the key names one resource that has no such record type
     uint64_t linkTypeUnderAnotherKey = 0;  // ...and that resource does have that type under another key
     uint64_t linkResourcesUnusable = 0;
@@ -447,6 +449,8 @@ struct Report {
         linkKeysAbsent += stats.missingIndexKey;
         linkKeysAmbiguous += stats.ambiguousIndexKey + stats.ambiguousRecord;
         linkHolderLacksType += stats.holderLacksAskedType;
+        linkRefusalsFromCache += stats.refusalsFromCache;
+        linkEmptyRecords += stats.emptyRecord;
         linkTypeUnderAnotherKey += stats.askedTypeUnderAnotherKey;
         linkResourcesUnusable += stats.unreadable;
         linkCapRefusals += stats.capRefusals;
@@ -578,7 +582,7 @@ struct Report {
         // `TmntPcSceneReader` that stopped zeroing its diagnostics on refusal: in a schema-2 report every
         // count on a refused row, and therefore every `refusal_shapes` bucket, is an artifact of that reset
         // rather than a measurement, and must not be quoted as one.
-        o << "  \"schema\": 4,\n";
+        o << "  \"schema\": 5,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -624,6 +628,8 @@ struct Report {
         o << "    \"external_resources_read\": " << linkResourcesRead << ",\n";
         o << "    \"keys_absent_from_archive\": " << linkKeysAbsent << ",\n";
         o << "    \"keys_ambiguous\": " << linkKeysAmbiguous << ",\n";
+        o << "    \"refusals_from_cache\": " << linkRefusalsFromCache << ",\n";
+        o << "    \"empty_records\": " << linkEmptyRecords << ",\n";
         o << "    \"unique_holder_without_that_record_type\": " << linkHolderLacksType << ",\n";
         o << "    \"that_type_held_under_another_key\": " << linkTypeUnderAnotherKey << ",\n";
         o << "    \"resources_unusable\": " << linkResourcesUnusable << ",\n";
@@ -1177,6 +1183,10 @@ int runSelfTest() {
     // neither of the resolver's two per-level caps bound anything on the fixture, which is the property the
     // real-archive run has to keep: a cap that binds turns into a refused level with a budget excuse
     REQUIRE(report.linkCapRefusals == 0);
+    // the refused-link total and the classified refusals have to be the same number, or the pass is refusing
+    // links it cannot explain
+    REQUIRE(report.linkRecordsRefused == report.linkKeysAmbiguous + report.linkHolderLacksType +
+                                             report.linkRefusalsFromCache + report.linkEmptyRecords);
     REQUIRE(report.linkMapKeys == 4);
     REQUIRE(report.linkMapAmbiguousKeys == 0);
     REQUIRE(report.linkMapRefusedResources == 4);
@@ -1237,7 +1247,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 4") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 5") != std::string::npos);
     REQUIRE(json.find("\"cross_resource\"") != std::string::npos);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);

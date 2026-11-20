@@ -138,7 +138,12 @@ void TmntPcCrossResourceLinker::beginLevel() noexcept {
 const TmntPcCrossResourceLinker::CachedResource* TmntPcCrossResourceLinker::load(uint32_t key,
                                                                                  std::string& error) {
     const auto cached = cache_.find(key);
-    if (cached != cache_.end()) return &cached->second;
+    if (cached != cache_.end()) {
+        // Counted where the hit is known, and only there: the refusal that came with the read is a fact about
+        // the resource, this one is the archive being asked twice.
+        if (cached->second.failed) ++stats_.refusalsFromCache;
+        return &cached->second;
+    }
 
     // Both caps are tested before the read, not after it, so at most one resource may cross a line: a level
     // that has spent its budget is refused without another large allocation behind the refusal.
@@ -202,6 +207,7 @@ bool TmntPcCrossResourceLinker::findRecord(uint32_t key, uint32_t type, std::vec
         return false;
     }
     if (resource->failed) {
+        // The reason is the one the read produced, and the read is not repeated for a second ask.
         error = resource->error;
         return false;
     }
@@ -240,6 +246,15 @@ bool TmntPcCrossResourceLinker::findRecord(uint32_t key, uint32_t type, std::vec
                 " bytes from offset " + std::to_string(match->payloadOffset) + " of a resource that is " +
                 std::to_string(resource->decoded.size()) + " bytes long";
         ++stats_.unreadable;
+        return false;
+    }
+    if (match->payloadSize == 0) {
+        // A record with no bytes is a real entry in the stream and not a usable payload. Returning it empty
+        // would let the caller report a resolved link and then assemble geometry from nothing, so the refusal
+        // is named here instead.
+        error = "the resource behind key " + hexKey(key) + " holds a record of type " +
+                std::to_string(type) + " with no bytes in it";
+        ++stats_.emptyRecord;
         return false;
     }
     payload.assign(resource->decoded.begin() + static_cast<long>(match->payloadOffset),

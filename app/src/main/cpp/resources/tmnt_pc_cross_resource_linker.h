@@ -120,6 +120,10 @@ public:
         size_t askedTypeUnderAnotherKey = 0;
         size_t unreadable = 0;        // the resource could not be read, decoded or framed
         size_t capRefusals = 0;       // refused because the level's own budget was spent, not because of the key
+        // The two ways a refusal is not a fresh fact about the archive, counted because the first cross-resource
+        // run had 476 refused links against 348 classified ones and no way to say which was which.
+        size_t refusalsFromCache = 0;  // a resource that failed once answers again without being read
+        size_t emptyRecord = 0;        // the record is there and holds nothing, which is not a geometry payload
         uint64_t decodedBytes = 0;  // bytes decoded from foreign resources, the budget being spent
     };
     const Stats& stats() const noexcept { return stats_; }
