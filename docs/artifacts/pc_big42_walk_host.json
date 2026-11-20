@@ -20,7 +20,7 @@
     "ground_max_triangles": 250000,
     "spawn_clearance": 1
   },
-  "schema": 12,
+  "schema": 13,
   "entries_listed": 1855,
   "entries_with_valid_ranges": 1855,
   "bin_entries": 1709,
@@ -71,6 +71,9 @@
   "geometry_reject_causes": { "parse_failures": 1531, "rejected_geometry_records_total": 1531, "causes": { "header_too_short": 0, "type_or_revision": 0, "vertex_count": 32, "colors": 1344, "uv_count": 0, "group_count": 32, "metadata": 139 } },
   "link_pass_reject_causes": { "parse_failures": 0, "causes": { "header_too_short": 0, "type_or_revision": 0, "vertex_count": 0, "colors": 0, "uv_count": 0, "group_count": 0, "metadata": 0 } },
   "cause_bit_map": { "1": "header_too_short", "2": "type_or_revision", "4": "vertex_count", "8": "colors", "16": "uv_count", "32": "group_count", "64": "metadata", "0": "not a header refusal" },
+  "colors_reject_reasons": { "flag_with_no_count": 35, "flag_one_colour_per_vertex": 1309, "flag_other_count": 0, "count_invalid_without_flag": 0 },
+  "link_pass_colors_reasons": { "flag_with_no_count": 0, "flag_one_colour_per_vertex": 0, "flag_other_count": 0, "count_invalid_without_flag": 0 },
+  "not_bin_colors_reasons": { "flag_with_no_count": 0, "flag_one_colour_per_vertex": 0, "flag_other_count": 0, "count_invalid_without_flag": 0 },
   "geometry_reject_alone": { "header_too_short": 0, "type_or_revision": 0, "vertex_count": 0, "colors": 1331, "uv_count": 0, "group_count": 0, "metadata": 126 },
   "geometry_reject_signatures": { "0": 29, "8": 1331, "36": 32, "64": 126, "72": 13 },
   "geometry_reject_values": { "group": { "sentinel": 0, "zero": 32, "other": 0 }, "metadata": { "one": 0, "other": 139 }, "colors": { "flag_one": 1344, "other": 0 } },
