@@ -392,5 +392,77 @@ class InvariantTests(unittest.TestCase):
         self.assertTrue(any("units_selected" in s for s in seen), seen)
 
 
+    # --- the level manifest, and the naming counts it is built from --------------------------------------
+    def sample_manifest(self):
+        """What the walk writes for a two-level archive, with the control asserted first: the rules below
+        mean nothing if a consistent manifest does not pass them."""
+        m = {
+            "tool": "pc_big42_levels", "schema": 1, "source_sha256": "0" * 64,
+            "archive_bytes": 757573632, "levels_grounded": 1, "levels_refused": 1,
+            "levels": [{"index": 12, "name": "0301_wow_ff01.bin", "triangles": 7, "ground_triangles": 3}],
+            "refused": [{"index": 13, "name": "0302_wow_ff02.bin", "stage": "geometry",
+                         "geometry_records_here": 2, "geometry_records_named_here": 0}],
+        }
+        seen = []
+        rc.check_levels_manifest(m, seen.append)
+        self.assertEqual(seen, [], seen)
+        return m
+
+    def test_a_manifest_that_lists_one_level_twice_is_refused(self):
+        m = self.sample_manifest()
+        m["levels"].append(dict(m["levels"][0]))
+        m["levels_grounded"] = 2
+        seen = []
+        rc.check_levels_manifest(m, seen.append)
+        self.assertTrue(any("appears twice" in s for s in seen), seen)
+
+    def test_a_ground_count_that_is_not_its_own_rows_is_refused(self):
+        m = self.sample_manifest()
+        m["levels_grounded"] = 40
+        seen = []
+        rc.check_levels_manifest(m, seen.append)
+        self.assertTrue(any("grounded rows against a count" in s for s in seen), seen)
+
+    def test_a_refused_row_cannot_name_more_records_than_it_holds(self):
+        m = self.sample_manifest()
+        m["refused"][0]["geometry_records_named_here"] = 5
+        seen = []
+        rc.check_levels_manifest(m, seen.append)
+        self.assertTrue(any("names more geometry records" in s for s in seen), seen)
+
+    def test_a_manifest_for_no_particular_archive_is_refused(self):
+        m = self.sample_manifest()
+        m["archive_bytes"] = 0
+        seen = []
+        rc.check_levels_manifest(m, seen.append)
+        self.assertTrue(any("which archive" in s for s in seen), seen)
+
+    def test_a_consistent_naming_block_is_accepted(self):
+        def m(d):
+            d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 1,
+                                    "refused_levels_geometry_records_here": 9,
+                                    "refused_levels_geometry_records_named": 2}
+        _, seen = self.cross_resource(m)
+        self.assertEqual(seen, [], seen)
+
+    def test_naming_counts_cannot_exceed_the_refusals_they_are_drawn_from(self):
+        def m(d):
+            d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 4,
+                                    "refused_levels_geometry_records_here": 9,
+                                    "refused_levels_geometry_records_named": 2}
+        _, seen = self.cross_resource(m)
+        self.assertTrue(any("subset of the refusals" in s for s in seen), seen)
+
+    def test_a_naming_block_that_blames_the_reader_is_refused(self):
+        # every refused level holding geometry that nothing names, with no link ever resolving, is the
+        # signature of a reader that stopped reading its own links — not a fact about the format
+        def m(d):
+            d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 3,
+                                    "refused_levels_geometry_records_here": 9,
+                                    "refused_levels_geometry_records_named": 0}
+        _, seen = self.cross_resource(m)
+        self.assertTrue(any("never reads its own links" in s for s in seen), seen)
+
+
 if __name__ == "__main__":
     unittest.main()

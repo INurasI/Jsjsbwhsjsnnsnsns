@@ -144,6 +144,11 @@ struct Row {
     size_t gaoWithoutMaterialLink = 0;
     size_t gaoLinkBytesUnreadable = 0;
     size_t geometryKeyMissingHere = 0;
+    // Type-1 records this resource holds, and how many of them a version-13 GAO names. These two settle the
+    // question the cross-resource counters cannot: whether a refused level is missing geometry *bytes* or
+    // only the *name* of the geometry sitting in its own stream.
+    size_t geometryRecordsHere = 0;
+    size_t geometryRecordsNamedHere = 0;
     size_t groundTriangles = 0;
     // Set only when the row was walked again with the archive-wide resolver: how many links the resolver
     // answered for it, and how many bytes that cost. `linkAttempted` distinguishes "asked and got nothing"
@@ -232,7 +237,9 @@ std::string rowJson(const Row& row) {
       << ", \"area_fraction_z\": " << numberOrNot(row.fractionZ)
       << ", \"spawn\": [" << numberOrNot(row.spawn[0], 6) << ", " << numberOrNot(row.spawn[1], 6) << ", "
       << numberOrNot(row.spawn[2], 6) << "]"
-      << ", \"floor_height\": " << numberOrNot(row.floorHeight, 6);
+      << ", \"floor_height\": " << numberOrNot(row.floorHeight, 6)
+      << ", \"geometry_records_here\": " << row.geometryRecordsHere
+      << ", \"geometry_records_named_here\": " << row.geometryRecordsNamedHere;
     if (!row.error.empty()) o << ", \"error\": " << quoted(row.error);
     o << "}";
     return o.str();
@@ -337,6 +344,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.gaoWithoutMaterialLink = sceneStats.gaoWithoutMaterialLink;
     row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
     row.geometryKeyMissingHere = sceneStats.geometryKeyMissingHere;
+    row.geometryRecordsHere = sceneStats.geometryRecordsHere;
+    row.geometryRecordsNamedHere = sceneStats.geometryRecordsNamedHere;
     row.rejectedGeometry = sceneStats.rejectedGeometry;
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
@@ -391,6 +400,13 @@ struct Report {
     uint64_t maxBlockBytes = 0;
     uint64_t maxStoredBlockBytes = 0;
     std::map<std::string, uint32_t> refusalShapes;
+    // Refused `_wow` levels, and how many of them hold type-1 records no GAO names. The second number is the
+    // one that decides whether the remaining gap is a naming problem the archive can answer locally or a
+    // cross-resource one, so it is a count of rows and not an inference from the link pass.
+    uint32_t refusedLevelRows = 0;
+    uint32_t levelsWithUnnamedGeometry = 0;
+    uint64_t refusedLevelGeometryRecordsHere = 0;
+    uint64_t refusedLevelGeometryRecordsNamed = 0;
     uint64_t maxBlockRatio = 0;
     uint64_t maxBlocks = 0;
     uint32_t overVertexCap = 0;
@@ -506,6 +522,12 @@ struct Report {
             // about a corpus that is mostly not levels.
             ++refusalShapes[(row.wowNamed ? "level: " : "not a level: ") + row.refusalShape];
         }
+        if (row.stage == "geometry" && row.wowNamed) {
+            ++refusedLevelRows;
+            refusedLevelGeometryRecordsHere += row.geometryRecordsHere;
+            refusedLevelGeometryRecordsNamed += row.geometryRecordsNamedHere;
+            if (row.geometryRecordsHere > row.geometryRecordsNamedHere) ++levelsWithUnnamedGeometry;
+        }
         maxBlockRatio = std::max<uint64_t>(maxBlockRatio, row.largestBlockRatio);
         maxBlocks = std::max<uint64_t>(maxBlocks, row.chunkCount);
         // 3 expanded vertices per triangle is what TmntPcSceneReader reserves for, so this counts the levels
@@ -595,7 +617,10 @@ struct Report {
         // `TmntPcSceneReader` that stopped zeroing its diagnostics on refusal: in a schema-2 report every
         // count on a refused row, and therefore every `refusal_shapes` bucket, is an artifact of that reset
         // rather than a measurement, and must not be quoted as one.
-        o << "  \"schema\": 5,\n";
+        // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
+        // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
+        // per-row record counts, which is the evidence the naming question still lacked.
+        o << "  \"schema\": 6,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -671,6 +696,10 @@ struct Report {
           << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
           << refusedLevelRowsWithDuplicateGeometryKeys << ", \"max_duplicate_geometry_keys_in_one_resource\": "
           << maxDuplicateTypedKeys << "},\n";
+        o << "  \"geometry_naming\": {\"levels_refused\": " << refusedLevelRows
+          << ", \"levels_with_unnamed_geometry_records\": " << levelsWithUnnamedGeometry
+          << ", \"refused_levels_geometry_records_here\": " << refusedLevelGeometryRecordsHere
+          << ", \"refused_levels_geometry_records_named\": " << refusedLevelGeometryRecordsNamed << "},\n";
         o << "  \"refusal_shapes\": {";
         first = true;
         for (const auto& [shape, count] : refusalShapes) {
@@ -723,6 +752,70 @@ struct Report {
         for (const auto& row : blocked) {
             if (emitted++ >= exampleRows) break;
             o << (emitted == 1 ? "\n    " : ",\n    ") << rowJson(row);
+        }
+        o << (emitted ? "\n  ]\n" : "]\n");
+        o << "}\n";
+        return o.str();
+    }
+
+    // The manifest the app can ship: every level this archive's reader assembles, with the entry index it
+    // loads by, plus every `_wow` level it refuses and the shape of that refusal. Two consumers, one writer,
+    // so the picker cannot advertise a level the walk did not ground and the docs cannot quote a bucket the
+    // manifest did not count. Written in archive order and with no sampling: a list someone has to cap is a
+    // list someone has to trust.
+    std::string toLevelsJson() const {
+        std::ostringstream o;
+        o << "{\n";
+        o << "  \"tool\": \"pc_big42_levels\",\n";
+        o << "  \"source\": \"tools/tmnt_pc_big42_walk_host.cpp\",\n";
+        o << "  \"schema\": 1,\n";
+        o << "  \"source_sha256\": " << (sourceSha256.empty() ? "null" : quoted(sourceSha256)) << ",\n";
+        o << "  \"archive_bytes\": " << sourceBytes << ",\n";
+        size_t groundedWow = 0, refusedWow = 0;
+        for (const Row& row : rows) {
+            if (!row.wowNamed) continue;
+            if (row.stage == "ground") ++groundedWow; else ++refusedWow;
+        }
+        o << "  \"levels_grounded\": " << groundedWow << ",\n";
+        o << "  \"levels_refused\": " << refusedWow << ",\n";
+        o << "  \"levels\": [";
+        size_t emitted = 0;
+        for (const Row& row : rows) {
+            if (!row.wowNamed || row.stage != "ground") continue;
+            o << (emitted++ == 0 ? "\n    {" : ",\n    {")
+              << "\"index\": " << row.index
+              << ", \"name\": " << quoted(row.name)
+              << ", \"triangles\": " << row.triangles
+              << ", \"ground_triangles\": " << row.groundTriangles
+              << ", \"linked_objects\": " << row.linkedObjects
+              << ", \"floor_cells\": " << row.floorCells
+              << ", \"has_spawn\": " << (row.hasSpawn ? "true" : "false")
+              << ", \"axis\": " << (row.axis < 0 ? "null" : (row.axis == 0 ? "\"y_up\"" : "\"z_up_to_y_up\""))
+              << ", \"axis_usable\": " << (row.usable ? "true" : "false")
+              << ", \"stored_bytes\": " << row.storedBytes
+              << ", \"decoded_bytes\": " << row.decodedBytes
+              << ", \"opaque_tail_bytes\": " << row.opaqueTailBytes
+              << "}";
+        }
+        o << (emitted ? "\n  ],\n" : "],\n");
+        o << "  \"refused\": [";
+        emitted = 0;
+        for (const Row& row : rows) {
+            if (!row.wowNamed || row.stage == "ground" || row.stage == "skipped-not-bin") continue;
+            o << (emitted++ == 0 ? "\n    {" : ",\n    {")
+              << "\"index\": " << row.index
+              << ", \"name\": " << quoted(row.name)
+              << ", \"stage\": " << quoted(row.stage)
+              << ", \"shape\": " << (row.refusalShape.empty() ? "null" : quoted(row.refusalShape))
+              << ", \"file_entries\": " << row.fileEntries
+              << ", \"version13_objects\": " << row.version13Objects
+              << ", \"geometry_records_here\": " << row.geometryRecordsHere
+              << ", \"geometry_records_named_here\": " << row.geometryRecordsNamedHere
+              << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
+              << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
+              << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
+              << ", \"stored_bytes\": " << row.storedBytes
+              << "}";
         }
         o << (emitted ? "\n  ]\n" : "]\n");
         o << "}\n";
@@ -1293,7 +1386,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 5") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 6") != std::string::npos);
     REQUIRE(json.find("\"cross_resource\"") != std::string::npos);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);
@@ -1330,6 +1423,71 @@ int runSelfTest() {
               << "stages geometry=" << report.stages["geometry"] << " decode=" << report.stages["decode"]
               << " skipped=" << report.stages["skipped-not-bin"] << ", oversized blocks "
               << report.totalOversized << ", JSON validated by the writer's own reader\n";
+    // The manifest the app ships is written from these same rows, so the two have to tie without anyone
+    // reading both files: one entry per grounded `_wow` row, one per refused one, and the naming aggregate
+    // equal to the manifest rows it says it counted. A second writer with its own opinion is how a picker
+    // ends up advertising a level the decoder refuses.
+    const std::string manifest = report.toLevelsJson();
+    size_t manifestGrounded = 0, manifestRefused = 0, manifestUnnamed = 0;
+    for (const Row& row : report.rows) {
+        if (!row.wowNamed) continue;
+        if (row.stage == "ground") { ++manifestGrounded; continue; }
+        if (row.stage == "skipped-not-bin") continue;
+        ++manifestRefused;
+        if (row.geometryRecordsHere > row.geometryRecordsNamedHere) ++manifestUnnamed;
+    }
+    REQUIRE(manifestGrounded == 0 && manifestRefused == 4);
+    REQUIRE(manifestUnnamed == report.levelsWithUnnamedGeometry);
+    REQUIRE(report.refusedLevelRows == 4 && report.levelsWithUnnamedGeometry == 1);
+    REQUIRE(report.refusedLevelGeometryRecordsHere == 3);
+    REQUIRE(report.refusedLevelGeometryRecordsNamed == 0);
+    REQUIRE(json.find("\"geometry_naming\": {\"levels_refused\": 4, \"levels_with_unnamed_geometry_records\": 1")
+            != std::string::npos);
+    size_t manifestEntries = 0;
+    for (size_t at = manifest.find("\"index\": "); at != std::string::npos; at = manifest.find("\"index\": ", at + 1))
+        ++manifestEntries;
+    REQUIRE(manifestEntries == manifestGrounded + manifestRefused);
+    REQUIRE(manifest.find("\"levels_grounded\": 0") != std::string::npos);
+    REQUIRE(manifest.find("\"levels_refused\": 4") != std::string::npos);
+    REQUIRE(manifest.find("/tmp") == std::string::npos && manifest.find("/home") == std::string::npos);
+    // The archive's manifest will have grounded rows, and the fixture's has none, so a second Report with one
+    // hand-built grounded row is what exercises that branch of the writer here. Without it, the first real run
+    // would be the first time anyone saw whether a grounded entry serialises at all.
+    {
+        Report grounded;
+        Row r;
+        r.index = 7;
+        r.name = "0999_test_wow.bin";
+        r.wowNamed = true;
+        r.stage = "ground";
+        r.triangles = 3;
+        r.groundTriangles = 2;
+        r.linkedObjects = 1;
+        r.floorCells = 4;
+        r.hasSpawn = true;
+        r.measuredAxis = true;
+        r.axis = 1;
+        r.usable = true;
+        r.storedBytes = 1024;
+        r.decodedBytes = 2048;
+        grounded.add(std::move(r));
+        const std::string one = grounded.toLevelsJson();
+        std::string oneWhy;
+        if (!jsonWellFormed(one, oneWhy)) {
+            std::cerr << "self-test: a manifest with one grounded level is not valid JSON: " << oneWhy << "\n";
+            return 1;
+        }
+        REQUIRE(one.find("\"levels_grounded\": 1") != std::string::npos);
+        REQUIRE(one.find("\"levels_refused\": 0") != std::string::npos);
+        REQUIRE(one.find("\"0999_test_wow.bin\"") != std::string::npos);
+        REQUIRE(one.find("z_up_to_y_up") != std::string::npos);
+        REQUIRE(one.find("\"refused\": []") != std::string::npos);
+    }
+    std::string manifestWhy;
+    if (!jsonWellFormed(manifest, manifestWhy)) {
+        std::cerr << "self-test: the level manifest is not valid JSON: " << manifestWhy << "\n";
+        return 1;
+    }
     std::cout << json;
     return 0;
 }
@@ -1337,7 +1495,7 @@ int runSelfTest() {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string archivePath, outPath = "-", sourceSha, sourceBytesText;
+    std::string archivePath, outPath = "-", levelsOut, sourceSha, sourceBytesText;
     size_t detailRows = 40, exampleRows = 40;
     bool selfTest = false;
     for (int i = 1; i < argc; ++i) {
@@ -1348,10 +1506,11 @@ int main(int argc, char** argv) {
         else if (argument == "--source-bytes" && i + 1 < argc) sourceBytesText = argv[++i];
         else if (argument == "--only-biggest" && i + 1 < argc) detailRows = std::stoul(argv[++i]);
         else if (argument == "--examples" && i + 1 < argc) exampleRows = std::stoul(argv[++i]);
+        else if (argument == "--levels-out" && i + 1 < argc) levelsOut = argv[++i];
         else if (argument == "-h" || argument == "--help") {
             std::cout << "usage: tmnt_pc_big42_walk_host <turtles.bf> [--out report.json] [--source-sha256 h]\n"
                          "       [--source-bytes n] [--only-biggest 40] [--examples 40]\n"
-                         "       tmnt_pc_big42_walk_host --self-test   (no game data needed)\n";
+                         "       [--levels-out manifest.json]\n"                         "       tmnt_pc_big42_walk_host --self-test   (no game data needed)\n";
             return 0;
         } else if (!argument.empty() && argument[0] == '-') {
             std::cerr << "unknown argument: " << argument << "\n";
@@ -1412,6 +1571,16 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::cerr << "wrote " << json.size() << " bytes of report\n";
+    }
+    if (!levelsOut.empty()) {
+        const std::string manifest = report.toLevelsJson();
+        std::ofstream out(levelsOut, std::ios::binary);
+        out << manifest;
+        if (!out.good()) {
+            std::cerr << "cannot write " << levelsOut << "\n";
+            return 1;
+        }
+        std::cerr << "wrote " << manifest.size() << " bytes of level manifest\n";
     }
     // Exit code is a statement about the *archive*, not about the pipeline: 0 when every listed entry has a
     // validated data range, 3 otherwise, which is the same contract tmnt_pc_big42_probe keeps.

@@ -306,7 +306,8 @@ jobs:
             --out docs/artifacts/pc_big42_walk_host.json \
             --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
             --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" \
-            --only-biggest 60 --examples 60
+            --only-biggest 60 --examples 60 \
+            --levels-out docs/artifacts/pc_big42_levels.json
           status=$?
           set -e
           echo "tool exit status: $status (3 means some index entries lack a validated data range)" \
@@ -326,6 +327,11 @@ jobs:
           for kind, count in sorted(d["rejections"].items(), key=lambda kv: -kv[1])[:12]:
               print(f"  - {count} x `{kind}`")
           print(f"- levels with detail rows: {d['levels_total']}")
+          import os
+          if os.path.exists("docs/artifacts/pc_big42_levels.json"):
+              m = json.load(open("docs/artifacts/pc_big42_levels.json"))
+              print(f"- level manifest: {m['levels_grounded']} grounded, {m['levels_refused']} refused, "
+                    f"{os.path.getsize('docs/artifacts/pc_big42_levels.json')} bytes")
           PY
           # 3 is a statement about the archive's index, not a failure of this job: the report is still the
           # measurement of what the app can do with it. Anything else stops the commit.
@@ -339,7 +345,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/artifacts/pc_big42_walk_host.json
+          git add docs/artifacts/pc_big42_walk_host.json docs/artifacts/pc_big42_levels.json
           if ! git diff --cached --quiet; then
             git commit -m "Measure the shipped PC pipeline against the real BIG v42 archive"
             git push origin "HEAD:${GITHUB_REF_NAME}"
@@ -408,7 +414,35 @@ jobs:
             app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             -o /tmp/tmnt_pc_big42_walk_host
           /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
-          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 6, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 4, 'other': 2}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['cross_resource']['levels_assembled'] == 1, d['cross_resource']; assert d['cross_resource']['levels_grounded'] == 1, d['cross_resource']; assert d['cross_resource']['records_resolved'] == 1, d['cross_resource']; assert d['cross_resource']['key_map_ambiguous_keys'] == 0, d['cross_resource']; assert d['cross_resource']['levels_recoverable_by_file_link_rule'] == 1, d['cross_resource']; assert d['cross_resource']['that_type_unique_in_its_holder'] == 1, d['cross_resource']; assert d['schema'] == 5, d['schema']; assert d['cross_resource']['records_refused'] == d['cross_resource']['keys_ambiguous'] + d['cross_resource']['unique_holder_without_that_record_type'] + d['cross_resource']['refusals_from_cache'] + d['cross_resource']['empty_records'], d['cross_resource']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 6, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 4, 'other': 2}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['cross_resource']['levels_assembled'] == 1, d['cross_resource']; assert d['cross_resource']['levels_grounded'] == 1, d['cross_resource']; assert d['cross_resource']['records_resolved'] == 1, d['cross_resource']; assert d['cross_resource']['key_map_ambiguous_keys'] == 0, d['cross_resource']; assert d['cross_resource']['levels_recoverable_by_file_link_rule'] == 1, d['cross_resource']; assert d['cross_resource']['that_type_unique_in_its_holder'] == 1, d['cross_resource']; assert d['schema'] == 6, d['schema']; assert d['geometry_naming'] == {'levels_refused': 4, 'levels_with_unnamed_geometry_records': 1, 'refused_levels_geometry_records_here': 3, 'refused_levels_geometry_records_named': 0}, d['geometry_naming']; assert d['cross_resource']['records_refused'] == d['cross_resource']['keys_ambiguous'] + d['cross_resource']['unique_holder_without_that_record_type'] + d['cross_resource']['refusals_from_cache'] + d['cross_resource']['empty_records'], d['cross_resource']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+
+      - name: Tie the level manifest to the report it was written from
+        # Both files come out of one walk, so they cannot disagree about how many levels are grounded, which
+        # refused level holds geometry nothing names, or which archive either of them measured. Skipped rather
+        # than passed when the manifest is not in the tree yet: an absent file is not a checked file.
+        run: |
+          if [ ! -f docs/artifacts/pc_big42_levels.json ]; then
+            echo "no manifest committed yet; docs/artifacts/pc_big42_levels.json comes with the next walk"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json
+          d = json.load(open("docs/artifacts/pc_big42_walk_host.json"))
+          m = json.load(open("docs/artifacts/pc_big42_levels.json"))
+          assert m["tool"] == "pc_big42_levels" and m["schema"] == 1, m.get("tool")
+          assert m["source_sha256"] == d["source_sha256"], "the manifest describes a different archive"
+          assert m["archive_bytes"] == d["source_bytes"], "the manifest's archive size is not the report's"
+          assert m["levels_grounded"] == d["stage_kinds"]["ground"]["wow"], (m["levels_grounded"], d["stage_kinds"])
+          assert len(m["levels"]) == m["levels_grounded"], "the grounded count is not the grounded rows"
+          assert len(m["refused"]) == m["levels_refused"], "the refused count is not the refused rows"
+          naming = d["geometry_naming"]
+          assert naming["levels_refused"] == sum(1 for r in m["refused"] if r["stage"] == "geometry"), naming
+          unnamed = sum(1 for r in m["refused"]
+                        if r.get("geometry_records_here", 0) > r.get("geometry_records_named_here", 0))
+          assert unnamed == naming["levels_with_unnamed_geometry_records"], (unnamed, naming)
+          print(f"manifest ok: {m['levels_grounded']} grounded levels, {unnamed} of {len(m['refused'])} "
+                "refused ones holding geometry no GAO names")
+          PY
 
       - name: Run Python archive reader tests
         run: |

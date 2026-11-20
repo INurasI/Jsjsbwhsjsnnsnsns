@@ -10,6 +10,7 @@
 #include <limits>
 #include <new>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace tmnt::resources {
 namespace {
@@ -284,6 +285,9 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             textureCandidatesByTextureKey.emplace(textureKey, candidateInfo);
             return candidateInfo;
         };
+        // Which geometry keys some version-13 GAO in this resource actually asks for. Collected
+        // during the loop and only read after it, because "named" is a property of the whole record set.
+        std::unordered_set<uint32_t> namedGeometryKeys;
         for (const auto& objectEntry : entries) {
             if (objectEntry.type != kGaoType || objectEntry.payloadSize < kGaoHeaderBytes) continue;
             const uint8_t* object = decodedEntries + objectEntry.payloadOffset;
@@ -307,6 +311,7 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                 ++diagnostics.gaoWithoutGeometryLink;
                 continue;
             }
+            namedGeometryKeys.insert(geometryKey);
             if (materialKey == 0) {
                 ++diagnostics.gaoWithoutMaterialLink;
                 continue;
@@ -410,6 +415,15 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             }
             ++diagnostics.renderedObjects;
             diagnostics.geometryOpaqueTailBytes += geometryDiagnostics.opaqueTailBytes;
+        }
+        // The counts that tell "this level's geometry lives in another file" apart from "this level holds
+        // geometry that no GAO asks for". A refused level with unnamed type-1 records here is a naming
+        // question, not a cross-resource one, and only the archive can say which it is — so the reader says
+        // it rather than the walk guessing at the record stream a second time.
+        for (const auto& entry : entries) {
+            if (entry.type != TmntPcGeometryReader::kPayloadType) continue;
+            ++diagnostics.geometryRecordsHere;
+            if (namedGeometryKeys.count(entry.key) != 0) ++diagnostics.geometryRecordsNamedHere;
         }
     } catch (const std::bad_alloc&) {
         return fail("PC static scene allocation failed");

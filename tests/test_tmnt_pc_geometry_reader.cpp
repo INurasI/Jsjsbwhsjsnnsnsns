@@ -241,6 +241,11 @@ static void testScene() {
     assert(mesh.vertices.empty());
     assert(diagnostics.linkedObjects == 0);
     assert(diagnostics.fileEntries == 3);
+    // What the ambiguity is *not*: both records here carry the key the GAO names, so the level is not short
+    // of a name, it is short of a tie-breaker. The archive walk reports these two counts per refused level,
+    // and the fixture has to be able to tell the two shapes apart.
+    assert(diagnostics.geometryRecordsHere == 2);
+    assert(diagnostics.geometryRecordsNamedHere == 2);
 
     // Material keys can be global and absent from this one FileEntry stream;
     // they must not prevent a directly resolved geometry preview.
@@ -302,6 +307,10 @@ static void testSceneExternal() {
     // The count that classifies a refusal: this stream genuinely did not contain the key. Without it the
     // bucket would also collect GAOs whose link bytes were never readable, which is what the real archive
     // turned up on the first cross-resource run.
+    // Nothing in the level's own stream is unnamed, because nothing in it is geometry: the bytes are in
+    // another resource, which is the fact that makes this level a cross-resource case and not a naming one.
+    assert(diagnostics.geometryRecordsHere == 0);
+    assert(diagnostics.geometryRecordsNamedHere == 0);
     assert(diagnostics.geometryKeyMissingHere == 1);
     assert(diagnostics.externalRecordsRefused == 0);
     assert(diagnostics.externalBytes == geometry.size());

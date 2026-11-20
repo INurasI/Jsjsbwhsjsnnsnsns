@@ -384,16 +384,72 @@ def check_walk_host(r, fail):
                 totals.get("largest_ground_triangles", 0) > bounds.get("ground_max_triangles", 0)):
             fail("no level reports truncation, yet the biggest ground set is above the budget: one of the two "
                  "numbers is wrong, and the budget is where a player's floor gets cut off")
+    naming = r.get("geometry_naming", {})
+    if naming:
+        if naming.get("levels_with_unnamed_geometry_records", 0) > naming.get("levels_refused", 0):
+            fail(f"{naming.get('levels_with_unnamed_geometry_records')} refused levels are said to hold "
+                 f"unnamed geometry against only {naming.get('levels_refused')} refused levels: the naming "
+                 "count is a subset of the refusals, never a population of its own")
+        if naming.get("refused_levels_geometry_records_named", 0) > naming.get("refused_levels_geometry_records_here", 0):
+            fail("the refused levels name more geometry records than they hold")
+        if naming.get("levels_refused", 0) > r.get("wow_named_entries", 0):
+            fail(f"{naming.get('levels_refused')} refused levels against {r.get('wow_named_entries')} "
+                 "`_wow` entries in the archive")
+        # The whole point of the counter: it has to be able to say zero, and a report that says every refused
+        # level holds unnamed geometry describes a format nobody would ship links in.
+        if naming.get("levels_refused", 0) and \
+                naming.get("levels_with_unnamed_geometry_records", 0) == naming.get("levels_refused", 0) and \
+                naming.get("refused_levels_geometry_records_named", 1) == 0:
+            fail("every refused level holds geometry no GAO names and none of it is named: that is a reader "
+                 "that never reads its own links, not a format finding")
     sha = r.get("source_sha256")
     if sha and (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
         fail(f"source_sha256 is not a lowercase sha256 hex digest ({sha[:12]}…); the report must name the "
              "bytes it measured or say nothing")
 
 
+def check_levels_manifest(m, fail):
+    """Shape of the level manifest the app's picker is generated from.
+
+    The same walk writes the manifest and the report, so the manifest can only be wrong by disagreeing with
+    itself: a count that does not match its own array, one archive index listed twice, a level listed as both
+    grounded and refused, or a refused row whose naming numbers are impossible. Every one of those puts a
+    level in the app's list that the decoder refuses, which is the exact class of claim this checker exists to
+    make expensive.
+    """
+    levels, refused = m.get("levels", []), m.get("refused", [])
+    if len(levels) != m.get("levels_grounded", -1):
+        fail(f"{len(levels)} grounded rows against a count of {m.get('levels_grounded')}: the count is what a "
+             "reader quotes, so it has to be the rows")
+    if len(refused) != m.get("levels_refused", -1):
+        fail(f"{len(refused)} refused rows against a count of {m.get('levels_refused')}")
+    indexes = [row.get("index") for row in levels + refused]
+    if len(set(indexes)) != len(indexes):
+        fail("an archive index appears twice in the manifest; the picker would offer one level as two")
+    for row in levels + refused:
+        name = str(row.get("name", ""))
+        if "_wow" not in name or not name.endswith(".bin"):
+            fail(f"`{name}` is in the level manifest without being a `_wow` `.bin` resource")
+    for row in levels:
+        if row.get("triangles", 0) <= 0:
+            fail(f"`{row.get('name')}` is advertised as grounded with {row.get('triangles')} triangles")
+        if row.get("index") is None:
+            fail("a grounded level with no archive index cannot be loaded by anything")
+    for row in refused:
+        if row.get("stage") == "ground":
+            fail(f"`{row.get('name')}` is listed as refused and as grounded")
+        if row.get("geometry_records_named_here", 0) > row.get("geometry_records_here", 0):
+            fail(f"`{row.get('name')}` names more geometry records than it holds")
+    if m.get("archive_bytes", 0) <= 0:
+        fail("the manifest does not say which archive it describes, so no device can tell whether it applies")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
                 ("units_selected", "per_target", "units_clean_on_every_target")),
+               ("pc_big42_levels", check_levels_manifest,
+                ("levels_grounded", "levels_refused", "levels", "refused")),
                ("pc_big42_walk_host", check_walk_host,
                 ("entries_listed", "stages", "previous_bounds_would_have_rejected"))]
 

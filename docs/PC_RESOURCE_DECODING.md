@@ -511,6 +511,37 @@ this:
   been shown to carry. That is a question for a probe that dumps one of the 8 levels' holding resources and
   lists its records — what order, what counts, whether one is flagged — not for another counter, and until it
   answers, the resolver stays unattached and coverage stays 269 of 748.
+  * The probe ran, on data the phone itself produced rather than on a fixture. A single captured resource
+    (`tmnt-bf-entry-13.bin`, 485 376 bytes, BIG v42 entry 13 as read off the device) is accepted by the shipped
+    `TmntPcResourceDecoder` once its capture's own 4-byte stored-size prefix is skipped — that prefix is
+    `0x000767fc` = 485 372, the rest of the file — and returns 919 879 decoded bytes in 8 chunks that
+    `TmntPcFileEntryReader` accepts as exactly 419 tiled records. So the app's read path is confirmed end to
+    end against bytes taken out of the real archive, and the framing it assumes for *records* is the framing the
+    device's own dump presents.
+  * What that resource contains answers one adjacent question and asks a new one. It holds 77 version-13 `.gao`
+    records, 73 of which name a geometry key that resolves to a type-1 record *in the same stream* — and the
+    reader refused all 73, correctly: those records are skinned actor meshes, whose words at +32/+36 are
+    `0xF0CEFACE` and `1` (the element-data marker documented for the PS2 layout in `PS2_RESEARCH.md`) rather
+    than a group count and `metadata == 0`. The refusal is the format's, not a bound's. Two gaos do resolve to
+    static-looking records, and their geometry and material keys are consecutive (`Weapon_BlackGator.gao` →
+    `0x2a003359`, `0x2a00335a`), which is the best local evidence available that the link offset
+    `nameBytes + 122` (plus 24 when the extended-link flag is set) is read at the right place — so the 54-level
+    bucket of "records too short to name a link" is not an off-by-N in that formula, at least not one this
+    sample can show.
+  * The gap's remaining shape is now instrumented instead of argued. `TmntPcSceneReader` reports
+    `geometryRecordsHere` / `geometryRecordsNamedHere` — how many type-1 records a resource holds and how many
+    at least one version-13 GAO names — and the walk sums them over the refused levels in `geometry_naming`.
+    Those two numbers are what tell a level whose geometry sits unnamed in its own file from a level whose
+    bytes genuinely live in another resource, and no cross-resource counter can distinguish them, which is why
+    the distinction was previously only inferred from `duplicate_geometry_keys == 0`. `tools/tmnt_pc_big42_walk_host.cpp`'s
+    fixture pins the unnamed shape (3 type-1 records, 0 named) and `tests/test_tmnt_pc_geometry_reader.cpp` pins
+    the opposite one (2 records, 2 named, refused for ambiguity rather than for a missing name), so a report
+    that confuses the two fails a test before it can be quoted.
+  * The same walk now writes `docs/artifacts/pc_big42_levels.json`: every grounded level with the archive index
+    the app loads it by, and every refused `_wow` level with its refusal shape and its two naming counts — in
+    full, not sampled, because a list someone has to cap is a list someone has to trust. Nothing in the app
+    reads that file yet; a picker built from it is the next step, and the tie between manifest and report is
+    checked in `validate` (skipped, not passed, until the first run that produces it).
 
   What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
   calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
