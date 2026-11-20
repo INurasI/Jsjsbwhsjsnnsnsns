@@ -121,7 +121,16 @@ int main() {
         TmntBig42Entry oversized = reread.entries[0];
         oversized.payloadSize = TmntBig42Reader::kMaxResourceBytes + 1;
         assert(!reader.readPayload(oversized, payload, error));
-        assert(payload.empty() && error.find("16 MiB") != std::string::npos);
+        assert(payload.empty());
+        // The message has to carry both numbers. "exceeds the cap" cannot be acted on from a device log,
+        // while `resource is 67108865 stored bytes, above the 67108864 byte materialization budget` says
+        // whether the budget is wrong or the design (streaming) is. Pinning the digits is what stops the
+        // text decaying back into a bare constant name, and it survives the constant being retuned: the
+        // budget moved 16 MiB -> 64 MiB after real levels started failing here, and an assertion on the old
+        // literal would have had to be edited to match rather than telling anyone what happened.
+        assert(error.find(std::to_string(TmntBig42Reader::kMaxResourceBytes)) != std::string::npos);
+        assert(error.find(std::to_string(TmntBig42Reader::kMaxResourceBytes + 1)) != std::string::npos);
+        assert(error.find("streaming is required") != std::string::npos);
         assert(!reader.readPayloadPrefix(reread.entries[0], 1024 * 1024 + 1, prefix, error));
         assert(error.find("1 MiB") != std::string::npos);
     }

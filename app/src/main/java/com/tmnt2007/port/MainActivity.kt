@@ -698,9 +698,9 @@ class MainActivity : ComponentActivity() {
         var visibleEntries = entries
         val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
         fun entryLabel(entry: PcBig42Entry): String {
-            val large = entry.payloadSize > 16L * 1024L * 1024L
+            val large = entry.payloadSize > MAX_PC_RESOURCE_BYTES
             return "#${entry.index}  ${entry.path}  (${formatBytes(entry.payloadSize)})" +
-                if (large) " — больше лимита 16 MiB" else ""
+                if (large) " — больше лимита ${MAX_PC_RESOURCE_BYTES / (1024 * 1024)} MiB" else ""
         }
         fun applyFilter(query: String) {
             val normalized = query.trim().lowercase(Locale.ROOT)
@@ -744,10 +744,12 @@ class MainActivity : ComponentActivity() {
         entry: PcBig42Entry,
         allEntries: List<PcBig42Entry>
     ) {
-        if (entry.payloadSize > 16L * 1024L * 1024L) {
+        if (entry.payloadSize > MAX_PC_RESOURCE_BYTES) {
             AlertDialog.Builder(this)
                 .setTitle("Ресурс слишком большой")
-                .setMessage("Для одного ресурса установлен лимит 16 MiB. Выбери другую запись в списке.")
+                .setMessage("Один ресурс ограничен ${MAX_PC_RESOURCE_BYTES / (1024 * 1024)} MiB — это " +
+                    "бюджет памяти на загрузку, а не свойство формата; целый уровень больше этого размера " +
+                    "потребуется читать блоками. Выбери другую запись в списке.")
                 .setPositiveButton("К списку", null)
                 .show()
         } else if (entry.path.endsWith(".obj", ignoreCase = true)) {
@@ -2297,6 +2299,9 @@ class MainActivity : ComponentActivity() {
         private val INSTALLSHIELD_CAB_NAME = Regex("data\\d+\\.cab", RegexOption.IGNORE_CASE)
         private const val NATIVE_SCAN_BATCH_SIZE = 128
         private const val MAX_FOLDER_PROBES = 1024
+        // Must equal TmntBig42Reader::kMaxResourceBytes: the UI refusing a resource the native side would
+        // happily read is a difference of opinion, and it looks like the format being unsupported.
+        private const val MAX_PC_RESOURCE_BYTES = 64L * 1024L * 1024L
         private const val MAX_FOLDER_PROBE_BYTES = 16L * 1024L * 1024L
         private const val MAX_PE_PREFIX_BYTES = 1024 * 1024
         private const val MAX_PRIMARY_PE_PREFIX_BYTES = 8 * 1024 * 1024

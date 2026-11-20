@@ -285,7 +285,10 @@ bool TmntBig42Reader::readPayload(const TmntBig42Entry& entry, std::vector<uint8
     if (!opened_) { error = "archive is not open"; return false; }
     if (!entry.dataRangeValid) { error = "resource data range was not validated"; return false; }
     if (entry.payloadSize > kMaxResourceBytes) {
-        error = "resource exceeds 16 MiB materialization cap; streaming is required";
+        // Name the size that was asked for, not the constant: "exceeds the cap" cannot be acted on, while
+        // "this resource is 91 MiB" says whether the budget is wrong or the design (streaming) is.
+        error = "resource is " + std::to_string(entry.payloadSize) + " stored bytes, above the " +
+                std::to_string(kMaxResourceBytes) + " byte materialization budget; streaming is required";
         return false;
     }
 

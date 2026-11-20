@@ -3,14 +3,28 @@
 #include "../vendor/lzokay/lzokay.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <new>
+#include <string>
 
 namespace tmnt::resources {
 namespace {
 uint32_t readLe32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
            (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+// A rejection that quotes the header it rejected. Every bound in this file is an observation about a corpus
+// rather than a rule of the container, so when one fires the only useful thing a log can carry is the pair
+// of numbers that violated it: `block 4 declares 1048576 from 1048577 stored` distinguishes a bigger block
+// from a misparsed offset, and the device cannot be re-run on a hunch.
+std::string blockText(size_t index, uint32_t decodedBytes, uint32_t storedBytes,
+                      const std::string& tail) {
+    char lead[128];
+    const int written = std::snprintf(lead, sizeof lead, "PC resource block %zu declares %u decoded bytes "
+                                                         "and %u stored bytes,", index, decodedBytes,
+                                      storedBytes);
+    return written > 0 ? std::string(lead) + tail : "PC resource block rejected," + tail;
 }
 }
 
@@ -24,7 +38,7 @@ bool TmntPcResourceDecoder::decode(const uint8_t* input, size_t inputBytes,
     opaqueTail.clear();
     stats = TmntPcDecodeStats{};
     error.clear();
-    const auto fail = [&](const char* message) {
+    const auto fail = [&](const std::string& message) {
         decoded.clear();
         opaqueTail.clear();
         stats = TmntPcDecodeStats{};
@@ -33,7 +47,10 @@ bool TmntPcResourceDecoder::decode(const uint8_t* input, size_t inputBytes,
     };
 
     if (!input || inputBytes < 8) return fail("PC resource is shorter than one block header");
-    if (inputBytes > kMaxStoredBytes) return fail("PC resource exceeds the stored-byte limit");
+    if (inputBytes > kMaxStoredBytes) {
+        return fail("PC resource is " + std::to_string(inputBytes) + " stored bytes, above the " +
+                    std::to_string(kMaxStoredBytes) + " byte per-resource budget");
+    }
     if (maxDecodedBytes == 0) return fail("decoded-byte limit must be positive");
 
     maxDecodedBytes = std::min(maxDecodedBytes, kDefaultMaxDecodedBytes);
@@ -52,11 +69,29 @@ bool TmntPcResourceDecoder::decode(const uint8_t* input, size_t inputBytes,
                 return true;
             }
             if (decodedBytes == 0 || storedBytes == 0) return fail("PC resource has a half-empty block size pair");
-            if (decodedBytes > kChunkBytes) return fail("PC resource block exceeds the observed 128 KiB output limit");
+            if (decodedBytes > kChunkBytes) {
+                // Out-of-envelope but decodable: accept it under the same checks and count it. The old code
+                // rejected the whole resource here, which is how a real level became an error line instead
+                // of a floor.
+                if (decodedBytes > kMaxOversizedBlockBytes) {
+                    return fail(blockText(stats.chunkCount, decodedBytes, storedBytes,
+                                          " above the " + std::to_string(kMaxOversizedBlockBytes) +
+                                          " byte ceiling for blocks outside the observed 128 KiB envelope"));
+                }
+                ++stats.oversizedBlockCount;
+            }
             if (storedBytes > inputBytes - pos) return fail("PC resource block extends beyond the stored resource");
             if (decoded.size() > maxDecodedBytes ||
-                decodedBytes > maxDecodedBytes - decoded.size()) return fail("PC resource exceeds the decoded-byte limit");
-            if (stats.chunkCount >= kMaxChunks) return fail("PC resource exceeds the block-count limit");
+                decodedBytes > maxDecodedBytes - decoded.size()) {
+                return fail(blockText(stats.chunkCount, decodedBytes, storedBytes,
+                                      " would exceed the " + std::to_string(maxDecodedBytes) +
+                                      " byte output budget at " + std::to_string(decoded.size() + decodedBytes) +
+                                      " cumulative bytes"));
+            }
+            if (stats.chunkCount >= kMaxChunks) {
+                return fail("PC resource needs more than the " + std::to_string(kMaxChunks) +
+                            " block limit (block " + std::to_string(stats.chunkCount) + ")");
+            }
 
             const size_t outputOffset = decoded.size();
             decoded.resize(outputOffset + decodedBytes);

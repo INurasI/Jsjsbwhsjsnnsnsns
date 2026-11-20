@@ -1696,6 +1696,7 @@ namespace {
 bool decodePcBig42StaticMesh(jint fd, jlong size, jint entryIndex,
                              tmnt::resources::ObjMesh& candidate,
                              tmnt::resources::TmntPcSceneDiagnostics& sceneStats,
+                             size_t& oversizedBlocks,
                              std::string& error) {
     if (entryIndex < 0) { error = "invalid entry index."; return false; }
     tmnt::resources::TmntBig42Reader archive;
@@ -1717,12 +1718,17 @@ bool decodePcBig42StaticMesh(jint fd, jlong size, jint entryIndex,
     if (!archive.readPayload(entry, stored, error)) return false;
     tmnt::resources::TmntPcDecodeStats decodeStats;
     tmnt::resources::TmntPcResourceDecoder decoder;
-    constexpr size_t kMaxPcPreviewDecodedBytes = 32u * 1024u * 1024u;
+    // One budget for one load, stated once: the stored side is TmntBig42Reader::kMaxResourceBytes and this
+    // is the expanded side, so a caller cannot end up with a reader that accepts a resource the decoder
+    // then refuses (which is what the 32 MiB figure against a 64 MiB store did: half the levels were
+    // rejected in the middle of a load rather than at the door).
+    constexpr size_t kMaxPcPreviewDecodedBytes = 64u * 1024u * 1024u;
     if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
                         kMaxPcPreviewDecodedBytes)) {
         error = "bounded resource decode: " + error;
         return false;
     }
+    oversizedBlocks = decodeStats.oversizedBlockCount;
     tmnt::resources::TmntPcSceneReader sceneReader;
     return sceneReader.decodeStaticGeometry(decoded.data(), decoded.size(), candidate, sceneStats, error);
 }
@@ -1743,7 +1749,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
         tmnt::resources::ObjMesh candidate;
         tmnt::resources::TmntPcSceneDiagnostics sceneStats;
         std::string error;
-        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats, error))
+        size_t oversizedBlocks = 0;
+        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats,
+                                    oversizedBlocks, error))
             return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
 
         std::lock_guard<std::mutex> lock(g_gameMutex);
@@ -1775,6 +1783,10 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
                 << sceneStats.retainedTextureIndexBytes << " index bytes)."
                 << " Diagnostic texture rendering is enabled; palette channel order is unverified (tap the top-left mode button to cycle)."
                 << " Animation, visibility, world logic and gameplay are not loaded.";
+        if (oversizedBlocks) {
+            message << " " << oversizedBlocks << " stored block(s) were larger than the 128 KiB envelope "
+                    << "the corpus validated, so this resource's framing is only partly observed." << " ";
+        }
         return env->NewStringUTF(message.str().c_str());
     } catch (const std::exception& exc) {
         return env->NewStringUTF(("PC scene preview failed safely: " + std::string(exc.what())).c_str());
@@ -1795,7 +1807,9 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42SceneWalkable(JNIEnv* env, 
         tmnt::resources::ObjMesh candidate;
         tmnt::resources::TmntPcSceneDiagnostics sceneStats;
         std::string error;
-        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats, error))
+        size_t oversizedBlocks = 0;
+        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats,
+                                    oversizedBlocks, error))
             return env->NewStringUTF(("PC walkable level failed: " + error).c_str());
 
         // The PC stream's up axis is not recorded in anything decoded so far, so the geometry is asked
@@ -1849,6 +1863,10 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42SceneWalkable(JNIEnv* env, 
         } else {
             message << ". No floor cell was found, so the player starts at the origin with no decoded"
                     << " surface under them and will fall.";
+        }
+        if (oversizedBlocks) {
+            message << " " << oversizedBlocks << " stored block(s) were larger than the 128 KiB envelope the"
+                    << " corpus validated, so part of this level was decoded outside the observed framing.";
         }
         message << " The body is a placeholder box, not a turtle. Level geometry is drawn two-sided because"
                 << " the source winding convention is unverified. Materials, textures, walls, ceilings,"

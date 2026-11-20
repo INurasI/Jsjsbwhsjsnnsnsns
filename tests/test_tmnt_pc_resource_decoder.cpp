@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <string>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -35,6 +36,16 @@ void appendBlock(std::vector<uint8_t>& stream, const std::vector<uint8_t>& decod
     put32(stream, static_cast<uint32_t>(decoded.size()));
     put32(stream, static_cast<uint32_t>(stored.size()));
     stream.insert(stream.end(), stored.begin(), stored.end());
+}
+
+// Decode and hand back the stats as well, so a test can assert what was *counted* and not only that the
+// call returned. `reject` cannot express "accepted, but flagged", which is the whole point of the
+// oversized-block path.
+bool accept(TmntPcResourceDecoder& decoder, const std::vector<uint8_t>& stream,
+            std::vector<uint8_t>& decoded, TmntPcDecodeStats& stats, std::string& error,
+            size_t maxDecoded = TmntPcResourceDecoder::kDefaultMaxDecodedBytes) {
+    std::vector<uint8_t> tail;
+    return decoder.decode(stream.data(), stream.size(), decoded, tail, stats, error, maxDecoded);
 }
 
 bool reject(const std::vector<uint8_t>& stream, std::string& error,
@@ -80,6 +91,57 @@ int main() {
     assert(stats.verbatimChunkCount == 1);
     assert(stats.decodedBytes == expected.size());
     assert(stats.opaqueTailBytes == opaque.size());
+    // The corpus framing must not be relabelled as an exception: 128 KiB blocks are inside the envelope,
+    // so the counter has to read zero here even though the final block is 337 bytes.
+    assert(stats.oversizedBlockCount == 0);
+
+    // --- a block outside the observed envelope: accepted, decoded, and counted -------------------------
+    // This is the case a real device produced on 2026-11-20. Rejecting the whole resource for it turned
+    // two levels into an error line; the fix is to hold the block to the same exact-consumption rule and
+    // report that it was not the validated framing.
+    {
+        std::vector<uint8_t> big(TmntPcResourceDecoder::kChunkBytes * 8, 0);
+        for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>((i / 11) % 7);
+        std::vector<uint8_t> stream;
+        appendBlock(stream, big, false);                     // verbatim: stored == decoded == 1 MiB
+        std::vector<uint8_t> out;
+        TmntPcDecodeStats st;
+        std::string err;
+        assert(accept(decoder, stream, out, st, err));
+        assert(out == big);
+        assert(st.chunkCount == 1 && st.verbatimChunkCount == 1);
+        assert(st.oversizedBlockCount == 1);
+        assert(st.decodedBytes == big.size());
+        // compressible, so the LZO path (not just memcpy) is exercised above the envelope too
+        std::vector<uint8_t> packed;
+        appendBlock(packed, big, true);
+        std::vector<uint8_t> out2;
+        TmntPcDecodeStats st2;
+        assert(accept(decoder, packed, out2, st2, err));
+        assert(out2 == big && st2.compressedChunkCount == 1 && st2.oversizedBlockCount == 1);
+        // and a declared output that lies by one byte is still fatal: the count buys nothing away
+        std::vector<uint8_t> liar = packed;
+        const uint32_t lie = static_cast<uint32_t>(big.size() + 1);   // this file's put32 appends, so patch in place
+        for (int i = 0; i < 4; ++i) liar[static_cast<size_t>(i)] = static_cast<uint8_t>(lie >> (8 * i));
+        std::vector<uint8_t> out3;
+        TmntPcDecodeStats st3;
+        assert(reject(liar, err));
+        assert(err.find("LZO1X") != std::string::npos);
+    }
+
+    // --- past the ceiling: rejected, with the numbers that explain it ---------------------------------
+    {
+        std::vector<uint8_t> stream;
+        put32(stream, static_cast<uint32_t>(TmntPcResourceDecoder::kMaxOversizedBlockBytes + 1));
+        put32(stream, 4);
+        stream.insert(stream.end(), {1, 2, 3, 4});
+        std::string err2;
+        assert(reject(stream, err2));
+        assert(err2.find("ceiling") != std::string::npos);
+        assert(err2.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes)) != std::string::npos);
+        assert(err2.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes + 1)) != std::string::npos);
+        assert(err2.find("block 0") != std::string::npos);
+    }
 
     std::vector<uint8_t> malformed{1, 2, 3};
     assert(reject(malformed, error));
@@ -88,6 +150,10 @@ int main() {
     malformed.clear(); put32(malformed, 1); put32(malformed, 0); assert(reject(malformed, error));
     malformed.clear(); put32(malformed, TmntPcResourceDecoder::kChunkBytes + 1); put32(malformed, 1); put32(malformed, 0);
     assert(reject(malformed, error));
+    // Still rejected after the relaxation, but for the honest reason: the block is inside the ceiling and
+    // its 1 stored byte cannot produce 128 KiB + 1 of output. If this ever fails on "ceiling" instead, the
+    // exactness check has been moved behind the bound and the bound is doing the format's work again.
+    assert(error.find("ceiling") == std::string::npos);
     malformed.clear(); put32(malformed, 1024); put32(malformed, 1024); malformed.push_back(0x01);
     assert(reject(malformed, error));
     malformed.clear(); put32(malformed, 128); put32(malformed, 1); malformed.push_back(0xff);
