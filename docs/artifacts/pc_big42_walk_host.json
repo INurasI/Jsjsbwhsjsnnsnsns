@@ -59,6 +59,7 @@
     "levels_recoverable_by_file_link_rule": 8,
     "unique_holder_without_that_record_type": 225,
     "that_type_held_under_another_key": 111,
+    "that_type_unique_in_its_holder": 28,
     "resources_unusable": 0,
     "cap_refusals": 0,
     "key_map_keys": 108128,
