@@ -24,6 +24,29 @@ enum TmntPcColorSectionVerdict : uint32_t {
 };
 
 /**
+ * The step a probe reached before it ended. Each probe walks the body in this order, and the stage it
+ * reports is the last step it *entered*: a probe that fails a bounds check at the group table reports
+ * `kStageGroupTable`, and an accepted probe reports `kStageAccepted`. Where the verdict says what was
+ * wrong, the stage says how far the walk got, which is what separates a record whose header counts are
+ * wrong (it stops at the first bounds check) from one whose layout is right until a late value check.
+ */
+enum TmntPcColorSectionStage : uint32_t {
+    kStageFlag = 0,
+    kStageColourBeforePositions,
+    kStagePositions,
+    kStageNormals,
+    kStageUvs,
+    kStageColourBeforeGroups,
+    kStageGroupTable,
+    kStageGroupValues,
+    kStageFaces,
+    kStageComponents,
+    kStageIndices,
+    kStageAccepted,
+    kStageCount
+};
+
+/**
  * Measured answer to one question about a PC geometry record that the static reader refuses for its
  * colour requirement: does the record's own body carry a per-vertex colour array, and if so, where
  * does it sit and how wide is it?
@@ -47,11 +70,20 @@ struct TmntPcColorSectionLayout {
     static constexpr uint32_t kPlacementBeforeGroups = 1;
     static constexpr uint32_t kPlacementTail = 2;
     static constexpr uint32_t kPlacementCount = 3;
+    // The control: the same body with no colour array at all, read the way the plain geometry reader
+    // would read it, and required to end exactly where the record ends. It is not a colour candidate and
+    // findTmntPcColorSection never considers it; it exists so the census can say how far the record gets
+    // when no array is assumed.
+    static constexpr uint32_t kPlacementNone = 3;
     // Two widths are worth asking about: the colour container downstream holds four floats per vertex
     // and the object reader that feeds it stores three or four, so float3 and float4 are the shape of
     // what a reader could actually use.
     static constexpr uint32_t kStrideCount = 2;
     static constexpr uint32_t kStrides[kStrideCount] = {12, 16};
+    // Census rows: the six colour candidates in placement-major order (placement * 2 + stride), then the
+    // no-array control.
+    static constexpr uint32_t kCandidateRows = 7;
+    static constexpr uint32_t kPlainRow = 6;
 
     uint32_t placement = kPlacementCount;
     uint32_t strideIndex = kStrideCount;
@@ -79,11 +111,13 @@ struct TmntPcColorSectionLayout {
     // inside the UV array when the record declares one.
     bool indicesInRange = false;
     uint32_t verdict = kColorSectionNotProbeable;
+    uint32_t stage = kStageFlag;
 };
 
 /**
- * Probes one candidate: `bytesPerVertex` (12 or 16) at `placement`. Fills `out` with what the record
- * said about that candidate and returns whether it is accepted.
+ * Probes one candidate: `bytesPerVertex` (12 or 16) at `placement`, or no array at all for
+ * `TmntPcColorSectionLayout::kPlacementNone`. Fills `out` with what the record said about that candidate
+ * and returns whether it is accepted.
  */
 bool probeTmntPcColorSection(const uint8_t* data, size_t size,
                              uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
@@ -100,12 +134,14 @@ bool findTmntPcColorSection(const uint8_t* data, size_t size,
                             TmntPcColorSectionLayout& out, uint32_t& candidates);
 
 /**
- * The six probes counted, not decided. `verdicts` is per candidate (six per record, so the total is
- * 6 x records), because "why did it not fit" is the question a refusal count leaves open. `tailWidths` is
- * the width census: the bytes left after the face table, divided by the record's own vertex count, one
- * record per bucket. Bucket 0 means nothing is left; `kWidthNotWhole` means what is left is not a whole
- * number of bytes per vertex, or more than 30 of them; `kWidthNotReached` means the candidate stopped
- * before the face table. The buckets partition the records, so their sum is the probed count exactly.
+ * The probes counted, not decided. `verdicts` is per colour candidate (six per record, so the total is
+ * 6 x records), because "why did it not fit" is the question a refusal count leaves open. `stages` is
+ * the same six candidates plus the no-array control, one row each, with the step each one reached: a row
+ * sums to the probed count, and the colour rows' `kStageAccepted` total is the accepted verdict count.
+ * `tailWidths` is the width census: the bytes left after the face table, divided by the record's own
+ * vertex count, one record per bucket. Bucket 0 means nothing is left; `kWidthNotWhole` means what is
+ * left is not a whole number of bytes per vertex, or more than 30 of them; `kWidthNotReached` means the
+ * candidate stopped before the face table. The buckets partition the records.
  */
 struct TmntPcColorSectionCensus {
     static constexpr uint32_t kWidthNotWhole = 31;
@@ -114,12 +150,13 @@ struct TmntPcColorSectionCensus {
 
     uint64_t records = 0;
     uint64_t verdicts[kColorSectionVerdictCount] = {};
+    uint64_t stages[TmntPcColorSectionLayout::kCandidateRows][kStageCount] = {};
     uint64_t tailWidths[kWidthBuckets] = {};
     uint64_t accepted = 0;
     uint64_t ambiguous = 0;
 };
 
-/** Runs the six probes over one record and counts what each said. Decides nothing. */
+/** Runs the six colour probes and the no-array control over one record and counts what each said. */
 void measureTmntPcColorSection(const uint8_t* data, size_t size,
                                uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
                                TmntPcColorSectionCensus& census);

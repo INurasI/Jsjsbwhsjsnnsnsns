@@ -624,6 +624,47 @@ def check_walk_host(r, fail):
                             fail(f"{census_key[prefix]} counts {verdicts.get('accepted', 0)} accepted verdicts, "
                                  f"fewer than the {acc} accepted records plus two for each of {amb} ambiguous "
                                  "records")
+                # The stage census (schema 16): each candidate row records the last step its probe entered, so
+                # every row must total the probed count, and the steps that only one verdict can come from must
+                # agree with that verdict across the six colour rows. The no-array control is a row of its own and
+                # is not a colour candidate, so it is held to the probed count only.
+                if r.get("schema", 1) >= 16 and census_key[prefix] in r and "stages" not in r[census_key[prefix]]:
+                    fail(f"schema 16 reports the stage of every probe and {census_key[prefix]} has no stages block")
+                elif r.get("schema", 1) >= 16 and census is not None and "stages" in census:
+                    stages = census["stages"]
+                    rows = ("before_positions_12", "before_positions_16", "before_groups_12", "before_groups_16",
+                            "tail_12", "tail_16", "no_colour_array")
+                    names = ("flag", "colour_before_positions", "positions", "normals", "uvs",
+                             "colour_before_groups", "group_table", "group_values", "faces", "components",
+                             "indices", "accepted")
+                    for row in stages:
+                        if row not in rows:
+                            fail(f"{census_key[prefix]} stages names row {row!r}, which the probe does not run")
+                    totals = {}
+                    for row in rows:
+                        cell = stages.get(row, {})
+                        for name in cell:
+                            if name not in names:
+                                fail(f"{census_key[prefix]} stages.{row} names step {name!r}, which the probe does not have")
+                            totals[(row, name)] = cell[name]
+                        got = sum(cell.values())
+                        if got != probed:
+                            fail(f"{census_key[prefix]} stages.{row} sums to {got} against {probed} probed records: "
+                                 "every probe ends at exactly one step")
+                    colour = [row for row in rows[:6]]
+                    def col(name):
+                        return sum(stages.get(row, {}).get(name, 0) for row in colour)
+                    verdicts = census.get("verdicts", {})
+                    for step, verdict_names, label in (
+                            ("accepted", ("accepted",), "accepted verdicts"),
+                            ("group_values", ("group_table_invalid",), "group_table_invalid verdicts"),
+                            ("components", ("coordinates_not_finite", "colors_out_of_range"),
+                             "coordinate and colour verdicts"),
+                            ("indices", ("face_indices_out_of_range",), "face_indices_out_of_range verdicts")):
+                        want = sum(verdicts.get(v, 0) for v in verdict_names)
+                        if col(step) != want:
+                            fail(f"{census_key[prefix]} stages put {col(step)} probes at {step!r}, against {want} "
+                                 f"{label}: the step a probe ends at and the verdict it gets are one fact, counted twice")
                 alone = r.get(prefix + "reject_alone")
                 if alone is not None and probed > alone.get("colors", 0):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the {alone.get('colors', 0)} "

@@ -38,57 +38,67 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
                              uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
                              uint32_t bytesPerVertex, uint32_t placement,
                              TmntPcColorSectionLayout& out) {
-    out = TmntPcColorSectionLayout{};
+    using L = TmntPcColorSectionLayout;
+    out = L{};
     out.placement = placement;
-    out.strideIndex = strideIndexOf(bytesPerVertex);
-    const bool usable = out.strideIndex < TmntPcColorSectionLayout::kStrideCount &&
-                        placement < TmntPcColorSectionLayout::kPlacementCount;
+    const bool plain = placement == L::kPlacementNone;
+    out.strideIndex = plain ? 0 : strideIndexOf(bytesPerVertex);
+    const bool usable = plain || (out.strideIndex < L::kStrideCount && placement < L::kPlacementCount);
     if (!data || !usable || vertexCount == 0 || vertexCount > kMaxProbeVertices ||
         groupCount == 0 || groupCount > kMaxProbeGroups || uvCount > kMaxProbeVertices ||
         size < kBodyStart) {
         out.verdict = kColorSectionNotProbeable;
+        out.stage = kStageFlag;
         return false;
     }
-    out.bytesPerVertex = bytesPerVertex;
-    out.components = bytesPerVertex / kFloatBytes;
+    // The control carries no array, so it has no width either; a colour candidate carries its own.
+    const uint32_t width = plain ? 0u : bytesPerVertex;
+    out.bytesPerVertex = width;
+    out.components = width / kFloatBytes;
 
     // Every offset below is derived from the record's declared counts and the candidate, so a
     // candidate that names the wrong place or the wrong width moves the group table off the group
     // table — which is what makes the structural checks below able to tell candidates apart.
-    const uint64_t colorBytes = uint64_t(vertexCount) * bytesPerVertex;
+    const uint64_t colorBytes = uint64_t(vertexCount) * width;
     const auto inBounds = [&](uint64_t at, uint64_t bytes) {
         return at <= size && bytes <= size - at;
     };
     uint64_t at = kBodyStart;
     const uint32_t normalFlag = readLe32(data + 40);
-    if (normalFlag > 1) { out.verdict = kColorSectionNotProbeable; return false; }
+    if (normalFlag > 1) { out.verdict = kColorSectionNotProbeable; out.stage = kStageFlag; return false; }
     out.normalSectionPresent = normalFlag != 0;
 
     uint64_t colorAt = 0;
-    if (placement == TmntPcColorSectionLayout::kPlacementBeforePositions) {
+    if (placement == L::kPlacementBeforePositions) {
+        out.stage = kStageColourBeforePositions;
         colorAt = at;
         if (!inBounds(at, colorBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
         at += colorBytes;
     }
     const uint64_t positionAt = at;
     const uint64_t positionBytes = uint64_t(vertexCount) * 3 * kFloatBytes;
+    out.stage = kStagePositions;
     if (!inBounds(at, positionBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
     at += positionBytes;
     const uint64_t normalAt = out.normalSectionPresent ? at : 0;
     if (out.normalSectionPresent) {
+        out.stage = kStageNormals;
         if (!inBounds(at, positionBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
         at += positionBytes;
     }
     const uint64_t uvAt = at;
     const uint64_t uvBytes = uint64_t(uvCount) * 2 * kFloatBytes;
+    out.stage = kStageUvs;
     if (!inBounds(at, uvBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
     at += uvBytes;
-    if (placement == TmntPcColorSectionLayout::kPlacementBeforeGroups) {
+    if (placement == L::kPlacementBeforeGroups) {
+        out.stage = kStageColourBeforeGroups;
         colorAt = at;
         if (!inBounds(at, colorBytes)) { out.verdict = kColorSectionBodyOutOfBounds; return false; }
         at += colorBytes;
     }
     const uint64_t groupAt = at;
+    out.stage = kStageGroupTable;
     if (!inBounds(at, uint64_t(groupCount) * 8)) {
         out.verdict = kColorSectionBodyOutOfBounds;
         return false;
@@ -98,6 +108,7 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
     // The face table's length is not in the header — it follows from the group counts, which is why a
     // candidate that misplaces the array usually shows up here as a nonsense group table.
     uint64_t triangles = 0;
+    out.stage = kStageGroupValues;
     for (uint32_t group = 0; group < groupCount; ++group) {
         const uint64_t entry = groupAt + uint64_t(group) * 8;
         const uint32_t count = readLe32(data + entry);
@@ -116,12 +127,15 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
 
     const uint64_t faceAt = at;
     const uint64_t faceBytes = triangles * 8 * sizeof(uint16_t);
+    out.stage = kStageFaces;
     if (size >= faceAt + faceBytes) {
         out.tailMeasured = true;
         out.tailBytesAfterFaceTable = size - faceAt - faceBytes;
     }
-    if (placement == TmntPcColorSectionLayout::kPlacementTail) {
-        // In the tail the array has no neighbours to hide behind: it has to be what is left, exactly.
+    if (placement == L::kPlacementTail || plain) {
+        // In the tail the array has no neighbours to hide behind: it has to be what is left, exactly. The
+        // control has to end exactly too, with nothing left over, because that is the reader's own rule
+        // for a record it accepts.
         if (size - faceAt != faceBytes + colorBytes) {
             out.trailingBytes = size - faceAt;
             out.verdict = kColorSectionTrailingBytes;
@@ -144,6 +158,7 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
     out.faceOffset = faceAt;
     out.structureFits = true;
 
+    out.stage = kStageComponents;
     for (uint64_t section = 0; section < 3; ++section) {
         const uint64_t start = section == 0 ? positionAt : section == 1 ? normalAt : uvAt;
         const uint64_t count = section == 2 ? uint64_t(uvCount) * 2
@@ -166,6 +181,7 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
     out.componentsBounded = inRange;
     if (!inRange) { out.verdict = kColorSectionColorsOutOfRange; return false; }
 
+    out.stage = kStageIndices;
     bool indices = true;
     for (uint64_t face = 0; face < triangles && indices; ++face) {
         const uint64_t entry = faceAt + face * 16;
@@ -181,6 +197,7 @@ bool probeTmntPcColorSection(const uint8_t* data, size_t size,
     }
     out.indicesInRange = indices;
     if (!indices) { out.verdict = kColorSectionFaceIndicesOutOfRange; return false; }
+    out.stage = kStageAccepted;
     out.verdict = kColorSectionAccepted;
     return true;
 }
@@ -209,20 +226,23 @@ void measureTmntPcColorSection(const uint8_t* data, size_t size,
                                uint32_t vertexCount, uint32_t uvCount, uint32_t groupCount,
                                TmntPcColorSectionCensus& census) {
     using Census = TmntPcColorSectionCensus;
+    using L = TmntPcColorSectionLayout;
     ++census.records;
     uint32_t accepted = 0;
-    bool tailSeen = false;
-    for (uint32_t placement = 0; placement < TmntPcColorSectionLayout::kPlacementCount; ++placement) {
-        for (uint32_t s = 0; s < TmntPcColorSectionLayout::kStrideCount; ++s) {
+    uint32_t tailRowsRead = 0;
+    for (uint32_t placement = 0; placement < L::kPlacementCount; ++placement) {
+        for (uint32_t s = 0; s < L::kStrideCount; ++s) {
             TmntPcColorSectionLayout probe{};
             probeTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
-                                    TmntPcColorSectionLayout::kStrides[s], placement, probe);
+                                    L::kStrides[s], placement, probe);
+            const uint32_t row = placement * L::kStrideCount + s;
+            ++census.stages[row][probe.stage];
             if (probe.verdict < kColorSectionVerdictCount) ++census.verdicts[probe.verdict];
             if (probe.verdict == kColorSectionAccepted) ++accepted;
             // The leftover after the face table does not depend on the stride (the tail array is read
             // after the face table whatever its width), so one tail candidate says it for both widths.
-            if (placement == TmntPcColorSectionLayout::kPlacementTail && !tailSeen) {
-                tailSeen = true;
+            if (placement == L::kPlacementTail && tailRowsRead == 0) {
+                ++tailRowsRead;
                 uint32_t bucket = Census::kWidthNotReached;
                 if (probe.tailMeasured) {
                     const uint64_t left = probe.tailBytesAfterFaceTable;
@@ -236,6 +256,12 @@ void measureTmntPcColorSection(const uint8_t* data, size_t size,
                 ++census.tailWidths[bucket];
             }
         }
+    }
+    {
+        TmntPcColorSectionLayout plain{};
+        probeTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
+                                L::kStrides[0], L::kPlacementNone, plain);
+        ++census.stages[L::kPlainRow][plain.stage];
     }
     if (accepted == 1) ++census.accepted;
     else if (accepted > 1) ++census.ambiguous;

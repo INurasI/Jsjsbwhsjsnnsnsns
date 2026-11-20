@@ -615,6 +615,31 @@ static void testColorWidthCensus() {
     measureTmntPcColorSection(cut.data(), cut.size(), 3u, 3u, 1u, truncated);
     assert(truncated.tailWidths[Census::kWidthNotReached] == 1);
     assert(truncated.tailWidths[Census::kWidthNotWhole] == 0);
+
+    // The step census. Every row totals the records it was given, once each, and the rows say where each
+    // probe ended. Row 4 is the tail at 12 bytes, row 6 the control with no array. Offsets, for the record
+    // with no opaque tail: header and flag 44, positions 36, UVs 24, groups 8, so the face table starts at
+    // 112; with the 36 tint bytes that is 164 bytes, and the tail candidate's exact fit is 16 + 36 = 52 from 112.
+    const TmntPcColorSectionCensus* censuses[] = {&tinted, &unexplained, &coordinates, &truncated};
+    const uint64_t records[] = {1, 1, 1, 1};
+    for (size_t c = 0; c < 4; ++c)
+        for (uint32_t row = 0; row < TmntPcColorSectionLayout::kCandidateRows; ++row) {
+            uint64_t total = 0;
+            for (uint32_t step = 0; step < kStageCount; ++step) total += censuses[c]->stages[row][step];
+            assert(total == records[c]);
+        }
+    // the tinted record is accepted by the tail at 12 and nothing else, and the control stops at the face
+    // table with 36 bytes it cannot place: the same 36 bytes the width census reads as 12 per vertex
+    assert(tinted.stages[4][kStageAccepted] == 1);
+    assert(tinted.stages[6][kStageFaces] == 1);
+    // with an opaque tail as well, the tail candidate's exact fit fails at the face table
+    assert(unexplained.stages[4][kStageFaces] == 1);
+    assert(unexplained.stages[6][kStageFaces] == 1);
+    // coordinate-range colours get past every structural step and die at the value check
+    assert(coordinates.stages[4][kStageComponents] == 1);
+    // a record cut short fails at the positions it cannot read, for the tail and for the control alike
+    assert(truncated.stages[4][kStagePositions] == 1);
+    assert(truncated.stages[6][kStagePositions] == 1);
 }
 
 int main() {

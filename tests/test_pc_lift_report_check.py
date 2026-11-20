@@ -720,17 +720,23 @@ class InvariantTests(unittest.TestCase):
                  "coordinates_not_finite", "colors_out_of_range", "face_indices_out_of_range")
 
         def empty():
-            return {"verdicts": {n: 0 for n in names}, "tail_widths": {}}
+            return {"verdicts": {n: 0 for n in names}, "tail_widths": {}, "stages": {}}
 
         def m(d):
-            d["schema"] = 15
+            d["schema"] = 16
             d["link_pass_color_census"] = empty()
             d["not_bin_color_census"] = empty()
             d["color_census"] = {
                 "verdicts": {"accepted": 1, "not_probeable": 0, "body_out_of_bounds": 0,
                              "body_out_of_bounds": 4, "trailing_bytes": 1, "coordinates_not_finite": 0,
                              "colors_out_of_range": 0, "face_indices_out_of_range": 0},
-                "tail_widths": {"12": 1}}
+                "tail_widths": {"12": 1},
+                # the same probes, the step each one ended at: tail_12 is accepted; the in-body candidates and the
+                # control reach the face table; tail_16 leaves trailing bytes at the face table
+                "stages": {"before_positions_12": {"faces": 1}, "before_positions_16": {"faces": 1},
+                           "before_groups_12": {"faces": 1}, "before_groups_16": {"faces": 1},
+                           "tail_12": {"accepted": 1}, "tail_16": {"faces": 1},
+                           "no_colour_array": {"faces": 1}}}
             if mutate:
                 mutate(d)
         return self.combination_block(m)
@@ -763,6 +769,35 @@ class InvariantTests(unittest.TestCase):
     def test_a_schema_15_report_with_no_census_block_fails(self):
         _, seen = self.schema15_block(lambda d: d.pop("color_census"))
         self.assertTrue(any("no color_census block" in x for x in seen), seen)
+
+    def test_a_census_whose_probe_steps_do_not_total_the_probed_records_fails(self):
+        # every probe ends at exactly one step, so a row that totals other than the probed count has lost or
+        # doubled a probe
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["stages"]["tail_12"].update({"faces": 1}))
+        self.assertTrue(any("stages.tail_12 sums to 2 against 1 probed" in x for x in seen), seen)
+
+    def test_a_group_step_that_the_verdicts_do_not_show_fails(self):
+        # group_values is the only step that produces group_table_invalid; a probe counted at that step with no
+        # such verdict is one of the two counters being wrong
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["stages"].update({"before_groups_16": {"group_values": 1}}))
+        self.assertTrue(any("probes at 'group_values'" in x for x in seen), seen)
+
+    def test_an_accepted_step_that_the_verdicts_do_not_show_fails(self):
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["verdicts"].update({"accepted": 0, "trailing_bytes": 2}))
+        self.assertTrue(any("probes at 'accepted'" in x for x in seen), seen)
+
+    def test_an_invented_step_name_fails(self):
+        # the probe has a fixed set of steps; a name outside it is a step the probe never walked
+        _, seen = self.schema15_block(
+            lambda d: d["color_census"]["stages"]["tail_12"].update({"accepted": 0, "widths": 1}))
+        self.assertTrue(any("names step 'widths'" in x for x in seen), seen)
+
+    def test_a_schema_16_census_with_no_stages_fails(self):
+        _, seen = self.schema15_block(lambda d: d["color_census"].pop("stages"))
+        self.assertTrue(any("has no stages block" in x for x in seen), seen)
 
     def test_a_schema_14_report_with_no_probe_block_fails(self):
         _, seen = self.combination_block(lambda d: d.pop("color_sections"))

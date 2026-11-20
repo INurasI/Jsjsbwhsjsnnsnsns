@@ -434,10 +434,16 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                                           "scene diagnostics size the width census by hand");
                             static_assert(kColorSectionVerdictCount == 8,
                                           "scene diagnostics size the verdict census by hand");
+                            static_assert(TmntPcColorSectionLayout::kCandidateRows == 7 &&
+                                          kStageCount == 12,
+                                          "scene diagnostics size the stage census by hand");
                             for (uint32_t i = 0; i < 8; ++i)
                                 diagnostics.colorSectionVerdicts[i] += census.verdicts[i];
                             for (uint32_t i = 0; i < 33; ++i)
                                 diagnostics.colorSectionTailWidths[i] += census.tailWidths[i];
+                            for (uint32_t r = 0; r < 7; ++r)
+                                for (uint32_t i = 0; i < 12; ++i)
+                                    diagnostics.colorSectionStages[r][i] += census.stages[r][i];
                         }
                         if (findTmntPcColorSection(geometryBytes, geometryBytesCount,
                                                    geometryDiagnostics.headerVertexCount,
