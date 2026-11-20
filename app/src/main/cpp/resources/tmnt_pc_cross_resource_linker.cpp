@@ -218,7 +218,20 @@ bool TmntPcCrossResourceLinker::findRecord(uint32_t key, uint32_t type, std::vec
         error = "the resource behind key " + hexKey(key) + " carries " + std::to_string(candidates) +
                 " record(s) of type " + std::to_string(type) +
                 ", and nothing in the archive chooses between them";
-        ++stats_.ambiguousRecord;
+        if (candidates == 0) {
+            // Counted before the generic refusal below because these two cases call for different code: one
+            // needs a rule for picking between holders, the other needs a link that walks into a file and
+            // takes what that file offers.
+            ++stats_.holderLacksAskedType;
+            for (const auto& record : resource->records) {
+                if (record.type == type) {
+                    ++stats_.askedTypeUnderAnotherKey;
+                    break;
+                }
+            }
+        } else {
+            ++stats_.ambiguousRecord;
+        }
         return false;
     }
     if (match->payloadOffset > resource->decoded.size() ||

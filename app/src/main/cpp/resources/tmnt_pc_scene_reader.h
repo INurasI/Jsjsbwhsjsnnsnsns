@@ -55,6 +55,12 @@ struct TmntPcSceneDiagnostics {
     // geometry count is how a bucket gets explained by the wrong cause.
     size_t gaoWithoutGeometryLink = 0;
     size_t gaoWithoutMaterialLink = 0;
+    // A GAO whose two link DWORDs fall outside its own record, and the count of GAOs whose geometry key this
+    // stream genuinely does not contain. Both exist so a refusal can be attributed to the record it is written
+    // in rather than to the link rule that was never reached: the real archive showed 107 rows classified as
+    // "no geometry record here" of which several had asked nothing at all.
+    size_t gaoLinkBytesUnreadable = 0;
+    size_t geometryKeyMissingHere = 0;
     size_t externalRecordsResolved = 0;
     size_t externalRecordsRefused = 0;
     size_t externalBytes = 0;

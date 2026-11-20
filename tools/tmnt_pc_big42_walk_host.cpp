@@ -142,6 +142,8 @@ struct Row {
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
     size_t gaoWithoutMaterialLink = 0;
+    size_t gaoLinkBytesUnreadable = 0;
+    size_t geometryKeyMissingHere = 0;
     size_t groundTriangles = 0;
     // Set only when the row was walked again with the archive-wide resolver: how many links the resolver
     // answered for it, and how many bytes that cost. `linkAttempted` distinguishes "asked and got nothing"
@@ -214,6 +216,8 @@ std::string rowJson(const Row& row) {
       << ", \"duplicate_geometry_keys\": " << row.duplicateGeometryTypedKeys
       << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
       << ", \"gao_without_material_link\": " << row.gaoWithoutMaterialLink
+      << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
+      << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
       << ", \"external_records_resolved\": " << row.externalRecordsResolved
       << ", \"external_bytes\": " << row.externalBytes
       << ", \"wow_named\": " << (row.wowNamed ? "true" : "false")
@@ -319,15 +323,20 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
         row.refusalShape = sceneStats.fileEntries == 0     ? "no FileEntry chain in the decoded stream"
                           : sceneStats.version13Objects == 0 ? "FileEntry chain without a version-13 GAO"
                           : sceneStats.linkedObjects == 0
-                            ? (sceneStats.gaoWithoutGeometryLink + sceneStats.gaoWithoutMaterialLink ==
-                                       sceneStats.version13Objects
-                                   ? "version-13 GAOs whose links name no resource at all"
-                                   : kGeometryKeyAbsentHere)
+                            ? (sceneStats.geometryKeyMissingHere > 0
+                                   ? kGeometryKeyAbsentHere
+                                   : sceneStats.gaoWithoutGeometryLink +
+                                                 sceneStats.gaoWithoutMaterialLink ==
+                                             sceneStats.version13Objects
+                                       ? "version-13 GAOs whose links name no resource at all"
+                                       : "version-13 GAOs whose records are too short to name a link")
                           :                                    "linked objects, no triangle inside the bounds";
     }
     row.linkedObjects = sceneStats.renderedObjects;
     row.gaoWithoutGeometryLink = sceneStats.gaoWithoutGeometryLink;
     row.gaoWithoutMaterialLink = sceneStats.gaoWithoutMaterialLink;
+    row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
+    row.geometryKeyMissingHere = sceneStats.geometryKeyMissingHere;
     row.rejectedGeometry = sceneStats.rejectedGeometry;
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
@@ -408,6 +417,8 @@ struct Report {
     uint64_t linkResourcesRead = 0;
     uint64_t linkKeysAbsent = 0;
     uint64_t linkKeysAmbiguous = 0;
+    uint64_t linkHolderLacksType = 0;      // the key names one resource that has no such record type
+    uint64_t linkTypeUnderAnotherKey = 0;  // ...and that resource does have that type under another key
     uint64_t linkResourcesUnusable = 0;
     uint64_t linkCapRefusals = 0;  // a level refused by its own budget: this must stay 0, or a cap decides coverage
     uint64_t linkMapKeys = 0;
@@ -435,6 +446,8 @@ struct Report {
         linkResourcesRead += stats.resourcesRead;
         linkKeysAbsent += stats.missingIndexKey;
         linkKeysAmbiguous += stats.ambiguousIndexKey + stats.ambiguousRecord;
+        linkHolderLacksType += stats.holderLacksAskedType;
+        linkTypeUnderAnotherKey += stats.askedTypeUnderAnotherKey;
         linkResourcesUnusable += stats.unreadable;
         linkCapRefusals += stats.capRefusals;
         if (row.stage != "geometry") ++linkLevelsAssembled;
@@ -611,6 +624,8 @@ struct Report {
         o << "    \"external_resources_read\": " << linkResourcesRead << ",\n";
         o << "    \"keys_absent_from_archive\": " << linkKeysAbsent << ",\n";
         o << "    \"keys_ambiguous\": " << linkKeysAmbiguous << ",\n";
+        o << "    \"unique_holder_without_that_record_type\": " << linkHolderLacksType << ",\n";
+        o << "    \"that_type_held_under_another_key\": " << linkTypeUnderAnotherKey << ",\n";
         o << "    \"resources_unusable\": " << linkResourcesUnusable << ",\n";
         o << "    \"cap_refusals\": " << linkCapRefusals << ",\n";
         o << "    \"key_map_keys\": " << linkMapKeys << ",\n";

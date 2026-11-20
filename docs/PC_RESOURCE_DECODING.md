@@ -476,6 +476,25 @@ this:
     link refused by either, `tools/pc_lift_report_check.py` fails a report where it is nonzero, and
     `kMaxResourcesPerLevel` is not a second number to retune on its own.
 
+* **The first cross-resource run contradicted the rule it was written to test** (run `44707503299`,
+  artifact at the commit that reports it). Of the 284-row bucket, 177 turned out to be GAOs whose links name no
+  resource at all (`materialKey == 0`, which the reader skips before any lookup) and 107 GAOs whose geometry key
+  really is absent from their own stream. The resolver was then run over those 107: `levels_attempted 107`,
+  `records_resolved 0`, `levels_assembled 0`, `keys_absent_from_archive 0`, `keys_ambiguous 348`,
+  `external_resources_read 228`, `cap_refusals 0`, and the key map itself holds `108128` record keys of which
+  `14664` are held by more than one resource. Read together: the keys are *in* the archive — never absent — but
+  a record key is not a resource selector, because the archive puts the same record key in many resources'
+  streams. "Find the one resource that holds this key, take the record from it" therefore cannot be the rule,
+  and the caps are not what stopped anything (`cap_refusals 0` is the counter that proves it, and the report
+  checker fails a run where they bind).
+  What that leaves is now measured rather than argued: `keys_ambiguous` is split into links whose key has
+  several holders and links whose key has one holder that carries no record of the asked type, with a third
+  counter for whether that holder has the asked type under a *different* key — the shape a link that names a
+  file rather than a record would have. And the refusal shape "version-13 GAOs whose records are too short to
+  name a link" exists because the sample rows showed levels counted in the 107 that had asked nothing at all:
+  their GAO records end before the link DWORDs, which `gaoLinkBytesUnreadable` now separates from
+  `geometryKeyMissingHere`. Coverage is unchanged by this commit and stays 269 of 748.
+
   What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
   calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
   and enabling it is the step after the run that measures what the resolver recovers. The 180 (no version-13

@@ -299,6 +299,10 @@ static void testSceneExternal() {
     assert(source.calls == 1);
     assert(diagnostics.triangles == 1 && mesh.vertices.size() == 18);
     assert(diagnostics.externalRecordsResolved == 1);
+    // The count that classifies a refusal: this stream genuinely did not contain the key. Without it the
+    // bucket would also collect GAOs whose link bytes were never readable, which is what the real archive
+    // turned up on the first cross-resource run.
+    assert(diagnostics.geometryKeyMissingHere == 1);
     assert(diagnostics.externalRecordsRefused == 0);
     assert(diagnostics.externalBytes == geometry.size());
 
@@ -326,9 +330,24 @@ static void testSceneExternal() {
                                         refusedDiagnostics, error, &empty));
     assert(refusedDiagnostics.externalRecordsRefused == 1);
     assert(refusedDiagnostics.externalRecordsResolved == 0);
+    assert(refusedDiagnostics.geometryKeyMissingHere == 1);
     assert(refusedDiagnostics.fileEntries == 1);
     assert(refusedDiagnostics.version13Objects == 1);
     assert(refusedDiagnostics.linkedObjects == 0);
+
+    // A GAO too short to hold its two link DWORDs is counted as unreadable, not as a missing geometry key:
+    // nothing was asked of anyone, and the walk's refusal shape has to say so.
+    std::vector<uint8_t> truncatedGao = gaoPayload(kGeometryKey, kMaterialKey);
+    truncatedGao.resize(truncatedGao.size() - 8);
+    std::vector<uint8_t> shortStream;
+    appendEntry(shortStream, kGaoKey, truncatedGao);
+    TmntPcSceneDiagnostics shortDiagnostics;
+    assert(!reader.decodeStaticGeometry(shortStream.data(), shortStream.size(), mesh, shortDiagnostics,
+                                        error, &source));
+    assert(shortDiagnostics.version13Objects == 1);
+    assert(shortDiagnostics.gaoLinkBytesUnreadable == 1);
+    assert(shortDiagnostics.geometryKeyMissingHere == 0);
+    assert(shortDiagnostics.externalRecordsRefused == 0);
 
     // A resolver that hands back no bytes is refused too: accepting them would let the reader report a link
     // it resolved while assembling geometry from nothing.

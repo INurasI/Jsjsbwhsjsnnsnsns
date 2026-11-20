@@ -297,7 +297,10 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
 
             const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
                 ((flags & kGaoExtendedLinkFlag) ? 24 : 0);
-            if (!checkedRange(linkOffset, 8, objectBytes)) continue;
+            if (!checkedRange(linkOffset, 8, objectBytes)) {
+                ++diagnostics.gaoLinkBytesUnreadable;
+                continue;
+            }
             const uint32_t geometryKey = readLe32(object + linkOffset);
             const uint32_t materialKey = readLe32(object + linkOffset + 4);
             if (geometryKey == 0xffffffffu) {
@@ -310,6 +313,7 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             }
             const TmntPcFileEntry* geometryEntry =
                 uniqueOfType(geometryKey, TmntPcGeometryReader::kPayloadType);
+            if (!geometryEntry) ++diagnostics.geometryKeyMissingHere;
             // The bytes handed to the geometry reader, and who owns them: a local record borrows the decoded
             // buffer, an external one is copied because nothing keeps a source's buffer alive past the call
             // that filled it.

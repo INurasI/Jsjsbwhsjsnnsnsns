@@ -284,6 +284,18 @@ def check_walk_host(r, fail):
             fail(f"{attempted} refused levels were re-walked against the archive's key map but only {resolved} "
                  "links were asked of the resolver: a level in that bucket has an unresolved link by "
                  "definition, so the pass is not reaching the resolver")
+        if link.get("that_type_held_under_another_key", 0) > link.get("unique_holder_without_that_record_type", 0):
+            fail(f"{link.get('that_type_held_under_another_key', 0)} links whose type is present in the holding "
+                 "resource under another key, against "
+                 f"{link.get('unique_holder_without_that_record_type', 0)} resources held the key without that "
+                 "record type: the first is a subset of the second")
+        accounted = (link.get("records_resolved", 0) + link.get("keys_ambiguous", 0) +
+                     link.get("unique_holder_without_that_record_type", 0))
+        if link.get("levels_attempted", 0) and accounted < link["levels_attempted"]:
+            fail(f"{link['levels_attempted']} levels were re-walked but only {accounted} links are accounted "
+                 "for by resolved, ambiguous-or-missing-record and wrong-type refusals: every level in that "
+                 "bucket has at least one link that went somewhere, so a shortfall means a refusal class was "
+                 "dropped")
         if link.get("levels_grounded", 0) > link.get("levels_assembled", 0):
             fail(f"{link['levels_grounded']} levels grounded through the resolver against "
                  f"{link.get('levels_assembled', 0)} that assembled: a ground set needs geometry first")

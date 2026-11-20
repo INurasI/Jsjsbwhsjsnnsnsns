@@ -112,6 +112,12 @@ public:
         size_t missingIndexKey = 0;   // no file record in the archive carries this key
         size_t ambiguousIndexKey = 0; // the index itself lists this key in more than one file record
         size_t ambiguousRecord = 0;   // the resource carries the type more than once under one key
+        // The key names exactly one resource, and that resource has no record of the asked type under it —
+        // which is a fact about the link, not about the archive's willingness to be read: a link may name a
+        // *file* rather than the record inside it. The second counter is the difference between that and a
+        // plain miss, and it is what tells a reader whether a different selection rule would find geometry.
+        size_t holderLacksAskedType = 0;
+        size_t askedTypeUnderAnotherKey = 0;
         size_t unreadable = 0;        // the resource could not be read, decoded or framed
         size_t capRefusals = 0;       // refused because the level's own budget was spent, not because of the key
         uint64_t decodedBytes = 0;  // bytes decoded from foreign resources, the budget being spent
