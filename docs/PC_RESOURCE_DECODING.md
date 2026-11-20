@@ -573,9 +573,10 @@ this:
     reads that file yet; a picker built from it is the next step, and the tie between manifest and report is
     checked in `validate` (skipped, not passed, until the first run that produces it).
   * `docs/artifacts/pc_big42_entries.json` is the same walk's list of *every* entry in archive order — index,
-    name, and the two flags the gates read (`_wow`, `.bin`) — which exists because the device's dump affordance
-    names a resource by its index and nothing committed tied that number to a name. That missing map is how an
-    actor resource and a `_wow` level were read as each other for a cycle, and the tie is now checked twice: the
+    name, and the two flags the gates read (`_wow`, `.bin`). It maps the index the walk's rows and manifest use,
+    which is what made the sentence above checkable at all: "entry 13" is a claim about an ordering, and until
+    the ordering was committed nobody could say what entry 13 was. (It is *not* a map from the device's picker,
+    which numbers the list the app built for itself; saying so is part of why the file exists.) The tie is checked twice: the
     index's own flags are re-derived from its names, and its counts are compared with the walk report's
     (`tools/pc_lift_report_check.py`), so an index and a report from different archives cannot both stand.
 
@@ -632,8 +633,11 @@ this:
     failed because the walk job `cp`'d the manifest into `app/src/main/assets/` but staged only `docs/artifacts`
     for commit, so the tree carried an asset one generation behind the artifact it claims to copy. The asset
     path is staged now, and the test is what makes the two stay together.
-* **Why the actor layer is a census question now, not a dump question** (schema 9; value buckets at 10). The one real actor
-  resource ever captured byte-for-byte (`ACT_Enemy_BlackGator`, from a device dump) carries 79 `".gao"`
+* **Why the actor layer is a census question now, not a dump question** (schema 9 for the causes, 10 for the
+  values, 11 for the resources the name gate skips). The one real actor-shaped capture ever taken byte-for-byte
+  from a device (its records are named `ACT_Enemy_BlackGator.gao` and friends — a *record* name inside the
+  stream, not an entry in the archive, which is the distinction that took a cycle and a committed index to see)
+  carries 79 `".gao"`
   records of its own, 77 of them version 13, and 73 of its 75 type-1 records are linked by those GAOs —
   the actor is assembled by the same mechanism a level is, and what refuses it is the geometry reader's
   header stage, not the absence of a format. The reader's combined refusal is now decomposed: every header
@@ -659,16 +663,25 @@ this:
   about it bears on the actor reading. `type_or_revision` fires 0 times over the same population: every
   geometry record any GAO in this archive links is revision 13, so the actor question is *which optional
   sections these headers declare*, not which version to accept.
-  * What the census above cannot say, said plainly: the walk gates on the `.bin` name, and the resource this
-    question arrived from is named `.gao`, so the 146 skipped resources were never inside it. A zero in a
-    bucket the actors were never sampled into is not a refutation, and reading it as one is how this paragraph
-    nearly finished the question. Schema 11 therefore reads the skipped resources through the same buckets —
-    decode, container, scene pass, into `not_bin_*` totals that cannot move one level-stage number — and the
-    fixture carries an actor-shaped `.gao` whose refused header *is* the captured shape, classifying as one
-    `group_count` and one `metadata` cause with a `sentinel` group word and a `one` metadata word. The reader
-    unit test pins the published words behind those buckets (the metadata-7 refusal reports 7, and the
-    captured pair reports sentinel+1), so the archive's answer, whatever it turns out to be, is a measurement
-    and not a blind spot.
+  * What the census above cannot say, and what came back when schema 11 said it anyway. The walk gates on the
+    `.bin` name, so the 146 entries it skips were outside that population, and reading them turned the question
+    around instead of answering it: the walk probes all 146 of them and parses 0 as a record container, because
+    they are `.mgb` movies and `.mft` font atlases plus one icon and one `.grs`. There is no actor half of this
+    archive for the level census to have missed — every resource that carries `".gao"` records is a `.bin` and
+    was already counted, and the 1,855 entries of this archive's index include 0 whose name ends `.gao`.
+    Which leaves the capture, and the capture is not this archive: entry 13 here *is*
+    `Enemy_BlackGator_wow_ff048bb2.bin`, its decode is 1,359,819 bytes and it reports no geometry refusal at
+    all, while the dumped file decodes to a shorter stream of a different record set. So the marker sitting in
+    those two header slots is a fact about some other build's actor resources, and the reading that came with
+    it — an actor header carrying one word a level header lacks — has now been tested and dropped: deleting one
+    header word at each of the ten positions recovers no parse of the capture's refused records, at any
+    position, while the same probe against a record with a word genuinely inserted recovers exactly that
+    position. Both halves are pinned in the walk host's self-test, so the negative is a measurement and not a
+    quiet instrument. The consequence for the port is concrete rather than editorial: no relaxation of the
+    geometry header is justified by the actor question any more, and the one blocker the archive does show is
+    `colors`, at 1,344 of its 1,531 header refusals — which is what the next census counts signatures for, since
+    a record that refuses *only* for its colour section is a different amount of work from one that refuses for
+    four reasons at once.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
   the bit classification including the captured pair, and the checker rejects a census whose buckets do

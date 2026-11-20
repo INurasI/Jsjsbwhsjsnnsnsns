@@ -360,6 +360,32 @@ void measurePalette(const ObjMesh& mesh, Row::PaletteStats& out) {
         if (constants == 1) ++out.onlyConstantAt[onlyConstantAt];
     }
 }
+/* How many parses one record recovers when exactly one of its first ten header words is deleted.
+ *
+ * The reading this exists to test came from the one actor capture ever dumped: its refused records carry
+ * 0xF0CEFACE where the reader expects a group count and a 1 where it expects metadata, which looks like an
+ * actor header carrying one word that a level header does not. The only honest test of a shift is to remove a
+ * word and ask the real reader, and the answer on those bytes was "none of them, at any position" — so the
+ * experiment lives here instead of in a scratch binary, with a positive control beside it (a word genuinely
+ * inserted into a valid record *is* recovered), because a probe that always says no proves nothing. */
+uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader) {
+    if (payload.size() < 48) return 0;  // one word shorter still has to hold a revision-13 header
+    uint32_t recovered = 0;
+    for (uint32_t word = 0; word < 10; ++word) {
+        std::vector<uint8_t> shifted;
+        shifted.reserve(payload.size());
+        for (size_t i = 0; (i + 1) * 4 <= payload.size(); ++i) {
+            if (i == word) continue;
+            shifted.insert(shifted.end(), payload.begin() + long(i) * 4, payload.begin() + long(i + 1) * 4);
+        }
+        ObjMesh mesh;
+        TmntPcGeometryDiagnostics diag;
+        std::string error;
+        if (reader.parse(shifted.data(), shifted.size(), mesh, diag, error)) ++recovered;
+    }
+    return recovered;
+}
+
 /* Decode a resource the assembler skips and read its record stream, without touching the level-stage
  * numbers. The actor question arrived from exactly such a resource — the BlackGator capture is not a `_wow`
  * level and not a `.bin`, so the census over the archive's levels could neither confirm nor refute it — and
@@ -1178,8 +1204,8 @@ struct Report {
     // list someone has to trust.
     /* Every entry in the order the archive lists them, with the two name-derived flags the walk keys its
      * stages off. The device diagnostics quote a resource by its index in this list, and nothing committed
-     * before now mapped that index to a name, so a report from a phone could not be tied to the census —
-     * which is exactly how a `_wow` level and an actor resource got confused for each other once. */
+     * before now mapped that index to a name, so "entry 13" was a claim nobody could check. It maps the
+     * walk's own row indices; the app's picker numbers the list it built for itself, which is not this. */
     std::string toEntriesJson() const {
         std::ostringstream o;
         o << "{\n  \"schema\": 1,\n  \"entries\": [\n";
@@ -1951,6 +1977,22 @@ int runSelfTest() {
     REQUIRE(json.find("\"not_bin_census\": { \"probed\": 2, \"parsed\": 1, \"records\": 2, "
                        "\"geometry_records\": 1, \"geometry_records_named\": 1, \"gao_records\": 1") !=
             std::string::npos);
+    {
+        // The shift hypothesis, measured: the actor-shaped refusal recovers nothing at any deletion position,
+        // while the same probe on a record with a word genuinely inserted recovers exactly that position. So
+        // the marker in those two slots is a header that means something else, not a level header one word
+        // off — which is what the fixture's not-.bin census is read as in the document.
+        const TmntPcGeometryReader geometryReader;
+        REQUIRE(recoveredByDeletingOneWord(selfTestGeometryPayload(1u, 0xF0CEFACEu), geometryReader) == 0);
+        std::vector<uint8_t> inserted = selfTestGeometryPayload();
+        const uint8_t zeroWord[4] = {0, 0, 0, 0};
+        inserted.insert(inserted.begin() + 32, zeroWord, zeroWord + 4);
+        ObjMesh beforeShift;
+        TmntPcGeometryDiagnostics beforeDiag;
+        std::string beforeError;
+        REQUIRE(!geometryReader.parse(inserted.data(), inserted.size(), beforeShift, beforeDiag, beforeError));
+        REQUIRE(recoveredByDeletingOneWord(inserted, geometryReader) == 1);
+    }
     {
         // The entry index is the map from a device's "Entry N" to a name, so it has to be parseable and it has
         // to say the gate's answer for the two resources the walk treats differently.

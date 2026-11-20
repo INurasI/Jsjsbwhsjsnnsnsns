@@ -587,7 +587,7 @@ class InvariantTests(unittest.TestCase):
         def m(d):
             d["schema"] = 11
         self.mutate("pc_big42_walk_host.json", m)
-        # no unlink: the committed artifacts do not carry the file yet, which is the state under test
+        (self.td / "artifacts/pc_big42_entries.json").unlink()  # the state under test: promised, not shipped
         fails, _ = rc.check(art_dir=self.td / "artifacts", docs=rc.DOCS)
         self.assertTrue(any("pc_big42_entries.json" in x for x in fails), fails)
 
