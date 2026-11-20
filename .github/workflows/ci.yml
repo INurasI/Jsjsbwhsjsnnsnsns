@@ -207,7 +207,28 @@ jobs:
           /tmp/tmnt_pc_material_probe --help
 
       - name: Run Python archive reader tests
-        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+        run: |
+          set +e
+          python3 -m unittest discover -s tests -p "test_*.py" -v > /tmp/pytests.log 2>&1
+          status=$?
+          tail -n 4 /tmp/pytests.log
+          if [ "$status" -ne 0 ]; then
+            # The raw job log is served from a blob store that not every reader can reach, and
+            # "Process completed with exit code 1" on line N is not a diagnosis. The failing test names
+            # are the difference between a red tick and something to act on, so they go in the step
+            # summary and in check annotations, which is the same trick the APK build step already uses.
+            {
+              echo '### Python suite failure'
+              echo '```text'
+              grep -E '^(FAIL|ERROR): ' /tmp/pytests.log | head -n 20
+              tail -n 60 /tmp/pytests.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(FAIL|ERROR): ' /tmp/pytests.log | head -n 10 | while IFS= read -r line; do
+              echo "::error title=Python test::$line"
+            done
+          fi
+          exit "$status"
 
       - name: Syntax-check all native gameplay translation units
         run: |
