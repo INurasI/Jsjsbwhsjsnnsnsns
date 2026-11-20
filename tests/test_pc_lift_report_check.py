@@ -640,10 +640,14 @@ class InvariantTests(unittest.TestCase):
             # two populations were asked nothing, which is what the bounds below check.
             zero_sections = {"probed": 0, "accepted": 0, "ambiguous": 0, "refused": 0,
                              "accepted_places": {"before_positions": 0, "before_groups": 0, "tail": 0},
-                             "accepted_widths": {"rgb_float3": 0, "rgba_float4": 0}}
+                             "accepted_widths": {"rgb_float3": 0, "rgba_float4": 0},
+                             "would_parse": 0, "recovery_shortfalls": 0,
+                             "would_parse_triangles": 0, "would_parse_source_vertices": 0}
             d["color_sections"] = {"probed": 1, "accepted": 1, "ambiguous": 0, "refused": 0,
                                    "accepted_places": {"before_positions": 0, "before_groups": 0, "tail": 1},
-                                   "accepted_widths": {"rgb_float3": 1, "rgba_float4": 0}}
+                                   "accepted_widths": {"rgb_float3": 1, "rgba_float4": 0},
+                                   "would_parse": 1, "recovery_shortfalls": 0,
+                                   "would_parse_triangles": 1, "would_parse_source_vertices": 3}
             d["link_pass_color_sections"] = {k: (dict(v) if isinstance(v, dict) else v)
                                              for k, v in zero_sections.items()}
             d["not_bin_color_sections"] = {k: (dict(v) if isinstance(v, dict) else v)
@@ -695,6 +699,13 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.combination_block(
             lambda d: d["color_sections"]["accepted_places"].update({"tail": 2}))
         self.assertTrue(any("accepted_places sums to 2 against 1 accepted" in x for x in seen), seen)
+
+    def test_a_located_array_the_reader_would_not_build_fails(self):
+        # the probe and the colour-aware parse are two looks at the same records: located-but-unbuildable is
+        # allowed as a number (it is what a shortfall *is*) but located-and-accounted-for-something-else is not
+        _, seen = self.combination_block(
+            lambda d: d["color_sections"].update({"recovery_shortfalls": 2}))
+        self.assertTrue(any("the colour-aware parse would build" in x for x in seen), seen)
 
     def test_a_schema_14_report_with_no_probe_block_fails(self):
         _, seen = self.combination_block(lambda d: d.pop("color_sections"))

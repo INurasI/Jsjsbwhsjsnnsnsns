@@ -1,5 +1,7 @@
 #include "tmnt_pc_geometry_reader.h"
 
+#include "tmnt_pc_geometry_color_section.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -55,9 +57,21 @@ void faceNormal(const float a[3], const float b[3], const float c[3], float out[
 }
 }
 
+bool TmntPcGeometryReader::parseWithColorSection(
+        const uint8_t* data, size_t size, ObjMesh& out,
+        TmntPcGeometryDiagnostics& diagnostics, std::string& error) const {
+    return parseInto(data, size, out, diagnostics, error, true);
+}
+
 bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
                                  TmntPcGeometryDiagnostics& diagnostics,
                                  std::string& error) const {
+    return parseInto(data, size, out, diagnostics, error, false);
+}
+
+bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& out,
+                                     TmntPcGeometryDiagnostics& diagnostics,
+                                     std::string& error, bool allowColorSection) const {
     out = ObjMesh{};
     diagnostics = TmntPcGeometryDiagnostics{};
     error.clear();
@@ -116,8 +130,29 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
         diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseGroupCount;
     if (metadata != 0)
         diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseMetadata;
-    if (diagnostics.headerRejectCauses != 0)
-        return fail("PC geometry counts or optional sections are outside the supported static subset");
+    // The one header refusal this reader is willing to work past is the colour requirement, and only where
+    // the record itself says where its array is: the probe below derives the array's place and width from the
+    // counts, then checks the body read *through* it — the group table, the face indices, finite coordinates,
+    // and components inside [0,1] — so the layout is the record's answer rather than a constant from here. A
+    // record that agrees with two readings is refused, because choosing between them is the guess this reader
+    // has refused to make. Every other header condition refuses exactly as it did, and so does this one when
+    // the array it declares is not one the record will confirm.
+    TmntPcColorSectionLayout colorLayout{};
+    const bool coloursAloneAndPerVertex = allowColorSection &&
+        diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors &&
+        hasColors != 0u && colorCount == vertexCount && colorCount != 0u;
+    if (diagnostics.headerRejectCauses != 0) {
+        uint32_t candidates = 0;
+        if (!coloursAloneAndPerVertex ||
+            !findTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
+                                    colorLayout, candidates)) {
+            return fail("PC geometry counts or optional sections are outside the supported static subset");
+        }
+        diagnostics.colorSectionPlacement = colorLayout.placement;
+        diagnostics.colorSectionBytesPerVertex = colorLayout.bytesPerVertex;
+    }
+    const TmntPcColorSectionLayout* colors =
+        coloursAloneAndPerVertex && diagnostics.colorSectionBytesPerVertex != 0 ? &colorLayout : nullptr;
 
     size_t offset = 40;
     uint64_t totalTriangles = 0;
@@ -134,6 +169,13 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     std::vector<std::array<float, 3>> positions;
     std::vector<std::array<float, 3>> normals;
     std::vector<std::array<float, 2>> uvs;
+    std::vector<std::array<float, 4>> colorByVertex;
+    if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementBeforePositions) {
+        // stepped over rather than copied: the values themselves are read once, below, from the offset the
+        // probe located — which is the same offset whether the array sits here or after the UVs.
+        if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
+            return fail("truncated PC geometry colour section");
+    }
     try {
         positions.resize(vertexCount);
         if (normalFlag) normals.resize(vertexCount);
@@ -165,6 +207,28 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
                 uvs[i][axis] = readLeFloat(data + uvOffset + (size_t(i) * 2 + axis) * 4);
                 if (!std::isfinite(uvs[i][axis])) return fail("non-finite PC geometry UV coordinate");
             }
+        if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementBeforeGroups) {
+            if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
+                return fail("truncated PC geometry colour section");
+        }
+        if (colors) {
+            // The probe already refused any record whose components were not finite numbers inside [0,1];
+            // they are checked again here because this is the path that ships, and a value used as a colour
+            // by the renderer has to be one on the way in. An alpha the array does not carry is opaque, which
+            // is the absence of a blend rather than a claim about one.
+            colorByVertex.resize(vertexCount);
+            for (uint32_t i = 0; i < vertexCount; ++i) {
+                std::array<float, 4> color = {0.0f, 0.0f, 0.0f, 1.0f};
+                for (uint32_t c = 0; c < colors->components; ++c) {
+                    const float value = readLeFloat(data + colors->colorOffset +
+                                                    (size_t(i) * colors->components + c) * sizeof(float));
+                    if (!std::isfinite(value) || value < 0.0f || value > 1.0f)
+                        return fail("PC geometry colour component outside the supported range");
+                    color[c] = value;
+                }
+                colorByVertex[i] = color;
+            }
+        }
 
         for (uint32_t group = 0; group < groupCount; ++group) {
             if (!take(offset, 8, size)) return fail("truncated PC geometry group table");
@@ -206,6 +270,7 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
                 out.vertices.insert(out.vertices.end(),
                     {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
                 if (uvCount != 0) out.textureCoordinates.push_back(uvs[ti[corner]]);
+                if (!colorByVertex.empty()) out.colors.push_back(colorByVertex[ids[corner]]);
                 includeBounds(out, p.data(), out.vertices.size() == 6);
             }
         }
@@ -215,6 +280,13 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
         return fail("PC geometry parsing failed unexpectedly");
     }
 
+    if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementTail) {
+        // An in-body array has already been walked past. A tail array is what the walk would otherwise
+        // report as opaque bytes, and it is not opaque, so the tail count says so rather than hiding it.
+        if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
+            return fail("truncated PC geometry colour section");
+    }
+    if (!colorByVertex.empty()) out.hasVertexColors = true;
     out.sourceVertexCount = vertexCount;
     out.triangleCount = totalTriangles;
     diagnostics.sourceVertexCount = vertexCount;

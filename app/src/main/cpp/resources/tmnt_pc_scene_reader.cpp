@@ -432,6 +432,19 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                             ++diagnostics.colorSectionsAccepted;
                             if (section.placement < 3) ++diagnostics.colorSectionPlacements[section.placement];
                             if (section.strideIndex < 2) ++diagnostics.colorSectionStrides[section.strideIndex];
+                            ObjMesh recovered;
+                            TmntPcGeometryDiagnostics recoveredDiagnostics;
+                            std::string recoveredError;
+                            if (geometryReader.parseWithColorSection(
+                                    geometryBytes, geometryBytesCount, recovered,
+                                    recoveredDiagnostics, recoveredError)) {
+                                ++diagnostics.colorAwareRecoveries;
+                                diagnostics.colorAwareTriangles += recoveredDiagnostics.sourceTriangleCount;
+                                diagnostics.colorAwareSourceVertices +=
+                                    recoveredDiagnostics.sourceVertexCount;
+                            } else {
+                                ++diagnostics.colorAwareRecoveryShortfalls;
+                            }
                         } else if (candidates > 1) {
                             ++diagnostics.colorSectionsAmbiguous;
                         } else {

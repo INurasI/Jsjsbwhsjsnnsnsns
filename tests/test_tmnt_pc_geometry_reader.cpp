@@ -53,6 +53,91 @@ static std::vector<uint8_t> geometryPayload() {
     return out;
 }
 
+// The same record, with the colour array the header says it has: three tints, and no opaque tail, because
+// the tail candidate is only believed when the array is what is left. `stride` of 16 makes the fourth
+// component a real alpha instead of a value the reader supplies.
+static std::vector<uint8_t> geometryPayloadWithColors(uint32_t stride = 12, float colorBase = 0.25f,
+                                                       bool keepOpaqueTail = false) {
+    std::vector<uint8_t> out = geometryPayload();
+    // drop the fixture's "OPAQ" tail unless the caller wants an unexplained tail as well
+    if (!keepOpaqueTail) out.resize(out.size() - 4);
+    set32(out, 20, 3u);  // colorCount: one entry per vertex
+    set32(out, 24, 1u);  // hasColors
+    for (uint32_t v = 0; v < 3; ++v)
+        for (uint32_t c = 0; c < stride / 4; ++c) putFloat(out, colorBase + 0.25f * float(c));
+    return out;
+}
+
+static void testColorSectionParse() {
+    TmntPcGeometryReader reader;
+    std::vector<uint8_t> bytes = geometryPayloadWithColors();
+    ObjMesh plain;
+    TmntPcGeometryDiagnostics plainDiagnostics;
+    std::string plainError;
+    assert(!reader.parse(bytes.data(), bytes.size(), plain, plainDiagnostics, plainError));
+    assert(plainDiagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
+
+    ObjMesh mesh;
+    TmntPcGeometryDiagnostics diagnostics;
+    std::string error;
+    assert(reader.parseWithColorSection(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    // the shape the plain parse would build from the same sections, unchanged, plus the tints
+    ObjMesh reference;
+    TmntPcGeometryDiagnostics referenceDiagnostics;
+    std::string referenceError;
+    const std::vector<uint8_t> plainRecord = geometryPayload();
+    assert(reader.parse(plainRecord.data(), plainRecord.size(), reference, referenceDiagnostics,
+                        referenceError));
+    assert(mesh.vertices == reference.vertices);
+    assert(mesh.textureCoordinates == reference.textureCoordinates);
+    assert(mesh.triangleCount == reference.triangleCount);
+    for (size_t axis = 0; axis < 3; ++axis) {
+        assert(mesh.boundsMin[axis] == reference.boundsMin[axis]);
+        assert(mesh.boundsMax[axis] == reference.boundsMax[axis]);
+    }
+    assert(mesh.hasVertexColors);
+    assert(mesh.colors.size() == mesh.vertices.size() / 6);  // one per expanded corner
+    assert(mesh.colors[0][0] == 0.25f && mesh.colors[0][1] == 0.5f && mesh.colors[0][2] == 0.75f &&
+           mesh.colors[0][3] == 1.0f);
+    assert(diagnostics.colorSectionPlacement == 2u && diagnostics.colorSectionBytesPerVertex == 12u);
+    // the tail the plain parse would have reported as opaque is now accounted for by the array
+    assert(diagnostics.opaqueTailBytes == 0u);
+
+    // four components, read as four: the alpha arrives from the file rather than from the reader
+    const std::vector<uint8_t> rgba = geometryPayloadWithColors(16u);
+    ObjMesh rgbaMesh;
+    TmntPcGeometryDiagnostics rgbaDiagnostics;
+    std::string rgbaError;
+    assert(reader.parseWithColorSection(rgba.data(), rgba.size(), rgbaMesh, rgbaDiagnostics, rgbaError));
+    assert(rgbaDiagnostics.colorSectionBytesPerVertex == 16u);
+    assert(rgbaMesh.colors[0][3] == 1.0f);  // 0.25 + 0.75, the fourth component the array carries
+
+    // an array of coordinates is not a colour block, and the entry point that reads colours refuses it
+    const std::vector<uint8_t> coordinates = geometryPayloadWithColors(12u, 12.5f);
+    ObjMesh refused;
+    TmntPcGeometryDiagnostics refusedDiagnostics;
+    std::string refusedError;
+    assert(!reader.parseWithColorSection(coordinates.data(), coordinates.size(), refused,
+                                         refusedDiagnostics, refusedError));
+    // The refusal still names the colours cause: the record did refuse for its colour requirement, and the
+    // only thing the colour-aware entry point changed is that the reader now *asks* the record where its
+    // array is. The census the archive is measured with counts this record, and counts it once.
+    assert(refusedDiagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
+    assert(refusedDiagnostics.colorSectionBytesPerVertex == 0u);  // nothing was read, so nothing is claimed
+    assert(refusedError.find("outside the supported static subset") != std::string::npos);
+
+    // A record that carries the array in its tail *and* an unexplained tail after it is refused, and the
+    // reason is the rule that keeps the tail reading honest: an array in the tail is believed only when it
+    // is exactly what is left, so a record with bytes on both sides of where the array would end cannot be
+    // resolved by sliding it somewhere else either — every in-body placement puts the group table in the
+    // middle of the tint array, which is not a group table.
+    const std::vector<uint8_t> ambiguous = geometryPayloadWithColors(12u, 0.25f, /*keepOpaqueTail=*/true);
+    ObjMesh tie;
+    TmntPcGeometryDiagnostics tieDiagnostics;
+    std::string tieError;
+    assert(!reader.parseWithColorSection(ambiguous.data(), ambiguous.size(), tie, tieDiagnostics, tieError));
+}
+
 static std::vector<uint8_t> gaoPayload(uint32_t geometryKey, uint32_t materialKey) {
     const std::string name = "Triangle.gao";
     const uint32_t nameBytes = static_cast<uint32_t>(name.size() + 1);
@@ -490,6 +575,7 @@ static void testSceneExternal() {
 
 int main() {
     testGeometry();
+    testColorSectionParse();
     testScene();
     testSceneExternal();
     std::cout << "TMNT PC geometry/scene reader tests passed\n";

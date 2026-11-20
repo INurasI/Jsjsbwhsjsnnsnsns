@@ -80,6 +80,16 @@ struct TmntPcSceneDiagnostics {
     size_t colorSectionsRefused = 0;
     size_t colorSectionPlacements[3] = {0, 0, 0};
     size_t colorSectionStrides[2] = {0, 0};
+    // What the colour-aware entry point of the same reader would have made of the records the probe located:
+    // a count, and the triangles and source vertices in them. This is a measurement of an unread path, not a
+    // change to the level — the recovered meshes are thrown away — and it exists because "the array is in the
+    // tail at three floats" is only worth flipping the level path on if the reader then accepts the record and
+    // what it accepts has triangles in it. A record the probe located but the parse still refused would show
+    // here as a shortfall against `colorSectionsAccepted`, which is the gap the walk reports, not hides.
+    size_t colorAwareRecoveries = 0;
+    size_t colorAwareRecoveryShortfalls = 0;
+    uint64_t colorAwareTriangles = 0;
+    uint64_t colorAwareSourceVertices = 0;
     static constexpr uint32_t kCauseSignatureCount = 128;  // every subset of the seven header causes
     size_t rejectedGeometrySignatures[kCauseSignatureCount] = {};
     size_t rejectedGeometryAlone[8] = {0, 0, 0, 0, 0, 0, 0, 0};

@@ -180,7 +180,7 @@ struct Row {
     uint64_t geometryColorsReason[4] = {0, 0, 0, 0};
     // The colour-array probe, per record that refused for the colour requirement alone: probed, accepted,
     // ambiguous, refused, then the accepted readings by place and by width (see TmntPcSceneDiagnostics).
-    uint64_t geometryColorSection[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t geometryColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     std::map<uint32_t, uint32_t> geometryRejectSignatures;
     // Probe of a resource the assembler never opens (a name not ending in `.bin`). These carry the same
     // census as the fields above but live on their own, so reading the actor resources cannot move one
@@ -197,7 +197,7 @@ struct Row {
     uint64_t probeValues[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeAlone[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorsReason[4] = {0, 0, 0, 0};
-    uint64_t probeColorSection[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
@@ -459,6 +459,10 @@ void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row)
     row.probeColorSection[3] = sceneStats.colorSectionsRefused;
     for (uint32_t i = 0; i < 3; ++i) row.probeColorSection[4 + i] = sceneStats.colorSectionPlacements[i];
     for (uint32_t i = 0; i < 2; ++i) row.probeColorSection[7 + i] = sceneStats.colorSectionStrides[i];
+    row.probeColorSection[9] = sceneStats.colorAwareRecoveries;
+    row.probeColorSection[10] = sceneStats.colorAwareRecoveryShortfalls;
+    row.probeColorSection[11] = sceneStats.colorAwareTriangles;
+    row.probeColorSection[12] = sceneStats.colorAwareSourceVertices;
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.probeSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -616,7 +620,12 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryColorSection[3] = sceneStats.colorSectionsRefused;
     for (uint32_t i = 0; i < 3; ++i)
         row.geometryColorSection[4 + i] = sceneStats.colorSectionPlacements[i];
-    for (uint32_t i = 0; i < 2; ++i) row.geometryColorSection[7 + i] = sceneStats.colorSectionStrides[i];
+    for (uint32_t i = 0; i < 2; ++i)
+        row.geometryColorSection[7 + i] = sceneStats.colorSectionStrides[i];
+    row.geometryColorSection[9] = sceneStats.colorAwareRecoveries;
+    row.geometryColorSection[10] = sceneStats.colorAwareRecoveryShortfalls;
+    row.geometryColorSection[11] = sceneStats.colorAwareTriangles;
+    row.geometryColorSection[12] = sceneStats.colorAwareSourceVertices;
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -712,9 +721,9 @@ struct Report {
     uint64_t linkAloneTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t notBinAlone[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t colorsReasonTotals[4] = {0, 0, 0, 0};
-    uint64_t colorSectionTotals[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-    uint64_t linkColorSection[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-    uint64_t notBinColorSection[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t colorSectionTotals[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t linkColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    uint64_t notBinColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
@@ -787,7 +796,7 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) linkAloneTotals[i] += row.geometryRejectAlone[i];
         for (const auto& [mask, n] : row.geometryRejectSignatures) linkSignatureTotals[mask] += n;
         for (uint32_t i = 0; i < 4; ++i) linkColorsReason[i] += row.geometryColorsReason[i];
-        for (uint32_t i = 0; i < 9; ++i) linkColorSection[i] += row.geometryColorSection[i];
+        for (uint32_t i = 0; i < 13; ++i) linkColorSection[i] += row.geometryColorSection[i];
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -833,7 +842,7 @@ struct Report {
                     for (uint32_t i = 0; i < 7; ++i) notBinAlone[i] += row.probeAlone[i];
                     for (const auto& [mask, n] : row.probeSignatures) notBinSignatures[mask] += n;
                     for (uint32_t i = 0; i < 4; ++i) notBinColorsReason[i] += row.probeColorsReason[i];
-                    for (uint32_t i = 0; i < 9; ++i) notBinColorSection[i] += row.probeColorSection[i];
+                    for (uint32_t i = 0; i < 13; ++i) notBinColorSection[i] += row.probeColorSection[i];
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -859,7 +868,7 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) aloneTotals[i] += row.geometryRejectAlone[i];
         for (const auto& [mask, n] : row.geometryRejectSignatures) signatureTotals[mask] += n;
         for (uint32_t i = 0; i < 4; ++i) colorsReasonTotals[i] += row.geometryColorsReason[i];
-        for (uint32_t i = 0; i < 9; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
+        for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1132,7 +1141,9 @@ struct Report {
                 o << " }, \"accepted_widths\": { ";
                 for (uint32_t i = 0; i < 2; ++i)
                     o << (i ? ", " : "") << '"' << widthNames[i] << "\": " << v[7 + i];
-                o << " } },\n";
+                o << " }, \"would_parse\": " << v[9] << ", \"recovery_shortfalls\": " << v[10]
+                  << ", \"would_parse_triangles\": " << v[11]
+                  << ", \"would_parse_source_vertices\": " << v[12] << " },\n";
             };
             colorSections("color_sections", colorSectionTotals);
             colorSections("link_pass_color_sections", linkColorSection);
@@ -2049,7 +2060,8 @@ int runSelfTest() {
     REQUIRE(json.find("\"not_bin_color_sections\": { \"probed\": 1, \"accepted\": 1, \"ambiguous\": 0, "
                        "\"refused\": 0, \"accepted_places\": { \"before_positions\": 0, "
                        "\"before_groups\": 0, \"tail\": 1 }, \"accepted_widths\": { \"rgb_float3\": 1, "
-                       "\"rgba_float4\": 0 } }") != std::string::npos);
+                       "\"rgba_float4\": 0 }, \"would_parse\": 1, \"recovery_shortfalls\": 0, "
+                       "\"would_parse_triangles\": 1, \"would_parse_source_vertices\": 3 }") != std::string::npos);
     // The fixture's colours-only record declares hasColors=1 with a colour count of one per vertex, so it
     // belongs to that reason and to none of the others: the split is measured at the reader's own words, not
     // re-derived downstream from a flag nobody else can see. Together with the block above this is the pair

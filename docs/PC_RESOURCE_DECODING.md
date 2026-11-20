@@ -725,10 +725,28 @@ this:
     equally consistent. That last one is reported as ambiguous rather than resolved, which is the rule that
     keeps the whole census from becoming a place where a guess could sit.
   * The consequence for the port is deliberately narrow at first: the geometry reader's acceptance rules are
-    unchanged, so `color_sections` (and its `link_pass_`/`not_bin_` twins) counts what the archive would give
-    up if and only if the reading is confirmed, and the numbers stay comparable with the refusal census above
-    because nothing in that census moved. Wiring a confirmed layout into the accepted path is the step after
-    this one, and it is taken on the artifact's numbers, not on the fixture's.
+    unchanged — the level path still calls `parse`, which reads no colour section — so `color_sections` (and
+    its `link_pass_`/`not_bin_` twins) counts what the archive would give up if and only if the reading is
+    confirmed, and the refusal census above stays comparable because nothing in it moved. Each block carries
+    both halves of the question: `probed`/`accepted`/`ambiguous`/`refused` are what the records said about the
+    six candidate readings, and `would_parse` with `recovery_shortfalls` is what the shipped colour-aware entry
+    point makes of the records that said yes, with the triangles and source vertices it would build. Those two
+    views have to agree record for record (`tools/pc_lift_report_check.py` fails a report where they do not),
+    because a located array that the reader's own walk then refuses is the shape of a mistake, and it is a
+    number the walk reports rather than hides. Wiring the confirmed layout into the accepted path is the step
+    after this one; it is taken on this artifact's numbers, and not on the fixture's.
+  * The reading is not left as a number either: `TmntPcGeometryReader::parseWithColorSection` is the geometry
+    reader with that confirmed section actually consumed — positions, normals, UVs, groups and faces walked at
+    the offsets the record named, and the tints expanded onto the triangle-vertex stream where the renderer's
+    colour attribute already expects them. `tests/test_tmnt_pc_geometry_reader.cpp` pins what that has to mean:
+    the mesh it builds is the mesh the plain parse builds from the same sections, vertex for vertex, with the
+    colours added and the formerly-opaque tail accounted for; a float4 array keeps the file's alpha rather than
+    the reader's; and a record whose array is followed by unexplained bytes is refused, because a tail array is
+    only believed when it is what is left. What is *not* in this build is the call: the level path still asks
+    for the plain parse, so the accepted set, the grounded levels and every refusal count above are unchanged.
+    Flipping that one call site is the next commit, and it is flipped on this artifact's `color_sections` — on
+    how many records confirm a reading, and on whether they all point at the same place and the same width —
+    rather than on the fixture, which is one record and therefore not evidence about a layout.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block — including that the fixture's per-vertex record is
   probed once, accepted once, and located in the tail at three floats, with the level and link-pass

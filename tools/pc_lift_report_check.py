@@ -586,6 +586,12 @@ def check_walk_host(r, fail):
                     if got != want:
                         fail(f"{section_key[prefix]}{view} sums to {got} against {want} accepted records: the "
                              "place and the width are two views of the same accepted readings")
+                recovered = sections.get("would_parse", 0) + sections.get("recovery_shortfalls", 0)
+                if recovered != sections.get("accepted", 0):
+                    fail(f"{section_key[prefix]} reports {sections.get('accepted', 0)} located arrays but "
+                         f"the colour-aware parse would build {recovered} meshes from them: every record the "
+                         "probe confirmed is either recoverable or a shortfall, and the shortfall is the number "
+                         "that says the reader's own walk disagrees with the probe")
                 probed = sections.get("probed", 0)
                 if reasons is not None and probed > reasons.get("flag_one_colour_per_vertex", 0):
                     fail(f"{section_key[prefix]} probed {probed} records, more than the "

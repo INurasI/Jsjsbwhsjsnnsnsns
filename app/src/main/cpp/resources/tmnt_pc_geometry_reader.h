@@ -27,6 +27,12 @@ struct TmntPcGeometryDiagnostics {
     uint32_t headerColorCount = 0;
     uint32_t headerVertexCount = 0;
     uint32_t headerUvCount = 0;
+    // Set when the parse succeeded *because* the record's own body confirmed a per-vertex colour array:
+    // which of the three places held it, and at which width. Zero and zero mean no colour section was read,
+    // which is the only shape this reader accepted before the array was located, so the pair also says
+    // whether a mesh's colours came from the file or from the absence of a colour block.
+    uint32_t colorSectionPlacement = 0;
+    uint32_t colorSectionBytesPerVertex = 0;
     static constexpr uint32_t kCauseHeaderTooShort = 1u << 0;
     static constexpr uint32_t kCauseTypeOrRevision = 1u << 1;
     static constexpr uint32_t kCauseVertexCount = 1u << 2;
@@ -64,6 +70,22 @@ public:
 
     bool parse(const uint8_t* data, size_t size, ObjMesh& out,
                TmntPcGeometryDiagnostics& diagnostics, std::string& error) const;
+
+    /**
+     * The same walk, for the records whose only header refusal is a per-vertex colour array: the array's
+     * place and width come from `TmntPcColorSectionLayout` only where the record's own body confirms exactly
+     * one reading, so a record that agrees with two of them is refused rather than guessed at. The mesh gains
+     * the colours, expanded to the triangle-vertex stream like the other attributes; geometry, groups and
+     * bounds come out as the plain parse builds them from the same sections. `parse` above does not read a
+     * colour section at all, which keeps the accepted set of the shipped path a decision of its own.
+     */
+    bool parseWithColorSection(const uint8_t* data, size_t size, ObjMesh& out,
+                               TmntPcGeometryDiagnostics& diagnostics, std::string& error) const;
+
+private:
+    bool parseInto(const uint8_t* data, size_t size, ObjMesh& out,
+                   TmntPcGeometryDiagnostics& diagnostics,
+                   std::string& error, bool allowColorSection) const;
 };
 
 } // namespace tmnt::resources
