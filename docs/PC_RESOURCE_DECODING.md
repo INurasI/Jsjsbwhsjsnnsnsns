@@ -338,16 +338,77 @@ number:
   the source-Z-up convention the PS2 path already uses is *supported by* real PC geometry, without this
   document claiming it is established: two clear cases and one tie is not a convention.
 * **A bound was doing the rejecting, not the format.** Two resources died on `decodedBytes > 128 KiB`, a
-  number carried in from a 1,702-resource sample and never compared against the archive. The ceiling is now
-  8 MiB per block, the block is counted and named in the success message
-  (`oversizedBlockCount`), and both materialization budgets moved 16 MiB → 64 MiB so the UI, the reader and
-  the decoder agree. `tools/tmnt_pc_big42_walk_host.cpp` then measures the whole archive with the app's own
-  functions, and the `pc_real_archive` CI job commits the answer as `docs/artifacts/pc_big42_walk_host.json`
-  — including how many of the 1,855 entries still exceed the *new* numbers, which is the measurement that
-  decides whether the budgets are right or whether the resource reader has to stream block by block.
+  number carried in from a 1,702-resource sample and never compared against the archive. It was replaced by
+  an 8 MiB per-block ceiling, which the walk below then showed to be the same mistake one size up — so the
+  ceiling is gone entirely, and the deviation is counted and sized instead. Both materialization budgets
+  moved 16 MiB → 64 MiB so the UI, the reader and the decoder agree.
 
 Nothing in this section is gameplay evidence. There is no character, no material assignment proof, no
 walls, ceilings, animation, audio or scripted gameplay, and the body remains a labelled box.
+
+## What the whole-archive walk measured (run `44695117563`, 2026-11-15)
+
+`tools/tmnt_pc_big42_walk_host.cpp`, built by CI against the same sources the APK uses, walked every
+index entry of the 757,573,632-byte archive (`f7f8e7ec…`) and committed the counts to
+`docs/artifacts/pc_big42_walk_host.json`. No game data is in the repository; only the numbers are.
+
+| measured | value |
+| --- | --- |
+| index entries, all with a validated data range | 1,855 |
+| `.bin` resources, and non-`.bin` entries skipped | 1,709 / 146 |
+| resources whose block framing decoded | 1,702 |
+| resources refused at the framing stage | 7 |
+| framed but refused at assembly: no linked PC static geometry | 1,433 |
+| assembled into a mesh and given a walkable ground | 269 |
+| `_wow`-named resources, of which walkable | 748 / 269 |
+| stored bytes total, decoded bytes total | 708,678,988 / 1,089,786,353 |
+| largest single resource stored | 10,031,100 |
+| largest level: triangles, ground triangles, floor cells | 76,018 / 29,862 / 2,172 |
+| triangles total, ground triangles total | 2,951,180 / 1,274,789 |
+| blocks above the 128 KiB envelope | 0 |
+| entries the old 16 MiB stored cap would have blocked | 0 |
+| entries the old 32 MiB decode cap would have blocked | 0 |
+| levels above the 450,000 expanded-vertex cap | 0 |
+| levels whose ground hit the 250,000-triangle budget | 0 |
+| levels with a spawn cell, and with no floor at all | 269 / 0 |
+| axis choice across the 269 walkable levels | 103 Y-up, 166 Z-up→Y-up |
+| walkable levels whose axis measurement was ambiguous | 68 |
+
+Five things follow from that table, and each of them is a fact about the archive rather than about a
+sample of it:
+
+* **No block anywhere in the archive is above the 128 KiB envelope.** So the rule that rejected two real
+  levels on a phone was never protecting anything: on this archive it fires only on resources whose blocks
+  are *many megabytes*, and it fires by rejecting them. Seven such resources exist, four of them refused
+  for exceeding a per-block ceiling that the walk had to exist before anyone could notice was invented.
+  The decoder now holds a block to the checks that are about its bytes — containment in the stored resource,
+  exact decompression to the declared count, the caller's output budget, and `kMaxChunks` — counts any
+  out-of-envelope block, and reports its size. Nothing refuses a block for its size, and
+  `tests/test_tmnt_pc_resource_decoder.cpp` asserts that no size-wording appears in the rejection of a
+  128 KiB + 1 claim.
+* **The materialization caps are now measured as sufficient, not guessed.** The largest level needs 228,054
+  expanded vertices against the 450,000 the scene reader reserves (1.97× headroom), and no level's floor
+  came near the 250,000-triangle ground budget, so `kMaxExpandedVertices` and `buildPcSceneGround`'s budget
+  stay where they are — with `levels_over_vertex_cap` and `budget_truncated_levels` in the report as the
+  checks that fail the moment an archive disagrees. A cap nobody can measure against data is how two
+  resources ended up refused on a device.
+* **The 64 MiB budgets block nothing, and the old 16/32 MiB pair blocked nothing either.** Largest stored
+  resource is 10,031,100 bytes. So the cap moves were not what unblocked the levels — the block rule was —
+  and the honest reading is that the app's per-resource budget has ~6.5× headroom over the archive's worst
+  case, which is the number to retune against if a future resource is refused for size.
+* **269 walkable levels is the real coverage, and the 479 gap is named.** Of 748 `_wow`-named resources, 269
+  assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
+  linked geometry because they are not levels. The next report splits every stage by name
+  (`stage_kinds`), so "a level this reader cannot assemble" and "not a level" stop being conflated — that
+  difference is the actual size of the remaining port work, and it is the number to read off the artifact
+  rather than to argue about.
+* **Seven resources still fail, and they fail on their bytes.** Four hit the output budget with blocks
+  declaring gigabytes, two have a block extending past the stored resource, one has a half-empty size pair.
+  The report now lists every such row verbatim (`decode_failures`) instead of only the largest blocked
+  examples, because "which seven, and how" is the whole question a cap cannot answer.
+
+The walk is a host measurement: it exercises the same functions the APK calls, but it says nothing about
+pixels, and the 7 refused resources are reported as refusals, not as a format this port supports.
 
 ## Trying it on a phone
 
@@ -355,8 +416,9 @@ The first build that contains this path is prerelease `android-preview-446902408
 ("TMNT Android debug preview 288"), published by run `44690240869` from `e564aee`: an
 arm64 debug APK of 16,092,076 bytes, SHA-256
 `60957e4b5e509e97b4750a76d33b9915ebee0d496cfe63eaff6fa2dc0c97e17b`, with that digest also in
-the release's `tmnt2007-debug-arm64.sha256`. It has been installed on nothing yet, which is
-the gap this section exists to close.
+the release's `tmnt2007-debug-arm64.sha256`. It has been installed on one device
+(run `44690240869`, TECNO KL4, Android API 34), which is what the section above records;
+what it still does not have is a rendering or gameplay verdict.
 
 1. Download `app-debug.apk` from that release and install it (`adb install -r app-debug.apk`,
    or open it in a browser that is allowed to install unknown apps; it is a debug-signed build).

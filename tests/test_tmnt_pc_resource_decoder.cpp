@@ -129,18 +129,63 @@ int main() {
         assert(err.find("LZO1X") != std::string::npos);
     }
 
-    // --- past the ceiling: rejected, with the numbers that explain it ---------------------------------
+    // --- above every ceiling the code has ever invented: the two device resources ----------------------
     {
+        // A level whose block is 9 MiB was refused by the 128 KiB rule and then by the 8 MiB replacement,
+        // which is the whole reason a per-block *absolute* bound was the wrong shape: each version rejected
+        // real data because a sample had not contained it. Now the only absolute bound on a block is the
+        // resource's output budget, so this decodes, and the deviation is counted and sized.
+        const size_t bigBytes = 9u * 1024u * 1024u;
+        std::vector<uint8_t> big(bigBytes, 0);
         std::vector<uint8_t> stream;
-        put32(stream, static_cast<uint32_t>(TmntPcResourceDecoder::kMaxOversizedBlockBytes + 1));
-        put32(stream, 4);
-        stream.insert(stream.end(), {1, 2, 3, 4});
-        std::string err2;
-        assert(reject(stream, err2));
-        assert(err2.find("ceiling") != std::string::npos);
-        assert(err2.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes)) != std::string::npos);
-        assert(err2.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes + 1)) != std::string::npos);
-        assert(err2.find("block 0") != std::string::npos);
+        appendBlock(stream, big, false);                     // verbatim: stored == decoded == 9 MiB
+        std::vector<uint8_t> out;
+        TmntPcDecodeStats st;
+        std::string err;
+        assert(accept(decoder, stream, out, st, err));
+        assert(out == big);
+        assert(st.oversizedBlockCount == 1);
+        assert(st.largestBlockBytes == bigBytes);
+        assert(st.largestBlockRatio == 1u);
+        assert(st.decodedBytes == bigBytes);
+        // …and the same resource one byte over the caller's output budget is refused by the budget, which is
+        // the bound that has to stay: the block itself is legal, the total is not.
+        std::vector<uint8_t> overBudget;
+        put32(overBudget, static_cast<uint32_t>(bigBytes));
+        put32(overBudget, static_cast<uint32_t>(bigBytes));
+        overBudget.insert(overBudget.end(), bigBytes, 0);
+        std::string errBudget;
+        assert(reject(overBudget, errBudget, bigBytes - 1));
+        assert(errBudget.find("output budget") != std::string::npos);
+        assert(errBudget.find(std::to_string(bigBytes - 1)) != std::string::npos);
+    }
+
+    // --- nothing refuses a block for its size any more: only the bytes themselves do ------------------
+    {
+        // A 1 GiB claim out of 4 stored bytes. There is no size rule left to catch it, so the two checks
+        // that are not size rules must: the caller's output budget when the budget is tight, and the
+        // exactness of the decompression when the budget is loose. Both are asserted here because a future
+        // "safety" bound would most likely be reintroduced as a rejection and silently stop being measured.
+        std::vector<uint8_t> claim;
+        put32(claim, 1u << 30);
+        put32(claim, 4);
+        claim.insert(claim.end(), {1, 2, 3, 4});
+        std::string errTight;
+        assert(reject(claim, errTight, 8u * 1024u * 1024u));
+        assert(errTight.find("output budget") != std::string::npos);
+        assert(errTight.find(std::to_string(1u << 30)) != std::string::npos);
+        std::string errLoose;
+        assert(reject(claim, errLoose));  // the default 64 MiB budget still refuses a 1 GiB block
+        assert(errLoose.find("output budget") != std::string::npos);
+        // and inside the budget, the claim is refused by the data: 1 MiB of output cannot come from 4 bytes.
+        std::vector<uint8_t> small;
+        put32(small, 1024u * 1024u);
+        put32(small, 4);
+        small.insert(small.end(), {1, 2, 3, 4});
+        std::string errExact;
+        assert(reject(small, errExact));
+        assert(errExact.find("output budget") == std::string::npos);
+        assert(!errExact.empty());
     }
 
     std::vector<uint8_t> malformed{1, 2, 3};
@@ -148,12 +193,17 @@ int main() {
     malformed.clear(); put32(malformed, 0); put32(malformed, 4); malformed.insert(malformed.end(), 4, 0);
     assert(reject(malformed, error));
     malformed.clear(); put32(malformed, 1); put32(malformed, 0); assert(reject(malformed, error));
+    // one byte above the observed envelope, declared from a single stored byte
     malformed.clear(); put32(malformed, TmntPcResourceDecoder::kChunkBytes + 1); put32(malformed, 1); put32(malformed, 0);
     assert(reject(malformed, error));
-    // Still rejected after the relaxation, but for the honest reason: the block is inside the ceiling and
-    // its 1 stored byte cannot produce 128 KiB + 1 of output. If this ever fails on "ceiling" instead, the
-    // exactness check has been moved behind the bound and the bound is doing the format's work again.
-    assert(error.find("ceiling") == std::string::npos);
+
+    // 128 KiB + 1 of output declared from 1 stored byte: refused because the bytes cannot produce it, and
+    // *not* because of a size rule — which is the property that makes this fixture say something. If a
+    // future edit reintroduces an absolute per-block bound, this assertion is where it becomes visible.
+    assert(!error.empty());
+    assert(error.find("output budget") == std::string::npos);
+    assert(error.find("block limit") == std::string::npos);
+    assert(error.find("envelope") == std::string::npos);
     malformed.clear(); put32(malformed, 1024); put32(malformed, 1024); malformed.push_back(0x01);
     assert(reject(malformed, error));
     malformed.clear(); put32(malformed, 128); put32(malformed, 1); malformed.push_back(0xff);

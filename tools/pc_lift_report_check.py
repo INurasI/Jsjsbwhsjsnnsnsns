@@ -234,10 +234,43 @@ def check_walk_host(r, fail):
              "is lying about the population it is a sample of")
     if sum(r.get("rejections", {}).values()) > bins:
         fail("more rejections than `.bin` entries to reject")
+    kinds = r.get("stage_kinds", {})
+    for stage, split in kinds.items():
+        if stage in stages and split.get("wow", 0) + split.get("other", 0) != stages[stage]:
+            fail(f"stage `{stage}` holds {stages[stage]} entries but its kind split sums to "
+                 f"{split.get('wow', 0) + split.get('other', 0)}: the split is what separates 'a level the "
+                 "reader cannot assemble' from 'not a level', so the two must not drift apart")
+    for row in r.get("decode_failures", []):
+        if row.get("stage") not in ("read", "decode"):
+            fail(f"a `decode_failures` row has stage {row.get('stage')!r}; the section exists to name the "
+                 "resources that never produced bytes, so it must not collect anything else")
     bounds = r.get("bounds", {})
-    if bounds and bounds.get("decoder_max_oversized_block_bytes", 0) < bounds.get("decoder_chunk_bytes", 0):
-        fail("the ceiling for an out-of-envelope block is below the envelope, which rejects every block the "
-             "counter exists to report")
+    totals = r.get("totals", {})
+    # The point of walking the archive is that a cap has to be *seen* to cover it. These are the relations
+    # that say so, and they fail if a number is retuned in only one of the two places.
+    if bounds and totals:
+        if bounds.get("decoder_chunk_bytes", 0) > bounds.get("decoder_max_stored_bytes", 0):
+            fail("the observed-block envelope is larger than the per-resource stored budget, which no "
+                 "resource can satisfy")
+        if totals.get("largest_block_count", 0) > bounds.get("decoder_max_chunks", 0):
+            fail(f"a resource needed {totals['largest_block_count']} blocks against a "
+                 f"{bounds.get('decoder_max_chunks')} block limit")
+        if bounds.get("decoder_has_block_size_ceiling"):
+            fail("the decoder grew an absolute per-block bound again; totals.largest_block_bytes is the "
+                 "measurement a new bound would have to be derived from, not a number to invent")
+        if totals.get("levels_over_vertex_cap", 0) or totals.get("levels_over_instance_cap", 0):
+            fail(f"{totals.get('levels_over_vertex_cap', 0)} level(s) over the expanded-vertex cap and "
+                 f"{totals.get('levels_over_instance_cap', 0)} over the instance cap: the caps in "
+                 "tmnt_pc_scene_reader.h are below what this archive contains, so a real level is refused "
+                 "for a number nobody retuned")
+        if totals.get("largest_level_triangles", 0) * 3 > bounds.get("scene_max_expanded_vertices", 0):
+            fail(f"the largest level needs {totals['largest_level_triangles'] * 3} vertices against a "
+                 f"{bounds.get('scene_max_expanded_vertices')} cap")
+        ground = r.get("ground", {})
+        if (ground.get("budget_truncated_levels", 0) == 0 and
+                totals.get("largest_ground_triangles", 0) > bounds.get("ground_max_triangles", 0)):
+            fail("no level reports truncation, yet the biggest ground set is above the budget: one of the two "
+                 "numbers is wrong, and the budget is where a player's floor gets cut off")
     sha = r.get("source_sha256")
     if sha and (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
         fail(f"source_sha256 is not a lowercase sha256 hex digest ({sha[:12]}…); the report must name the "

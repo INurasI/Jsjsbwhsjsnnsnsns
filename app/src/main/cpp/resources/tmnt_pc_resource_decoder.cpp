@@ -73,13 +73,14 @@ bool TmntPcResourceDecoder::decode(const uint8_t* input, size_t inputBytes,
                 // Out-of-envelope but decodable: accept it under the same checks and count it. The old code
                 // rejected the whole resource here, which is how a real level became an error line instead
                 // of a floor.
-                if (decodedBytes > kMaxOversizedBlockBytes) {
-                    return fail(blockText(stats.chunkCount, decodedBytes, storedBytes,
-                                          " above the " + std::to_string(kMaxOversizedBlockBytes) +
-                                          " byte ceiling for blocks outside the observed 128 KiB envelope"));
-                }
                 ++stats.oversizedBlockCount;
             }
+            stats.largestBlockBytes = std::max(stats.largestBlockBytes, static_cast<size_t>(decodedBytes));
+            stats.largestBlockRatio = std::max(stats.largestBlockRatio,
+                                               static_cast<size_t>(decodedBytes) / storedBytes);
+            // Reported, never judged: how far outside the envelope this resource reached and how hard it
+            // compressed. A caller that wants to refuse an outlier can read these; the decoder does not get
+            // to invent a threshold and call it a format rule.
             if (storedBytes > inputBytes - pos) return fail("PC resource block extends beyond the stored resource");
             if (decoded.size() > maxDecodedBytes ||
                 decodedBytes > maxDecodedBytes - decoded.size()) {

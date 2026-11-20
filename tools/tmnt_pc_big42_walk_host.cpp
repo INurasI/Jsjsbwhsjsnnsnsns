@@ -129,6 +129,12 @@ struct Row {
     size_t linkedObjects = 0;
     size_t rejectedGeometry = 0;
     size_t groundTriangles = 0;
+    // How far outside the observed 128 KiB envelope the resource actually reached. Reported, never judged:
+    // the first walk of the real archive proved an absolute bound here is unfalsifiable guesswork, and two
+    // of them (128 KiB, then 8 MiB) rejected real data before any measurement existed to argue with.
+    size_t largestBlockBytes = 0;
+    size_t largestBlockRatio = 0;
+    bool wowNamed = false;
     size_t skippedNonWalkable = 0;
     size_t skippedNonFinite = 0;
     size_t floorCells = 0;
@@ -172,6 +178,9 @@ std::string rowJson(const Row& row) {
       << ", \"ground_triangles\": " << row.groundTriangles
       << ", \"skipped_non_walkable\": " << row.skippedNonWalkable
       << ", \"skipped_non_finite\": " << row.skippedNonFinite
+      << ", \"largest_block_bytes\": " << row.largestBlockBytes
+      << ", \"largest_block_ratio\": " << row.largestBlockRatio
+      << ", \"wow_named\": " << (row.wowNamed ? "true" : "false")
       << ", \"floor_cells\": " << row.floorCells
       << ", \"ground_truncated\": " << (row.groundTruncated ? "true" : "false")
       << ", \"has_spawn\": " << (row.hasSpawn ? "true" : "false")
@@ -189,10 +198,18 @@ std::string rowJson(const Row& row) {
     return o.str();
 }
 
+uint32_t countMapValue(const std::map<std::string, uint32_t>& map, const std::string& key) {
+    const auto found = map.find(key);
+    return found == map.end() ? 0u : found->second;
+}
+
 Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     Row row;
     row.index = entry.index;
     row.name = fileNameOf(entry.name.empty() ? entry.path : entry.name);
+    // `_wow` in the name is the only marker separating "a level this reader cannot assemble" from "not a
+    // level at all", so the row carries it and the report can split every stage by it.
+    row.wowNamed = hasWowInName(row.name);
     row.storedBytes = entry.payloadSize;
     if (!endsWithBin(row.name)) {
         row.stage = "skipped-not-bin";
@@ -224,6 +241,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
     row.decodedBytes = decodeStats.decodedBytes;
     row.chunkCount = decodeStats.chunkCount;
     row.oversizedBlocks = decodeStats.oversizedBlockCount;
+    row.largestBlockBytes = decodeStats.largestBlockBytes;
+    row.largestBlockRatio = decodeStats.largestBlockRatio;
     row.verbatimChunks = decodeStats.verbatimChunkCount;
     row.opaqueTailBytes = opaqueTail.size();
     row.explicitTerminator = decodeStats.explicitTerminator;
@@ -281,6 +300,16 @@ struct Report {
     uint64_t totalOversized = 0;
     uint64_t maxPayload = 0;
     uint64_t maxTriangles = 0;
+    uint64_t maxDecoded = 0;
+    uint64_t maxGround = 0;
+    uint64_t maxBlockBytes = 0;
+    uint64_t maxBlockRatio = 0;
+    uint64_t maxBlocks = 0;
+    uint32_t overVertexCap = 0;
+    uint32_t overInstanceCap = 0;
+    std::map<std::string, uint32_t> stageWow;
+    std::map<std::string, uint32_t> stageOther;
+    std::vector<Row> decodeFailures;  // every row that never produced bytes, in archive order
     uint32_t oldStoredCapBlocked = 0;
     uint32_t oldDecodedCapBlocked = 0;
     uint32_t neededOversizedBlocks = 0;
@@ -307,6 +336,22 @@ struct Report {
         totalOversized += row.oversizedBlocks;
         maxPayload = std::max<uint64_t>(maxPayload, row.storedBytes);
         maxTriangles = std::max<uint64_t>(maxTriangles, row.triangles);
+        maxDecoded = std::max<uint64_t>(maxDecoded, row.decodedBytes);
+        maxGround = std::max<uint64_t>(maxGround, row.groundTriangles);
+        maxBlockBytes = std::max<uint64_t>(maxBlockBytes, row.largestBlockBytes);
+        maxBlockRatio = std::max<uint64_t>(maxBlockRatio, row.largestBlockRatio);
+        maxBlocks = std::max<uint64_t>(maxBlocks, row.chunkCount);
+        // 3 expanded vertices per triangle is what TmntPcSceneReader reserves for, so this counts the levels
+        // the vertex cap would refuse *at their measured size* — the number that has to be zero for the cap
+        // to be describable as covering the archive rather than as a guess.
+        if (row.triangles * 3ull > static_cast<uint64_t>(TmntPcSceneReader::kMaxExpandedVertices)) {
+            ++overVertexCap;
+        }
+        if (row.linkedObjects > static_cast<size_t>(TmntPcSceneReader::kMaxInstances)) ++overInstanceCap;
+        (row.wowNamed ? stageWow : stageOther)[row.stage] += 1;
+        if (row.stage == "read" || row.stage == "decode") {
+            if (decodeFailures.size() < 400) decodeFailures.push_back(row);
+        }
         if (row.storedBytes > kOldStoredCap) ++oldStoredCapBlocked;
         if (row.decodedBytes > kOldDecodedCap) ++oldDecodedCapBlocked;
         if (row.oversizedBlocks > 0) ++neededOversizedBlocks;
@@ -359,7 +404,14 @@ struct Report {
         o << "    \"reader_max_resource_bytes\": " << TmntBig42Reader::kMaxResourceBytes << ",\n";
         o << "    \"decoder_max_stored_bytes\": " << TmntPcResourceDecoder::kMaxStoredBytes << ",\n";
         o << "    \"decoder_chunk_bytes\": " << TmntPcResourceDecoder::kChunkBytes << ",\n";
-        o << "    \"decoder_max_oversized_block_bytes\": " << TmntPcResourceDecoder::kMaxOversizedBlockBytes << ",\n";
+        o << "    \"decoder_max_stored_bytes\": " << TmntPcResourceDecoder::kMaxStoredBytes << ",\n";
+        o << "    \"decoder_default_max_decoded_bytes\": "
+          << TmntPcResourceDecoder::kDefaultMaxDecodedBytes << ",\n";
+        o << "    \"decoder_max_chunks\": " << TmntPcResourceDecoder::kMaxChunks << ",\n";
+        // Deliberately recorded as absent: there is no absolute per-block bound in the decoder any more, and
+        // emitting a number here would invite someone to re-invent one. `totals.largest_block_bytes` is the
+        // measurement any future bound would have to be derived from.
+        o << "    \"decoder_has_block_size_ceiling\": false,\n";
         o << "    \"decoder_max_chunks\": " << TmntPcResourceDecoder::kMaxChunks << ",\n";
         o << "    \"app_max_decoded_bytes\": " << kAppMaxDecodedBytes << ",\n";
         o << "    \"scene_max_expanded_vertices\": " << TmntPcSceneReader::kMaxExpandedVertices << ",\n";
@@ -392,8 +444,24 @@ struct Report {
         o << "    \"ground_triangles\": " << totalGround << ",\n";
         o << "    \"oversized_blocks\": " << totalOversized << ",\n";
         o << "    \"largest_payload_bytes\": " << maxPayload << ",\n";
-        o << "    \"largest_level_triangles\": " << maxTriangles << "\n";
+        o << "    \"largest_decoded_bytes\": " << maxDecoded << ",\n";
+        o << "    \"largest_level_triangles\": " << maxTriangles << ",\n";
+        o << "    \"largest_ground_triangles\": " << maxGround << ",\n";
+        o << "    \"largest_block_bytes\": " << maxBlockBytes << ",\n";
+        o << "    \"largest_block_ratio\": " << maxBlockRatio << ",\n";
+        o << "    \"largest_block_count\": " << maxBlocks << ",\n";
+        o << "    \"levels_over_vertex_cap\": " << overVertexCap << ",\n";
+        o << "    \"levels_over_instance_cap\": " << overInstanceCap << "\n";
         o << "  },\n";
+        o << "  \"stage_kinds\": {";
+        first = true;
+        for (const auto& [stage, count] : stages) {
+            o << (first ? " " : ", ") << quoted(stage) << ": {\"wow\": "
+              << countMapValue(stageWow, stage) << ", \"other\": "
+              << countMapValue(stageOther, stage) << "}";
+            first = false;
+        }
+        o << (first ? "},\n" : "},\n");
         o << "  \"previous_bounds_would_have_rejected\": {\n";
         o << "    \"stored_over_16_mib\": " << oldStoredCapBlocked << ",\n";
         o << "    \"decoded_over_32_mib\": " << oldDecodedCapBlocked << ",\n";
@@ -412,6 +480,11 @@ struct Report {
           << "},\n";
         o << "  \"ground\": {\"budget_truncated_levels\": " << groundTruncated << ", \"levels_with_spawn\": "
           << withSpawn << ", \"levels_with_no_floor\": " << floorless << "},\n";
+        o << "  \"decode_failures\": [";
+        for (size_t i = 0; i < decodeFailures.size(); ++i) {
+            o << (i == 0 ? "\n    " : ",\n    ") << rowJson(decodeFailures[i]);
+        }
+        o << (decodeFailures.empty() ? "],\n" : "\n  ],\n");
         o << "  \"levels\": [";
         size_t emitted = 0;
         for (const auto& row : levels) {
@@ -679,7 +752,12 @@ int runSelfTest() {
     const uint32_t oversized = static_cast<uint32_t>(TmntPcResourceDecoder::kChunkBytes) * 8u;  // 1 MiB
     std::vector<std::pair<std::string, std::vector<uint8_t>>> entries;
     entries.emplace_back("level_in_envelope.bin", makeResource(4, true));
-    entries.emplace_back("level_over_envelope.bin", makeResource(oversized, false));
+    entries.emplace_back("level_over_envelope_wow.bin", makeResource(oversized, false));
+    // A block larger than every absolute per-block figure the decoder has ever carried. It has to decode, be
+    // counted and be sized: this is the shape the two device resources had, and the case a "safety ceiling"
+    // would silently start refusing again.
+    const uint32_t nineMebibytes = 9u * 1024u * 1024u;
+    entries.emplace_back("level_nine_mebiblock_wow.bin", makeResource(nineMebibytes, false));
     std::vector<uint8_t> garbage(12, 0);
     put32(garbage, 0, 1u << 30);        // a declared 1 GiB block: past the ceiling, and the message must say so
     put32(garbage, 4, 4);
@@ -712,20 +790,28 @@ int runSelfTest() {
 
     // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
     // extension filter kept three of four, and each of the three landed where its bytes said it should.
-    REQUIRE(report.entriesListed == 4);
-    REQUIRE(report.entriesValid == 4);
-    REQUIRE(report.binEntries == 3);
+    REQUIRE(report.entriesListed == 5);
+    REQUIRE(report.entriesValid == 5);
+    REQUIRE(report.binEntries == 4);
     REQUIRE(report.stages["skipped-not-bin"] == 1);
-    REQUIRE(report.stages["geometry"] == 2);
+    REQUIRE(report.stages["geometry"] == 3);
     REQUIRE(report.stages["decode"] == 1);
+    // `_wow` naming is what separates a level the reader cannot assemble from a resource that was never a
+    // level, so the per-stage split has to be measured here rather than inferred by whoever reads the report
+    REQUIRE(report.stageWow["geometry"] == 2);
+    REQUIRE(report.stageOther["geometry"] == 1);
+    REQUIRE(report.stageOther["decode"] == 1);
+    REQUIRE(report.overVertexCap == 0 && report.overInstanceCap == 0);
     // …and the rejected row stops there. A rejected resource has no decoded bytes to hand on, so it must
     // not appear in a later stage's counts; this line is what catches a missing `return row;` in that branch.
     REQUIRE(report.neverDecoded == 1);
     // the two accepted blocks and nothing else: a rejected row contributes no decoded bytes, and the
     // expected total is read off the fixture's own sizes rather than typed out
-    REQUIRE(report.totalDecoded == static_cast<uint64_t>(oversized) + 4u);
-    REQUIRE(report.totalOversized == 1);
-    REQUIRE(report.neededOversizedBlocks == 1);
+    REQUIRE(report.totalDecoded == static_cast<uint64_t>(nineMebibytes) + oversized + 4u);
+    REQUIRE(report.totalOversized == 2);
+    REQUIRE(report.neededOversizedBlocks == 2);
+    // max, not sum: the biggest single resource decode is the 9 MiB one (the sum is asserted below)
+    REQUIRE(report.maxDecoded == nineMebibytes);
     // 4 bytes in envelope, then the 1 MiB one. Both decode; neither is a scene, which is the honest
     // outcome for a synthetic stream and the reason `geometry` is a stage rather than an error.
     // The expected byte counts are summed from the fixture rather than written out: the first draft of this
@@ -735,21 +821,33 @@ int runSelfTest() {
     for (const auto& [name, payload] : entries) {
         if (endsWithBin(name)) expectedStored += payload.size();
     }
-    REQUIRE(report.totalDecoded == 4 + oversized);
+    // the decoded sum is asserted above, next to `maxDecoded`; the stored sum is derived from the fixture
     REQUIRE(report.totalStored == expectedStored);
-    REQUIRE(report.binEntries == 3 && report.wowEntries == 0);
+    REQUIRE(report.binEntries == 4 && report.wowEntries == 2);
     REQUIRE(report.oldStoredCapBlocked == 0);
     const Row* over = nullptr;
+    const Row* nine = nullptr;
     const Row* bad = nullptr;
     for (const auto& row : report.rows) {
-        if (row.name == "level_over_envelope.bin") over = &row;
+        if (row.name == "level_over_envelope_wow.bin") over = &row;
+        if (row.name == "level_nine_mebiblock_wow.bin") nine = &row;
         if (row.name == "level_garbage.bin") bad = &row;
     }
-    REQUIRE(over != nullptr && bad != nullptr);
+    REQUIRE(over != nullptr && nine != nullptr && bad != nullptr);
     REQUIRE(over->oversizedBlocks == 1 && over->chunkCount == 1 && over->triangles == 0);
-    REQUIRE(bad->stage == "decode" && bad->error.find("ceiling") != std::string::npos);
-    REQUIRE(bad->error.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes)) != std::string::npos);
+    // the 9 MiB block decodes, and the report says how big it was
+    REQUIRE(nine->stage == "geometry" && nine->oversizedBlocks == 1);
+    REQUIRE(nine->largestBlockBytes == nineMebibytes && nine->largestBlockRatio == 1u);
+    REQUIRE(report.maxBlockBytes == nineMebibytes);
+    REQUIRE(report.decodeFailures.size() == 1 && report.decodeFailures[0].index == bad->index);
+    // the garbage entry is refused by the caller's output budget, which quotes the claim; no wording of an
+    // absolute per-block bound may appear, because that is the regression this file exists to catch
+    REQUIRE(bad->stage == "decode");
+    REQUIRE(bad->error.find("output budget") != std::string::npos);
+    REQUIRE(bad->error.find(std::to_string(1u << 30)) != std::string::npos);
     REQUIRE(bad->error.find("block 0") != std::string::npos);
+    REQUIRE(bad->error.find("ceiling") == std::string::npos);
+    REQUIRE(bad->error.find("envelope") == std::string::npos);
 
     const std::string json = report.toJson(40, 40);
     // A committed report must be diffable on another machine, so no build path may appear in it; and the
