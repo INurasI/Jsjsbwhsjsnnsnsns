@@ -213,6 +213,33 @@ static void testScene() {
     assert(diagnostics.version13Objects >= 1);
     assert(diagnostics.renderedObjects == 0);
 
+    // A key shared by a geometry record and a foreign sibling must not cost the level its geometry.
+    std::vector<uint8_t> siblingShared;
+    appendEntry(siblingShared, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(siblingShared, kGeometryKey, geometryPayload());
+    appendEntry(siblingShared, kGeometryKey, std::vector<uint8_t>(16, 0));  // same key, type 0
+    set32(siblingShared, siblingShared.size() - 16, 9);                     // a record type nobody reads
+    appendEntry(siblingShared, kMaterialKey, materialPack);
+    mesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
+    assert(reader.decodeStaticGeometry(siblingShared.data(), siblingShared.size(), mesh, diagnostics, error));
+    assert(mesh.vertices.size() == 18);
+    assert(diagnostics.renderedObjects == 1);
+
+    // Two records of the same key *and* type stay refused, because there is no fact in the stream that
+    // picks one; this is the half of the change that must not be widened by the next person.
+    std::vector<uint8_t> genuinelyAmbiguous;
+    appendEntry(genuinelyAmbiguous, kGaoKey, gaoPayload(kGeometryKey, kMaterialKey));
+    appendEntry(genuinelyAmbiguous, kGeometryKey, geometryPayload());
+    appendEntry(genuinelyAmbiguous, kGeometryKey, geometryPayload());
+    mesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
+    assert(!reader.decodeStaticGeometry(genuinelyAmbiguous.data(), genuinelyAmbiguous.size(), mesh,
+                                        diagnostics, error));
+    assert(mesh.vertices.empty());
+    assert(diagnostics.linkedObjects == 0);
+    assert(diagnostics.fileEntries == 3);
+
     // Material keys can be global and absent from this one FileEntry stream;
     // they must not prevent a directly resolved geometry preview.
     std::vector<uint8_t> withoutLocalMaterial;

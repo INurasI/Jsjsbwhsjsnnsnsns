@@ -193,6 +193,25 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             const auto found = byKey.find(key);
             return found != byKey.end() && found->second.size() == 1 ? found->second.front() : nullptr;
         };
+        // The same key legitimately appears twice in these streams — a payload and a sibling record share it,
+        // which is how the texture descriptor and its pixels are stored here. Resolving a link by key alone
+        // therefore refused whole levels: measured over the real archive, 284 of the 748 `_wow`-named
+        // resources contain version-13 GAOs whose geometry key is not globally unique, and not one triangle
+        // from those levels was ever attempted. Filtering by the record type the caller already demands uses
+        // the container's own discriminator instead of an assumption about how many records a key may own.
+        // Two records of the same key *and* type stay refused: that is genuine ambiguity, and it is the
+        // conservative half of this change.
+        const auto uniqueOfType = [&](uint32_t key, uint32_t type) -> const TmntPcFileEntry* {
+            const auto found = byKey.find(key);
+            if (found == byKey.end()) return nullptr;
+            const TmntPcFileEntry* match = nullptr;
+            for (const TmntPcFileEntry* candidate : found->second) {
+                if (candidate->type != type) continue;
+                if (match != nullptr) return nullptr;
+                match = candidate;
+            }
+            return match;
+        };
         TmntPcGeometryReader geometryReader;
         TmntPcMaterialReader materialReader;
         TmntPcIndexedTextureReader indexedTextureReader;
@@ -200,9 +219,9 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
         std::unordered_map<uint32_t, IndexedTextureCandidateInfo> textureCandidatesByTextureKey;
         const auto resolveIndexedTextureCandidate = [&](uint32_t materialKey) {
             IndexedTextureCandidateInfo candidateInfo;
-            const TmntPcFileEntry* materialRecordEntry = unique(materialKey);
+            const TmntPcFileEntry* materialRecordEntry =
+                uniqueOfType(materialKey, TmntPcMaterialReader::kMaterialRecordType);
             if (!materialRecordEntry ||
-                materialRecordEntry->type != TmntPcMaterialReader::kMaterialRecordType ||
                 materialRecordEntry->payloadSize != TmntPcMaterialReader::kMaterialRecordBytes)
                 return candidateInfo;
             TmntPcMaterialRecord materialRecord;
@@ -281,8 +300,9 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             const uint32_t geometryKey = readLe32(object + linkOffset);
             const uint32_t materialKey = readLe32(object + linkOffset + 4);
             if (geometryKey == 0xffffffffu || materialKey == 0) continue;
-            const TmntPcFileEntry* geometryEntry = unique(geometryKey);
-            if (!geometryEntry || geometryEntry->type != TmntPcGeometryReader::kPayloadType) continue;
+            const TmntPcFileEntry* geometryEntry =
+                uniqueOfType(geometryKey, TmntPcGeometryReader::kPayloadType);
+            if (!geometryEntry) continue;
             const TmntPcFileEntry* materialEntry = unique(materialKey);
             const bool materialUniqueLocally = materialEntry != nullptr;
 

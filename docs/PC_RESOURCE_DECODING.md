@@ -417,10 +417,27 @@ this:
   counts survive now, and `tests/test_tmnt_pc_geometry_reader.cpp` asserts that a refusal with seven
   FileEntry records still reports seven of them. Report schema 3 marks that boundary: in a schema-2 artifact,
   `refusal_shapes` and every count on a refused row must not be quoted as a fact about the game data, and no
-  document here does. What the classification will say once a schema-3 walk lands is the next real question
-  about the 479.
-* **269 walkable levels is the real coverage, and the 479 gap is named.** Of 748 `_wow`-named resources, 269
-  assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
+  document here does.
+* **What the 479 refused levels are missing, now that the counts are real** (run `44699668158`):
+
+  | refused after framing | shape |
+  | --- | --- |
+  | 284 | version-13 GAOs present, no *unique* geometry link |
+  | 180 | a FileEntry chain with no version-13 GAO in it |
+  | 15 | linked objects, but no triangle inside the bounds |
+
+  None of them is a framing failure. The largest bucket was this reader's own rule rather than the game's
+  format: a GAO names its geometry by key, and the link resolved only when exactly one FileEntry in the
+  resource carried that key — while these streams legitimately put a payload and a sibling record under the
+  same key (that is how a texture descriptor and its pixels are stored). Key-plus-record-type resolution is
+  now used, which is the discriminator the caller already applied one line later, and two records of the same
+  key *and* type are still refused because nothing in the stream picks between them.
+  `tests/test_tmnt_pc_geometry_reader.cpp` pins both halves: a geometry record sharing its key with a
+  type-9 sibling now assembles, a second type-1 record under the same key does not.
+  Whether that turns 284 refusals into walkable floors is a question for the next walk, not an assertion
+  here; the 180 and the 15 are unmeasured work behind it.
+* **269 walkable levels is the coverage as measured, and the 479 gap now has a shape.** Of 748 `_wow`-named
+  resources, 269 assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name
   (`stage_kinds`), so "a level this reader cannot assemble" and "not a level" stop being conflated — that
   difference is the actual size of the remaining port work, and it is the number to read off the artifact
