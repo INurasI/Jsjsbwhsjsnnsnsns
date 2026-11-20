@@ -502,13 +502,15 @@ this:
   .levels_recoverable_by_file_link_rule` counts the levels whose *every* distinct refusal has that shape, and
   `tests/test_tmnt_pc_big42_walk_host.cpp`'s own fixture carries one such level alongside one the current rule
   already recovers, which is what makes the counter checkable before any archive has to tell us whether it
-  works. The run answered it: **8 of the 53** levels have every distinct refusal of that shape — the first
-  nonzero recovery figure this pipeline has produced for any candidate rule, and the reason the file-link idea
-  is worth implementing rather than arguing about. One precondition is still a question rather than a fact, so
-  it is counted beside the candidate number: `that_type_unique_in_its_holder` says how many of those holders
-  keep *exactly one* record of the asked type, which is the difference between a determinate record to take and
-  a choice this reader refuses everywhere else. The rule stays unimplemented until that figure and the 8 come
-  from the same run; coverage stays 269 of 748.
+  works. The run answered it, and the answer is that the rule does not follow: **8 of the 53** levels have every
+  distinct refusal of that shape, but `that_type_unique_in_its_holder` came back **28** against
+  `that_type_held_under_another_key` **111**. So in 83 of those 111 links the holding resource keeps *several*
+  geometry records, and "take the geometry the file offers" would have to choose between them — the choice this
+  reader refuses to invent anywhere else, and one the archive has not been observed to make for us. The
+  candidate is therefore not a bound to widen or a lookup to add: it needs a selector the format has not yet
+  been shown to carry. That is a question for a probe that dumps one of the 8 levels' holding resources and
+  lists its records — what order, what counts, whether one is flagged — not for another counter, and until it
+  answers, the resolver stays unattached and coverage stays 269 of 748.
 
   What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
   calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,
