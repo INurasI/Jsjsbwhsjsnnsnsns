@@ -53,6 +53,8 @@ add_library(tmnt2007 SHARED
     game/collision.cpp
     game/physics.cpp
     game/ps2_scene_collision.cpp
+    game/pc_scene_collision.cpp
+    game/player_proxy.cpp
     game/save.cpp
     game/gameplay.cpp
     game/game_loop.cpp

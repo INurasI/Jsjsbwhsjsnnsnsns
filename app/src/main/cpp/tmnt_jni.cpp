@@ -27,6 +27,8 @@
 #include "input/edge_latch.h"
 #include "game/game_loop.h"
 #include "game/ps2_scene_collision.h"
+#include "game/pc_scene_collision.h"
+#include "game/player_proxy.h"
 #include "game/fixed_step_clock.h"
 #include "resources/folder_scanner.h"
 #include "resources/bf_reader.h"
@@ -110,6 +112,15 @@ static bool g_showBindSkinning = false;
 static float g_bindSkinningMaxPositionDelta = -1.0f;
 static bool g_showSkeletonOverlay = false;
 static bool g_originalMeshLoaded = false;
+// PC walk mode: the decoded PC static geometry is drawn in its own world transform and the gameplay
+// collision under the player is the triangle set extracted from that same mesh, so the floor the player
+// stands on and the floor they can see come from one pass over the data. g_pcWalkModel is that pass's
+// transform, carried into the renderer instead of being re-derived there.
+static bool g_pcWalkMode = false;
+static std::array<float, 16> g_pcWalkModel{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+static std::array<float, 3> g_pcWalkBoundsMin{}, g_pcWalkBoundsMax{};
+static bool g_pcWalkHasBounds = false;
+static tmnt::resources::ObjMesh g_playerProxy;
 static int g_gameWidth = 1, g_gameHeight = 1;
 // The imported GEO is the player avatar in this playable movement slice. The
 // character remains in the verified bind pose; animation/materials are not inferred.
@@ -789,7 +800,12 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         float view[16], projection[16], viewProjection[16], mvp[16];
         lookAt4(eye, target, view);
         float farPlane = 1000.0f;
-        if (g_levelSceneLoaded && g_levelScene.hasWorldBounds) {
+        if (g_pcWalkMode && g_pcWalkHasBounds) {
+            // The PC level's own bounds, already mapped into native axes by the collision build, so the
+            // clip distance cannot disagree with what the player can walk on.
+            const std::array<float, 3> walkEye{eye[0], eye[1], eye[2]};
+            farPlane = tmnt::renderer::sceneFarPlane(g_pcWalkBoundsMin, g_pcWalkBoundsMax, walkEye);
+        } else if (g_levelSceneLoaded && g_levelScene.hasWorldBounds) {
             // PS2 source bounds are Z-up; reorder/reflect them into the native
             // Y-up world before measuring the camera-to-level clip distance.
             const std::array<float, 3> boundsMin{
@@ -969,6 +985,65 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                                   playerMesh.vertices.data() + 3);
             bindVertexColors(playerMesh);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(playerMesh.vertices.size() / 6));
+        } else if (g_pcWalkMode) {
+            // A decoded PC level walked on rather than inspected: the mesh is drawn through the very
+            // matrix the floor triangles were built with, so "the part of the picture you can stand on"
+            // is a single decision made once at load time.
+            const auto& levelMesh = g_originalMesh;
+            if (!levelMesh.vertices.empty() && levelMesh.vertices.size() % 6 == 0) {
+                float levelModel[16], levelMvp[16];
+                for (size_t i = 0; i < 16; ++i) levelModel[i] = g_pcWalkModel[i];
+                multiply4(viewProjection, levelModel, levelMvp);
+                glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, levelMvp);
+                uploadNormalMatrix(levelModel);
+                // Culling stays off for this mesh: the PC geometry stream carries one winding per face and
+                // the order the authors used has not been verified, so a culled back face is indistinguishable
+                // from a missing floor tile. Depth testing still resolves the picture.
+                glDisable(GL_CULL_FACE);
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+                glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                      levelMesh.vertices.data());
+                glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                      levelMesh.vertices.data() + 3);
+                bindVertexColors(levelMesh);
+                drawGroupsWithCandidateTextures(levelMesh,
+                    static_cast<GLsizei>(levelMesh.vertices.size() / 6),
+                    &levelMesh == &g_originalMesh,
+                    levelMesh.hasVertexColors ? 1.0f : 0.46f,
+                    levelMesh.hasVertexColors ? 1.0f : 0.49f,
+                    levelMesh.hasVertexColors ? 1.0f : 0.46f);
+                glEnable(GL_CULL_FACE);
+            }
+            // The body is a box, and it is labelled as one on screen: there is no decoded PC turtle rig to
+            // put in its place, and pretending otherwise would make every movement observation suspect.
+            if (!g_playerProxy.vertices.empty()) {
+                const float facingCos = std::cos(g_nativeGameplay.facingYaw());
+                const float facingSin = std::sin(g_nativeGameplay.facingYaw());
+                const float proxyModel[16] = {
+                    facingCos, 0.0f, -facingSin, 0.0f,
+                    0.0f, 1.0f, 0.0f, 0.0f,
+                    facingSin, 0.0f, facingCos, 0.0f,
+                    player.x, player.y, player.z, 1.0f
+                };
+                float proxyMvp[16];
+                multiply4(viewProjection, proxyModel, proxyMvp);
+                glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, proxyMvp);
+                uploadNormalMatrix(proxyModel);
+                glFrontFace(GL_CCW);
+                glUniform4f(g_gameColor, 0.30f, 0.95f, 0.45f, 1.0f);
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gamePosition));
+                glEnableVertexAttribArray(static_cast<GLuint>(g_gameNormal));
+                glVertexAttribPointer(static_cast<GLuint>(g_gamePosition), 3, GL_FLOAT, GL_FALSE, stride,
+                                      g_playerProxy.vertices.data());
+                glVertexAttribPointer(static_cast<GLuint>(g_gameNormal), 3, GL_FLOAT, GL_FALSE, stride,
+                                      g_playerProxy.vertices.data() + 3);
+                if (g_gameVertexColor >= 0) {
+                    glDisableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
+                    glVertexAttrib4f(static_cast<GLuint>(g_gameVertexColor), 1.0f, 1.0f, 1.0f, 1.0f);
+                }
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(g_playerProxy.vertices.size() / 6));
+            }
         } else {
             const tmnt::resources::ObjMesh& renderMesh =
                 g_showCandidateAnimation && g_candidateAnimationReady ? g_candidateAnimatedMesh :
@@ -1464,7 +1539,7 @@ Java_com_tmnt2007_port_MainActivity_nativeInputGamepadStick(JNIEnv* /*env*/, job
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeInputTick(JNIEnv* env, jobject /*thiz*/) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
-    auto s = g_input.tick();
+    g_input.tick();          // advances the edge state; the debug string below is the whole answer
     std::string d = g_input.debug();
     LOGI("Input tick: %s", d.c_str());
     return env->NewStringUTF(d.c_str());
@@ -1612,43 +1687,63 @@ Java_com_tmnt2007_port_MainActivity_nativeListPcBig42Resources(JNIEnv* env, jobj
     return env->NewStringUTF(listing.str().c_str());
 }
 
+namespace {
+
+// Shared front half of both PC .bin entries: BIG v42 index lookup, bounded resource decode, then
+// revision-13 static-geometry assembly. Kept in one place because the caps (32 MiB decoded, .bin name
+// check, entry bounds) are the safety boundary for both; a copy of that logic is a second place to forget
+// to clamp. Error text is returned unprefixed so each entry can name itself.
+bool decodePcBig42StaticMesh(jint fd, jlong size, jint entryIndex,
+                             tmnt::resources::ObjMesh& candidate,
+                             tmnt::resources::TmntPcSceneDiagnostics& sceneStats,
+                             std::string& error) {
+    if (entryIndex < 0) { error = "invalid entry index."; return false; }
+    tmnt::resources::TmntBig42Reader archive;
+    if (!archive.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
+        return false;
+    tmnt::resources::TmntBig42Index index;
+    if (!archive.readIndex(index, error) || index.version != 42 ||
+        static_cast<size_t>(entryIndex) >= index.entries.size()) {
+        if (error.empty()) error = "invalid BIG v42 entry";
+        return false;
+    }
+    const auto& entry = index.entries[static_cast<size_t>(entryIndex)];
+    std::string extension = entry.name.size() >= 4 ? entry.name.substr(entry.name.size() - 4) : "";
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (extension != ".bin") { error = "resource name is not a .bin file."; return false; }
+
+    std::vector<uint8_t> stored, decoded, opaqueTail;
+    if (!archive.readPayload(entry, stored, error)) return false;
+    tmnt::resources::TmntPcDecodeStats decodeStats;
+    tmnt::resources::TmntPcResourceDecoder decoder;
+    constexpr size_t kMaxPcPreviewDecodedBytes = 32u * 1024u * 1024u;
+    if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
+                        kMaxPcPreviewDecodedBytes)) {
+        error = "bounded resource decode: " + error;
+        return false;
+    }
+    tmnt::resources::TmntPcSceneReader sceneReader;
+    return sceneReader.decodeStaticGeometry(decoded.data(), decoded.size(), candidate, sceneStats, error);
+}
+
+} // namespace
+
 // Decode a selected PC .bin and assemble bounded revision-13 static geometry.
 // Local type-4/group/texture chains are surfaced as candidates only; rendering,
 // channel-order semantics, and world/gameplay data remain outside this loader.
+//
+// The opening words of the success message are the sentinel MainActivity.kt matches on (LOADED_PC_SCENE).
+// Reword the sentence after the entry number freely, but keep that opening or change both ends: nothing
+// here fails loudly when they drift, the UI just reports a successful load as a failure.
 JNIEXPORT jstring JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject /*thiz*/,
                                                             jint fd, jlong size, jint entryIndex) {
-    if (entryIndex < 0) return env->NewStringUTF("PC scene preview failed: invalid entry index.");
     try {
-        tmnt::resources::TmntBig42Reader archive;
-        std::string error;
-        if (!archive.openFd(static_cast<int>(fd), size < 0 ? UINT64_MAX : static_cast<uint64_t>(size), error))
-            return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
-        tmnt::resources::TmntBig42Index index;
-        if (!archive.readIndex(index, error) || index.version != 42 ||
-            static_cast<size_t>(entryIndex) >= index.entries.size())
-            return env->NewStringUTF(("PC scene preview failed: " + (error.empty() ? "invalid BIG v42 entry" : error)).c_str());
-        const auto& entry = index.entries[static_cast<size_t>(entryIndex)];
-        std::string extension = entry.name.size() >= 4 ? entry.name.substr(entry.name.size() - 4) : "";
-        std::transform(extension.begin(), extension.end(), extension.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (extension != ".bin")
-            return env->NewStringUTF("PC scene preview failed: resource name is not a .bin file.");
-
-        std::vector<uint8_t> stored, decoded, opaqueTail;
-        if (!archive.readPayload(entry, stored, error))
-            return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
-        tmnt::resources::TmntPcDecodeStats decodeStats;
-        tmnt::resources::TmntPcResourceDecoder decoder;
-        constexpr size_t kMaxPcPreviewDecodedBytes = 32u * 1024u * 1024u;
-        if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
-                            kMaxPcPreviewDecodedBytes))
-            return env->NewStringUTF(("PC scene preview failed: bounded resource decode: " + error).c_str());
-
         tmnt::resources::ObjMesh candidate;
         tmnt::resources::TmntPcSceneDiagnostics sceneStats;
-        tmnt::resources::TmntPcSceneReader sceneReader;
-        if (!sceneReader.decodeStaticGeometry(decoded.data(), decoded.size(), candidate, sceneStats, error))
+        std::string error;
+        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats, error))
             return env->NewStringUTF(("PC scene preview failed: " + error).c_str());
 
         std::lock_guard<std::mutex> lock(g_gameMutex);
@@ -1658,6 +1753,12 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
         g_levelSceneLoaded = false;
         g_levelScene = {};
         ++g_sceneContentGeneration;
+        // This entry is a geometry preview, not a walk. It deliberately leaves the player with no
+        // triangle floor: nothing here claims the level's collision is understood.
+        // nativeLoadPcBig42SceneWalkable is the entry that extracts floor triangles and applies them.
+        g_pcWalkMode = false;
+        g_pcWalkHasBounds = false;
+        g_playerProxy = {};
         g_nativeGameplay.setGroundTriangles({});
         g_nativeGameplay.resetPlayer();
         std::ostringstream message;
@@ -1679,6 +1780,84 @@ Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42Scene(JNIEnv* env, jobject 
         return env->NewStringUTF(("PC scene preview failed safely: " + std::string(exc.what())).c_str());
     } catch (...) {
         return env->NewStringUTF("PC scene preview failed safely: unknown error.");
+    }
+}
+
+// The same decoded level, plus the one piece of world logic that turns it into somewhere you can move:
+// walkable floor triangles for CollisionWorld, an up axis picked from the geometry, a spawn placed on
+// floor, and a placeholder body. No character model, no walls, no level scripts.
+//
+// LOADED_PC_WALKABLE in MainActivity.kt matches the opening of the success message below.
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeLoadPcBig42SceneWalkable(JNIEnv* env, jobject /*thiz*/,
+                                                                    jint fd, jlong size, jint entryIndex) {
+    try {
+        tmnt::resources::ObjMesh candidate;
+        tmnt::resources::TmntPcSceneDiagnostics sceneStats;
+        std::string error;
+        if (!decodePcBig42StaticMesh(fd, size, entryIndex, candidate, sceneStats, error))
+            return env->NewStringUTF(("PC walkable level failed: " + error).c_str());
+
+        // The PC stream's up axis is not recorded in anything decoded so far, so the geometry is asked
+        // instead of assumed, and a weak answer is reported as weak rather than hidden.
+        const tmnt::game::PcUpAxisAssessment axisChoice = tmnt::game::assessPcUpAxis(candidate);
+        const tmnt::game::PcUpAxis axis = axisChoice.usable ? axisChoice.chosen
+                                                            : tmnt::game::PcUpAxis::NativeYUp;
+        const tmnt::game::PcGroundBuildResult ground =
+            tmnt::game::buildPcSceneGround(candidate, axis);
+
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        clearBindDiagnostics();
+        g_originalMesh = std::move(candidate);
+        g_originalMeshLoaded = true;
+        g_levelSceneLoaded = false;
+        g_levelScene = {};
+        ++g_sceneContentGeneration;
+        g_nativeGameplay.setGroundTriangles(std::vector<tmnt::game::GroundTriangle>(ground.groundTriangles));
+        g_playerProxy = tmnt::game::buildPlayerProxyMesh();
+        g_pcWalkMode = true;
+        std::copy(std::begin(ground.modelMatrix), std::end(ground.modelMatrix), g_pcWalkModel.begin());
+        g_pcWalkHasBounds = ground.hasBounds;
+        if (ground.hasBounds) {
+            std::copy(std::begin(ground.boundsMin), std::end(ground.boundsMin), g_pcWalkBoundsMin.begin());
+            std::copy(std::begin(ground.boundsMax), std::end(ground.boundsMax), g_pcWalkBoundsMax.begin());
+        }
+        if (ground.hasSpawn)
+            g_nativeGameplay.resetPlayer({ground.spawn[0], ground.spawn[1], ground.spawn[2]});
+        else
+            g_nativeGameplay.resetPlayer();
+
+        auto percent = [](float fraction) { return static_cast<int>(fraction * 100.0f + 0.5f); };
+        std::ostringstream message;
+        message << "Loaded PC walkable level preview from BIG v42 #" << entryIndex
+                << ": " << sceneStats.renderedObjects << " linked objects, "
+                << sceneStats.triangles << " triangles (" << sceneStats.fileEntries << " FileEntries)."
+                << " Up axis read from the level: " << tmnt::game::pcUpAxisName(axis)
+                << " (" << percent(axisChoice.upwardAreaFraction[0]) << "% of face area is horizontal for Y-up, "
+                << percent(axisChoice.upwardAreaFraction[1]) << "% for Z-up; "
+                << (!axisChoice.usable ? "too few faces to tell, Y-up used"
+                    : axisChoice.ambiguous ? "the two are close, so this is a guess" : "the choice is clear")
+                << ")."
+                << " Provisional floor: " << ground.groundTriangles.size() << " of "
+                << ground.trianglesConsidered << " faces (" << ground.skippedNonWalkable
+                << " too steep or degenerate, " << ground.skippedNonFinite << " non-finite)";
+        if (ground.truncated) message << ", triangle budget reached so the rest of the level has no floor";
+        if (ground.hasSpawn) {
+            message << ". Spawn placed on the most floored cell at (" << ground.spawn[0] << ", "
+                    << ground.spawn[1] << ", " << ground.spawn[2] << "), floor height "
+                    << ground.spawnFloorHeight << ".";
+        } else {
+            message << ". No floor cell was found, so the player starts at the origin with no decoded"
+                    << " surface under them and will fall.";
+        }
+        message << " The body is a placeholder box, not a turtle. Level geometry is drawn two-sided because"
+                << " the source winding convention is unverified. Materials, textures, walls, ceilings,"
+                << " visibility and scripted gameplay are not loaded, and this is not a game launch.";
+        return env->NewStringUTF(message.str().c_str());
+    } catch (const std::exception& exc) {
+        return env->NewStringUTF(("PC walkable level failed safely: " + std::string(exc.what())).c_str());
+    } catch (...) {
+        return env->NewStringUTF("PC walkable level failed safely: unknown error.");
     }
 }
 

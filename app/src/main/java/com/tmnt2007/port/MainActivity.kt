@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         reportView.text = result
-                        if (result.startsWith("Loaded original PS2 GEO")) showOriginalMeshViewer()
+                        if (result.startsWith(LOADED_PS2_GEO)) showOriginalMeshViewer()
                     }
                 }
             }
@@ -315,7 +315,7 @@ class MainActivity : ComponentActivity() {
                         if (loading.isShowing) loading.dismiss()
                         reportView.text = result
                         reportView.post { (reportView.parent as? ScrollView)?.fullScroll(View.FOCUS_UP) }
-                        if (result.startsWith("Loaded original PS2 scene candidate")) {
+                        if (result.startsWith(LOADED_PS2_SCENE)) {
                             showOriginalMeshViewer()
                         } else {
                             AlertDialog.Builder(this)
@@ -445,16 +445,20 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     if (isPs2Geo) nativeLoadOriginalGeoFd(pfd.fd, pfd.statSize)
                     else nativeLoadOriginalObjFd(pfd.fd, pfd.statSize)
-                } ?: "Asset import failed: файл не открылся."
+                } ?: (if (isPs2Geo) "GEO import failed: файл не открылся."
+                      else "OBJ import failed: файл не открылся.")
             } catch (e: Exception) {
                 Log.e(TAG, "Original mesh import failed", e)
-                "Asset import failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                // the loader that was about to run owns the message shape, even when the throw happened
+                // before it: one lead-in per native entry, so the text says which import did not happen
+                val lead = if (isPs2Geo) "GEO import failed" else "OBJ import failed"
+                "$lead: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     recordDiagnosticEvent("Asset import: ${result.lineSequence().firstOrNull().orEmpty()}")
                     reportView.text = result
-                    if (result.startsWith("Loaded original PS2 GEO:") || result.startsWith("Loaded original mesh:"))
+                    if (result.startsWith(LOADED_PS2_GEO) || result.startsWith(LOADED_ORIGINAL_MESH))
                         showOriginalMeshViewer()
                 }
             }
@@ -767,6 +771,16 @@ class MainActivity : ComponentActivity() {
                             .show()
                     }
                 }
+                .setNeutralButton("Пройтись по уровню") { _, _ ->
+                    loadPcBig42SceneWalkable(archive, entry) { result ->
+                        AlertDialog.Builder(this)
+                            .setTitle("По полу пройти не удалось")
+                            .setMessage(result)
+                            .setPositiveButton("К списку") { _, _ -> showPcBig42ResourcePicker(archive, allEntries) }
+                            .setNegativeButton("Главное меню") { _, _ -> setContentView(homeLayout) }
+                            .show()
+                    }
+                }
                 .setNegativeButton("К списку", null)
                 .show()
         } else {
@@ -793,7 +807,45 @@ class MainActivity : ComponentActivity() {
                 if (!isFinishing && !isDestroyed) {
                     reportView.text = result
                     recordDiagnosticEvent("PC static geometry: ${result.lineSequence().firstOrNull().orEmpty()}")
-                    if (result.startsWith("Loaded PC static-geometry preview:")) {
+                    if (result.startsWith(LOADED_PC_SCENE)) {
+                        showOriginalMeshViewer()
+                    } else if (onFailure != null) {
+                        onFailure(result)
+                    } else {
+                        setContentView(homeLayout)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Same bounded decode as loadPcBig42Scene, then walk on it: the level's walkable triangles become the
+     * collision floor and the player starts on them, with a placeholder box for a body. This is a movement
+     * test on decoded PC geometry, not a game launch — the diagnostics string from native says which parts
+     * of the level were understood well enough to stand on and which were skipped.
+     */
+    private fun loadPcBig42SceneWalkable(
+        archive: Uri,
+        entry: PcBig42Entry,
+        onFailure: ((String) -> Unit)? = null
+    ) {
+        reportView.text = "Распознаю пол в декодированной PC-сцене…\n" +
+            "Ось «вверх» берётся из геометрии, спавн — из самой большой площади пола; тело — временный кубик."
+        scanExecutor.execute {
+            val result = try {
+                contentResolver.openFileDescriptor(archive, "r")?.use { pfd ->
+                    nativeLoadPcBig42SceneWalkable(pfd.fd, pfd.statSize, entry.index)
+                } ?: "PC walkable level failed: архив не открылся"
+            } catch (e: Exception) {
+                Log.e(TAG, "PC BIG v42 walkable level load failed", e)
+                "PC walkable level failed: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    reportView.text = result
+                    recordDiagnosticEvent("PC walkable level: ${result.lineSequence().firstOrNull().orEmpty()}")
+                    if (result.startsWith(LOADED_PC_WALKABLE)) {
                         showOriginalMeshViewer()
                     } else if (onFailure != null) {
                         onFailure(result)
@@ -820,7 +872,7 @@ class MainActivity : ComponentActivity() {
                 if (!isFinishing && !isDestroyed) {
                     reportView.text = result
                     recordDiagnosticEvent("PC BIG v42 OBJ import: ${result.lineSequence().firstOrNull().orEmpty()}")
-                    if (result.startsWith("Loaded original mesh:")) showOriginalMeshViewer()
+                    if (result.startsWith(LOADED_ORIGINAL_MESH)) showOriginalMeshViewer()
                 }
             }
         }
@@ -927,6 +979,9 @@ class MainActivity : ComponentActivity() {
             text = """
                 TMNT (2007) — нативный Android-порт Windows PC-релиза
                 Активная цель — PC; PS2 не входит в scope. Играбельного PC-порта пока нет.
+                Что уже работает на PC-данных: ходьба и прыжки по декодированной статической геометрии —
+                пол отобран по площадям граней, вместо черепашки временный кубик. Материалов, стен,
+                скриптов уровня и персонажей нет; ни одна миссия не пройдена.
 
                 $version
 
@@ -2151,6 +2206,7 @@ class MainActivity : ComponentActivity() {
     external fun nativeInspectBfFd(fd: Int, size: Long): String
     external fun nativeListPcBig42Resources(fd: Int, size: Long): String
     external fun nativeLoadPcBig42Scene(fd: Int, size: Long, entryIndex: Int): String
+    external fun nativeLoadPcBig42SceneWalkable(fd: Int, size: Long, entryIndex: Int): String
     external fun nativeLoadPcBig42Obj(fd: Int, size: Long, entryIndex: Int): String
     external fun nativeInspectInstallShield(data1HeaderPath: String): String
     external fun nativeInspectPs2FatFd(fd: Int, size: Long, bigSize: Long): String
@@ -2216,6 +2272,18 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TMNT2007"
+
+        // Success sentinels the native loaders compose, used to decide whether a load produced a view to
+        // show. Each one must be a prefix of the message its JNI entry begins with: the sentences after the
+        // prefix are prose and get reworded, and when the two ends drift apart the UI silently takes the
+        // failure branch on a successful load — exactly what had happened to the PC scene path, whose check
+        // demanded a colon the native message never emitted until "#N" was inserted in front of it.
+        // tests/test_pc_load_sentinel.py pins every constant against app/src/main/cpp/tmnt_jni.cpp.
+        private const val LOADED_PC_SCENE = "Loaded PC static-geometry preview from BIG v42 #"
+        private const val LOADED_PC_WALKABLE = "Loaded PC walkable level preview from BIG v42 #"
+        private const val LOADED_ORIGINAL_MESH = "Loaded original mesh: "
+        private const val LOADED_PS2_GEO = "Loaded original PS2 GEO"
+        private const val LOADED_PS2_SCENE = "Loaded original PS2 scene candidate"
         private const val MAX_DIAGNOSTIC_EVENTS = 200
         private const val MAX_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_VISIBLE_ENTRIES = 2500

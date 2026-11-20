@@ -248,6 +248,63 @@ rendering and visual material assignment remain unverified. Animation, collision
 integration, level progression, saves, audio, and device playtesting remain
 unimplemented or unverified.
 
+## Walking a decoded level (2026-11-20)
+
+`nativeLoadPcBig42SceneWalkable` takes the same bounded decode and adds the one
+piece of world logic that turns a picture into a place:
+`game/pc_scene_collision.cpp` selects near-horizontal, non-degenerate faces
+from the assembled mesh, feeds them to `CollisionWorld::setGroundTriangles`,
+and returns the transform it used so the renderer draws the level through the
+identical mapping. `Gameplay::resetPlayer` then starts the player on the 4 m
+cell holding the most floor area, at the height the faces in that cell agree
+on. The up axis is not assumed: `assessPcUpAxis` compares how much face area is
+horizontal under a Y-up and a Z-up reading, picks the larger, and reports the
+result as ambiguous when the two are within 15 % of each other, because the PC
+stream's up direction has not been established from authored data. Selection
+uses |normal·up| rather than the sign of the normal because the reader emits
+one winding per face and the authors' order is unverified; the level is drawn
+with back-face culling disabled for the same reason.
+
+Host coverage is `tests/test_pc_scene_collision.cpp` (9 groups: filter axis-
+sensitivity, measured up axis, reversed winding, steep/degenerate/over-budget
+rejection, non-finite handling, spawn selection, a player standing, walking,
+jumping and falling off the floor, a Z-up level after the remap, and the
+renderer matrix agreeing with the collision transform) and
+`tests/test_player_proxy.cpp` (5 groups on the placeholder body: stream layout,
+feet-on-floor extents, outward winding with unit normals, closed volume, and
+clamping of non-finite configuration). Both are built and run by the `validate`
+job, and `tests/test_pc_lift_ci.py` fails if a file in `tests/` stops being
+built by CI. A mutation pass over the extractor (identity matrix in place of
+the Z-up remap, signed instead of absolute slope test, first-cell instead of
+largest-area spawn, zero slope limit, flattened height bucketing, a 12-float
+triangle stride) was caught by all six; the spawn check is order-independent by
+construction, which its first version was not.
+
+Two defects surfaced while wiring this up, both of the kind that only appear at
+the seams:
+
+* `MainActivity` decided a PC scene load had succeeded by testing the prefix
+  `"Loaded PC static-geometry preview:"`, while the native message puts the
+  entry number before the colon. The check could never match, so every
+  successful `.bin` load opened the failure dialog and skipped the viewer. The
+  literals are now named constants pinned against `tmnt_jni.cpp` by
+  `tests/test_pc_load_sentinel.py`, which also rejects unpinned `"Loaded…"`
+  literals and Kotlin fallback messages that no native loader would write.
+
+* `app/src/main/cpp/tmnt_jni.cpp` was compiled only by the NDK, i.e. only
+  behind a `[build-apk]` push. `tests/host_stubs/` now models the JNI and GLES2
+  declarations the file uses so the `validate` job can type-check it on Linux;
+  a stub cannot run GL, so this catches signature and member mistakes, not
+  rendering.
+
+None of this is playability evidence. The extractor has run on synthetic
+meshes, never on a decoded level: which axis a real `_wow` level considers up,
+whether its floor is authored as separate triangles, and whether the accepted
+face set matches the intended walkable surface are all still open, and
+`docs/DEVICE_ACCEPTANCE.md` remains a legacy PS2 record. Walls, ceilings, ramps
+beyond the slope limit, visibility, scripted collision, characters and combat
+are not loaded, and there is no device run of the walk path.
+
 ## What this does not prove / next gate
 
 This is meaningful native PC geometry, UV/group-link candidate, and indexed-texture-chain support, but **not** a playable-port milestone. An experimental GLES2 path now uploads retained index/palette textures, uses geometry-group ranges and UVs, and exposes RGBA/BGRA/ARGB/ABGR channel swizzles through a touch control. These modes are diagnostics, not evidence of the source palette format. The change passed the ARM64 Actions build in run `44495299319`, but has not had a device rendering test; the candidate group-to-texture links have not been visually confirmed. `.wow` world membership/visibility and a complete level are not established. Animated/skinned objects, collision, audio, game scripts, progression, save integration, and Android device gameplay remain unimplemented or unverified. The next gates are device rendering tests, then establish palette channel order and visual material assignment against direct PC evidence. Do not revive the rejected raw-prefix `.wow` guess or use PS2 assets/coordinate assumptions as evidence for PC.

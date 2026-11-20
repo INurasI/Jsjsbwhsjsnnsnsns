@@ -1,17 +1,22 @@
 """What a clean checkout owes these tools, asserted rather than assumed.
 
-The repository has no committed workflow, and the analysis tools cannot run in one anyway (no game
-image, no built runner, no capstone or unicorn). So the honest bar is narrower than "CI runs
-everything": the tests must be *discoverable*, they must not require the analysis environment, the
-shell entry points must parse, and the committed reports must stay diffable on another machine.
-Every test here passes with nothing installed but python3 and /bin/sh, which is exactly what makes
-it worth having — it fails for a reason a fresh clone can act on.
+`.github/workflows/ci.yml` exists and its `validate` job runs `python3 -m unittest discover -s tests`, so
+the suite is not the thing at risk here. What is at risk is everything the workflow *cannot* see: the C++
+tests in the same directory are built by hand-listed `g++` lines, so a test file that no line names is
+written, passes locally, and never runs again; the analysis tools need capstone and unicorn, which CI does
+not install, so a module-level import would turn a green job red for a reason no one in the repo can fix;
+and the committed reports are only worth diffing if they contain no machine-specific paths. Each test here
+takes one of those gaps and makes it loud.
 
-The recursion guard is not decoration. The discovery test runs the suite in a subprocess, and the
-suite contains this file, so the first version of it fork-bombed the sandbox: three levels deep was
-already sixteen `python3 -m unittest` processes and the command died on a 900-second timeout with
-the tests still green-looking at every level. `TMNT_CI_NESTED` is how the inner run knows to stand
-down from the checks that only make sense in the outer one.
+The analysis tools themselves cannot run in CI at all — no game image, no built runner — which is why they
+are covered by their own tests plus the shell preflight in tools/pc_lift_emu_controls.sh rather than by an
+integration job here.
+
+The recursion guard is not decoration. The discovery test runs the suite in a subprocess, and the suite
+contains this file, so the first version of it fork-bombed the sandbox: three levels deep was already
+sixteen `python3 -m unittest` processes and the command died on a 900-second timeout with the tests still
+green-looking at every level. `TMNT_CI_NESTED` is how the inner run knows to stand down from the checks
+that only make sense in the outer one.
 
 """
 from __future__ import annotations
@@ -112,6 +117,52 @@ class ShellTests(unittest.TestCase):
         self.assertIn("missing:", cp.stderr, cp.stderr + cp.stdout)
         self.assertIn("Analysis environment", cp.stderr,
                       "the failure has to point at the section that explains how to rebuild the inputs")
+
+
+class WorkflowCoverageTests(unittest.TestCase):
+    """A test nobody runs is worse than no test: it reads like coverage.
+
+    The `validate` job builds the native host tests one `g++` line at a time, so adding a file under
+    tests/ is only half of adding a test. These two checks are what made that visible — the first was
+    written for this round's two new suites and failed on them immediately.
+    """
+
+    CI = REPO / ".github" / "workflows" / "ci.yml"
+
+    def test_the_workflow_exists(self):
+        self.assertTrue(self.CI.exists(),
+                        "this class asserts things about CI; if the workflow is gone or moved, they are "
+                        "not being asserted anywhere and should be deleted rather than left green")
+
+    def test_every_native_host_test_is_built_by_ci(self):
+        if not self.CI.exists():
+            self.skipTest("no workflow in this checkout")
+        workflow = self.CI.read_text()
+        sources = sorted(path.name for path in (REPO / "tests").glob("test_*.cpp"))
+        self.assertGreaterEqual(len(sources), 20,
+                                f"only {len(sources)} native host tests found; the glob has stopped "
+                                "describing where they live")
+        # mention of the source file is not enough — it appears on the g++ input line of a step that may
+        # never run the binary. Both halves have to be there: `-o /tmp/<stem>` builds it, and a line that is
+        # just `/tmp/<stem>` runs it.
+        unrun = [name for name in sources
+                 if not (re.search(rf"-o (/\S+)/{name[:-4]}\b", workflow)
+                         and re.search(rf"^\s+/\S+/{name[:-4]}\s*$", workflow, re.M))]
+        self.assertEqual([], unrun,
+                         "these native tests exist in tests/ but CI neither builds nor runs them: "
+                         + ", ".join(unrun))
+
+    def test_the_jni_translation_unit_is_type_checked(self):
+        if not self.CI.exists():
+            self.skipTest("no workflow in this checkout")
+        workflow = self.CI.read_text()
+        # tmnt_jni.cpp is only compiled by the NDK otherwise, i.e. behind a [build-apk] tag; the host
+        # stubs under tests/host_stubs give the same signature errors without a device build
+        self.assertIn("-fsyntax-only app/src/main/cpp/tmnt_jni.cpp", workflow,
+                      "the JNI translation unit is back to being checked only by an APK build")
+        for header in ("jni.h", "android/log.h", "GLES2/gl2.h"):
+            self.assertTrue((TESTS / "host_stubs" / header).exists(),
+                            f"tests/host_stubs/{header} is what makes that check compile; it is gone")
 
 
 class ArtifactShapeTests(unittest.TestCase):

@@ -631,6 +631,15 @@ A native ARM64 implementation still needs, at minimum:
 
 No compatibility layer or Android link/run proof for the lifted game exists yet. The asset-reader/static-preview work in the app is a separate real milestone, but it is not evidence that PC game logic has been ported.
 
+The app gained one gameplay-shaped capability on PC-decoded assets in the same round as this
+document's re-measurement work: `game/pc_scene_collision.cpp` extracts near-horizontal faces from
+the decoded level mesh, hands them to `CollisionWorld`, and the player starts on the largest floored
+area with a placeholder body. It is host-tested and CI-built, and it is deliberately not evidence
+about the lifted game code — it runs on `TmntPcSceneReader` output, not on any recompiled function,
+and it has never executed on a device or against a real level. Its value to this document is that it
+exercises the same reader whose geometry counts the anchoring audit quotes, and it produced two
+checked seams in `tests/test_pc_load_sentinel.py` and `tests/test_pc_lift_ci.py` on the way.
+
 ## Next research step
 
 Widening the differential, one exclusion at a time, is what turned this from "runs and looks

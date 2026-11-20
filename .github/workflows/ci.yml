@@ -215,6 +215,15 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
               -fsyntax-only "$source"
           done
+      - name: Type-check the JNI translation unit against host stubs
+        run: |
+          # app/src/main/cpp/tmnt_jni.cpp is otherwise only compiled by the NDK, i.e. only after a
+          # [build-apk] push, so a wrong signature in the render path survives review and dies on a phone.
+          # tests/host_stubs declares the handful of JNI and GLES2 entry points the file calls — types
+          # only, no semantics — which is enough for -fsyntax-only to catch the class of mistake that a
+          # no-op stub cannot. It is not a runnable link: the GL block needs a driver, not a stub.
+          g++ -std=c++17 -Wall -Wextra -Iapp/src/main/cpp -Itests/host_stubs -D__ANDROID__=1 \
+            -fsyntax-only app/src/main/cpp/tmnt_jni.cpp
 
       - name: Build and run native BF reader tests
         run: |
@@ -297,6 +306,17 @@ jobs:
             app/src/main/cpp/game/physics.cpp tests/test_ps2_scene_collision.cpp \
             -o /tmp/test_ps2_scene_collision
           /tmp/test_ps2_scene_collision
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/game/physics.cpp app/src/main/cpp/game/gameplay.cpp \
+            app/src/main/cpp/game/character.cpp app/src/main/cpp/game/camera.cpp \
+            app/src/main/cpp/game/scene.cpp app/src/main/cpp/input/input.cpp \
+            tests/test_pc_scene_collision.cpp -o /tmp/test_pc_scene_collision
+          /tmp/test_pc_scene_collision
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/game/player_proxy.cpp tests/test_player_proxy.cpp \
+            -o /tmp/test_player_proxy
+          /tmp/test_player_proxy
           g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
             app/src/main/cpp/resources/wavefront_obj_reader.cpp tests/test_wavefront_obj_reader.cpp \
             -o /tmp/test_wavefront_obj_reader
