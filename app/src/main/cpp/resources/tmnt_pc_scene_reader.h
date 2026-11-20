@@ -55,6 +55,15 @@ struct TmntPcSceneDiagnostics {
     // raise `rejectedGeometry` (empty vertex stream, expansion refusal). Cause bits exist only for this
     // stage, so this is the denominator they belong to.
     size_t geometryParseFailures = 0;
+    // How many records refused with each exact *combination* of header causes, indexed by the kCause* bitmask.
+    // The per-cause counts say which checks fired somewhere; this says whether one check explains a record by
+    // itself, which is the difference between "implement colours and a population opens up" and "implement
+    // colours and the same records still refuse for three other reasons". `rejectedGeometryAlone[i]` is the
+    // single-bit case, kept as its own array because it is the number a decision is taken on, and it has to be
+    // recomputable from the combination counts rather than asserted.
+    static constexpr uint32_t kCauseSignatureCount = 128;  // every subset of the seven header causes
+    size_t rejectedGeometrySignatures[kCauseSignatureCount] = {};
+    size_t rejectedGeometryAlone[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     // The refused words, bucketed by exactly the split that distinguishes "one shifted sentinel word" from
     // "refused values": under the shift reading every groupCount refusal is 0xF0CEFACE and every metadata
     // refusal is 1; genuine refusals leave other values in both. Buckets are exhaustive: an unexplained

@@ -607,6 +607,63 @@ class InvariantTests(unittest.TestCase):
                                                            "bin": True, "stage": "geometry"}]}, seen.append)
         self.assertTrue(any("not the archive's own order" in x for x in seen), seen)
 
+    def combination_block(self, mutate=None):
+        """A schema-12 walk report whose cause-combination census adds up, optionally edited.
+
+        Three refused records: one that trips only `colors`, one that trips only `group_count`, one that trips
+        `group_count | metadata`. So the cause counts are 2/2/1 while the single-cause counts are 1/1/0 — the
+        whole point of the block, and the reason the controls below edit one view at a time.
+        """
+        rc_names = ("header_too_short", "type_or_revision", "vertex_count", "colors", "uv_count",
+                    "group_count", "metadata")
+
+        def m(d):
+            d["schema"] = 12
+            d["geometry_reject_causes"] = {
+                "parse_failures": 3, "rejected_geometry_records_total": 3,
+                "causes": {k: v for k, v in (("colors", 2), ("group_count", 2), ("metadata", 1))}}
+            d["geometry_reject_causes"]["causes"].update(
+                {k: 0 for k in ("header_too_short", "type_or_revision", "vertex_count", "uv_count")})
+            d["geometry_reject_signatures"] = {"8": 1, "32": 1, "96": 1}
+            d["geometry_reject_alone"] = {k: v for k, v in (("colors", 1), ("group_count", 1))}
+            d["geometry_reject_alone"].update({k: 0 for k in rc_names if k not in ("colors", "group_count")})
+            d["geometry_reject_values"] = {"group": {"sentinel": 0, "zero": 2, "other": 0},
+                                           "metadata": {"one": 0, "other": 1},
+                                           "colors": {"flag_one": 2, "other": 0}}
+            # the other two populations exist in the shipped report and are empty here; the presence rule below
+            # does not care which population is empty, so all three have to carry the pair
+            d["link_pass_reject_signatures"] = {}
+            d["link_pass_reject_alone"] = {k: 0 for k in rc_names}
+            d["not_bin_reject_signatures"] = {}
+            d["not_bin_reject_alone"] = {k: 0 for k in rc_names}
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_consistent_combination_census_is_accepted(self):
+        _, seen = self.combination_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_signatures_that_do_not_account_for_every_refusal_fail(self):
+        # the histogram is one row per refused record; a sum that is not the failure count means a record was
+        # counted under two combinations or under none, and the alone numbers inherit the error
+        _, seen = self.combination_block(lambda d: d["geometry_reject_signatures"].pop("96"))
+        self.assertTrue(any("reject_signatures sums to" in x for x in seen), seen)
+
+    def test_alone_counts_that_are_invented_fail(self):
+        _, seen = self.combination_block(lambda d: d["geometry_reject_alone"].update({"colors": 2}))
+        self.assertTrue(any("reject_alone.colors" in x for x in seen), seen)
+
+    def test_a_schema_12_population_with_causes_but_no_combinations_fails(self):
+        # a cause block without the combination block is the census quietly reverting to what it was before
+        _, seen = self.combination_block(lambda d: d.pop("geometry_reject_signatures"))
+        self.assertTrue(any("no reject_signatures" in x or "reject_signatures/reject_alone pair" in x
+                            for x in seen), seen)
+
     def test_a_consistent_palette_block_is_accepted(self):
         _, seen = self.palette_block()
         self.assertEqual(seen, [], seen)

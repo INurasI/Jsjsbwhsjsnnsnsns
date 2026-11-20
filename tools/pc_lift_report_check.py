@@ -515,6 +515,39 @@ def check_walk_host(r, fail):
                 if not (0 <= sum(causes.values()) <= 7 * pf):
                     fail(f"{sum(causes.values())} not-.bin cause counts against {pf} parse failures")
                 check_value_buckets(causes, r.get("not_bin_reject_values"), "not_bin ", fail)
+    # The combination census (schema 12): every refused record contributes exactly one mask, the single-bit
+    # counts have to be recomputable from the masks, and no single-bit count may exceed the cause it names.
+    # Without these three the `alone` numbers could be written by hand from the cause counts, which is exactly
+    # the substitution that makes a census look like a plan.
+    alone_names = ("header_too_short", "type_or_revision", "vertex_count", "colors", "uv_count",
+                   "group_count", "metadata")
+    for section, prefix, label in (("geometry_reject_causes", "geometry_", "the level "),
+                                   ("link_pass_reject_causes", "link_pass_", "the link pass's "),
+                                   ("not_bin_reject_causes", "not_bin_", "the skipped resources' ")):
+        block = r.get(section)
+        if not block or r.get("schema", 1) < 12:
+            continue
+        sigs = r.get(prefix + "reject_signatures")
+        alone = r.get(prefix + "reject_alone")
+        if sigs is None or alone is None:
+            fail(f"schema 12 reports the cause *combinations* and {label}population has no "
+                 "reject_signatures/reject_alone pair")
+            continue
+        if sum(sigs.values()) != block.get("parse_failures", 0):
+            fail(f"{prefix}reject_signatures sums to {sum(sigs.values())} against "
+                 f"{block.get('parse_failures', 0)} parse failures: each refused record belongs to exactly one "
+                 "combination, so a difference is a record counted twice or dropped")
+        singles = sum(v for k, v in sigs.items() if int(k) and (int(k) & (int(k) - 1)) == 0)
+        if sum(alone.values()) != singles:
+            fail(f"{prefix}reject_alone sums to {sum(alone.values())} but the histogram has {singles} "
+                 "single-cause records: two views of one population have to be one number")
+        for i, nm in enumerate(alone_names):
+            want = sigs.get(str(1 << i), 0)
+            if alone.get(nm, -1) != want:
+                fail(f"{prefix}reject_alone.{nm} = {alone.get(nm)} while the signature histogram holds "
+                     f"{want} records whose only cause is {nm}")
+            if alone.get(nm, 0) > block.get("causes", {}).get(nm, 0):
+                fail(f"{prefix}reject_alone.{nm} exceeds the {nm} cause count it is a subset of")
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})

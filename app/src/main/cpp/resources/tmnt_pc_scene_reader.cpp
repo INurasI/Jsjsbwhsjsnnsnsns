@@ -374,6 +374,19 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                     if (geometryDiagnostics.headerRejectCauses & (1u << bit))
                         ++diagnostics.rejectedGeometryCauses[bit];
                 }
+                // The record's own cause set, as one number. A refusal that fires two bits raises both per-cause
+                // counts and one signature count, which is exactly why the per-cause numbers alone cannot say
+                // how much work one reader change is.
+                {
+                    const uint32_t mask = geometryDiagnostics.headerRejectCauses &
+                                          (TmntPcSceneDiagnostics::kCauseSignatureCount - 1);
+                    ++diagnostics.rejectedGeometrySignatures[mask];
+                    if (mask != 0 && (mask & (mask - 1)) == 0) {  // exactly one bit set
+                        uint32_t bit = 0;
+                        while (((mask >> bit) & 1u) == 0u) ++bit;
+                        ++diagnostics.rejectedGeometryAlone[bit];
+                    }
+                }
                 if (geometryDiagnostics.headerRejectCauses & TmntPcGeometryDiagnostics::kCauseGroupCount) {
                     if (geometryDiagnostics.headerGroupCount == 0xF0CEFACEu) ++diagnostics.rejectGroupSentinel;
                     else if (geometryDiagnostics.headerGroupCount == 0) ++diagnostics.rejectGroupZero;

@@ -682,6 +682,19 @@ this:
     `colors`, at 1,344 of its 1,531 header refusals — which is what the next census counts signatures for, since
     a record that refuses *only* for its colour section is a different amount of work from one that refuses for
     four reasons at once.
+  * What schema 12 adds, before any of it is read: the *combination* each refusal carries. Per-cause counts
+    answer "which checks fire"; they cannot answer "how many records would a single reader change open",
+    because a record that trips three checks is counted in all three of those columns. So the scene reader now
+    keeps one counter per subset of the seven causes (`rejectedGeometrySignatures`, keyed by the bit mask the
+    report publishes as `cause_bit_map`), plus the single-bit case as its own array, and the walk reports the
+    histogram and the single-cause totals for each of its three populations. `tests/
+    test_tmnt_pc_geometry_reader.cpp` pins what the arrays mean at the reader level — one colours-only refusal
+    and one three-cause refusal land in different buckets and only the first raises an `alone` count — and
+    `tools/pc_lift_report_check.py` refuses any report whose `*_reject_alone` is not recomputable from its
+    `*_reject_signatures`, so the number a decision would be taken on is a projection of the census rather than
+    a second opinion next to it. Whether the PC colour section is worth implementing is the question this
+    answers, and the answer is the archive's, not the instrument's: `colors` fires 1,344 times, and what those
+    1,344 records *also* carry is the measurement the next artifact holds.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
   the bit classification including the captured pair, and the checker rejects a census whose buckets do

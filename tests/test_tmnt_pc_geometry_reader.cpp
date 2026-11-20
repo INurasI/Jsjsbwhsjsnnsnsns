@@ -196,6 +196,33 @@ static void testScene() {
     TmntPcSceneDiagnostics diagnostics;
     std::string error;
     assert(reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
+    // The combination census, one step below the walk: a record that trips a single check and a record that
+    // trips three are counted as one mask each, and only the single-check kind is a population a reader change
+    // could open on its own. Pinning it here means the archive's `*_reject_alone` numbers are a defined
+    // quantity rather than something the reporting tool invented.
+    {
+        std::vector<uint8_t> sigStream;
+        appendEntry(sigStream, 0x10001240u, gaoPayload(0x10002001u, kMaterialKey));
+        appendEntry(sigStream, 0x10001241u, gaoPayload(0x10002002u, kMaterialKey));
+        std::vector<uint8_t> coloursOnly = geometryPayload();
+        set32(coloursOnly, 24, 1u);  // hasColors, and nothing else out of line
+        appendEntry(sigStream, 0x10002001u, coloursOnly);
+        std::vector<uint8_t> threeCauses = geometryPayload();
+        set32(threeCauses, 24, 1u);   // hasColors
+        set32(threeCauses, 32, 0u);   // groupCount zero
+        set32(threeCauses, 36, 5u);   // metadata non-zero
+        appendEntry(sigStream, 0x10002002u, threeCauses);
+        ObjMesh sigMesh;
+        TmntPcSceneDiagnostics sigDiag;
+        std::string sigError;
+        reader.decodeStaticGeometry(sigStream.data(), sigStream.size(), sigMesh, sigDiag, sigError);
+        assert(sigDiag.geometryParseFailures == 2);
+        assert(sigDiag.rejectedGeometrySignatures[8u] == 1);
+        assert(sigDiag.rejectedGeometrySignatures[8u | 32u | 64u] == 1);
+        assert(sigDiag.rejectedGeometryAlone[3] == 1);  // kCauseColors is bit 3
+        assert(sigDiag.rejectedGeometryAlone[5] == 0 && sigDiag.rejectedGeometryAlone[6] == 0);
+        assert(sigDiag.rejectedGeometryCauses[3] == 2 && sigDiag.rejectedGeometryCauses[5] == 1);
+    }
     assert(diagnostics.fileEntries == 7);
     assert(diagnostics.version13Objects == 1);
     assert(diagnostics.linkedObjects == 1 && diagnostics.renderedObjects == 1);

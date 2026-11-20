@@ -170,6 +170,12 @@ struct Row {
     // The refused words bucketed by the scene reader (group: sentinel/zero/other; metadata: one/other;
     // colors: flag/other) — the census that tells "every shifted header" from "these records really refuse".
     uint64_t geometryRejectValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    // Records that refused for one cause and no other, and the full combination histogram (key = the kCause*
+    // bitmask; key 0 = refused after the header, so not for any header reason at all). A per-cause count of
+    // 1,344 says a check fires often; it does not say that removing that check would let 1,344 records
+    // through, and the difference is the whole decision about what to implement next.
+    uint64_t geometryRejectAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    std::map<uint32_t, uint32_t> geometryRejectSignatures;
     // Probe of a resource the assembler never opens (a name not ending in `.bin`). These carry the same
     // census as the fields above but live on their own, so reading the actor resources cannot move one
     // level-stage number: `probeOutcome` says how far the probe got, and the tallies are the resource's
@@ -183,6 +189,8 @@ struct Row {
     uint64_t probeParseFailures = 0;
     uint64_t probeCauses[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t probeAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
     bool binNamed = false;
@@ -435,6 +443,10 @@ void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row)
     row.probeValues[4] = sceneStats.rejectMetadataOther;
     row.probeValues[5] = sceneStats.rejectColorsFlagOne;
     row.probeValues[6] = sceneStats.rejectColorsOther;
+    for (uint32_t i = 0; i < 7; ++i) row.probeAlone[i] = sceneStats.rejectedGeometryAlone[i];
+    for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
+        if (sceneStats.rejectedGeometrySignatures[i])
+            row.probeSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
 }
 
 Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
@@ -581,6 +593,10 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryRejectValues[4] = sceneStats.rejectMetadataOther;
     row.geometryRejectValues[5] = sceneStats.rejectColorsFlagOne;
     row.geometryRejectValues[6] = sceneStats.rejectColorsOther;
+    for (uint32_t i = 0; i < 7; ++i) row.geometryRejectAlone[i] = sceneStats.rejectedGeometryAlone[i];
+    for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
+        if (sceneStats.rejectedGeometrySignatures[i])
+            row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
     measurePalette(mesh, row.palette);
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
@@ -669,6 +685,10 @@ struct Report {
     uint64_t notBinDecodedBytes = 0;
     uint64_t notBinCauses[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t notBinValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t aloneTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t linkAloneTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t notBinAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
     std::map<std::string, uint32_t> notBinOutcomes;
     std::map<uint32_t, uint32_t> notBinTypeTally, notBinGaoTally;
     uint32_t refusedLevelRows = 0;
@@ -735,6 +755,8 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) linkCauseTotals[i] += row.geometryRejectCauses[i];
         linkCauseParseFailures += row.geometryParseFailures;
         for (uint32_t i = 0; i < 7; ++i) linkValueTotals[i] += row.geometryRejectValues[i];
+        for (uint32_t i = 0; i < 7; ++i) linkAloneTotals[i] += row.geometryRejectAlone[i];
+        for (const auto& [mask, n] : row.geometryRejectSignatures) linkSignatureTotals[mask] += n;
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -777,6 +799,8 @@ struct Report {
                     notBinParseFailures += row.probeParseFailures;
                     for (uint32_t i = 0; i < 7; ++i) notBinCauses[i] += row.probeCauses[i];
                     for (uint32_t i = 0; i < 7; ++i) notBinValues[i] += row.probeValues[i];
+                    for (uint32_t i = 0; i < 7; ++i) notBinAlone[i] += row.probeAlone[i];
+                    for (const auto& [mask, n] : row.probeSignatures) notBinSignatures[mask] += n;
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -799,6 +823,8 @@ struct Report {
         causeParseFailures += row.geometryParseFailures;
         causeRejectedTotal += row.rejectedGeometry;
         for (uint32_t i = 0; i < 7; ++i) valueTotals[i] += row.geometryRejectValues[i];
+        for (uint32_t i = 0; i < 7; ++i) aloneTotals[i] += row.geometryRejectAlone[i];
+        for (const auto& [mask, n] : row.geometryRejectSignatures) signatureTotals[mask] += n;
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -935,7 +961,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 11,\n";
+        o << "  \"schema\": 12,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -1029,7 +1055,29 @@ struct Report {
                   << ", \"other\": " << v[2] << " }, \"metadata\": { \"one\": " << v[3] << ", \"other\": " << v[4]
                   << " }, \"colors\": { \"flag_one\": " << v[5] << ", \"other\": " << v[6] << " } },\n";
             };
+            const auto alone = [&](const char* label, const uint64_t* v) {
+                o << "  \"" << label << "\": { ";
+                for (uint32_t i = 0; i < 7; ++i)
+                    o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << v[i];
+                o << " },\n";
+            };
+            const auto signatures = [&](const char* label, const std::map<uint32_t, uint32_t>& m) {
+                o << "  \"" << label << "\": {";
+                bool firstSig = true;
+                for (const auto& [mask, n] : m) {
+                    o << (firstSig ? " \"" : ", \"") << mask << "\": " << n;
+                    firstSig = false;
+                }
+                o << (firstSig ? "},\n" : " },\n");
+            };
+            o << "  \"cause_bit_map\": { \"1\": \"header_too_short\", \"2\": \"type_or_revision\", "
+              << "\"4\": \"vertex_count\", \"8\": \"colors\", \"16\": \"uv_count\", \"32\": "
+              << "\"group_count\", \"64\": \"metadata\", \"0\": \"not a header refusal\" },\n";
+            alone("geometry_reject_alone", aloneTotals);
+            signatures("geometry_reject_signatures", signatureTotals);
             values("geometry_reject_values", valueTotals);
+            alone("link_pass_reject_alone", linkAloneTotals);
+            signatures("link_pass_reject_signatures", linkSignatureTotals);
             values("link_pass_reject_values", linkValueTotals);
             const auto hist = [](const std::map<uint32_t, uint32_t>& tally) {
                 std::ostringstream h;
@@ -1058,6 +1106,8 @@ struct Report {
             for (uint32_t i = 0; i < 7; ++i)
                 o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << notBinCauses[i];
             o << " } },\n";
+            alone("not_bin_reject_alone", notBinAlone);
+            signatures("not_bin_reject_signatures", notBinSignatures);
             values("not_bin_reject_values", notBinValues);
         }
         o << "  \"grounded_record_types\": { \"record_types_are_top_eight_samples\": true, "
@@ -1560,7 +1610,8 @@ std::filesystem::path writeSyntheticArchive(const std::filesystem::path& directo
 
 // Copied from the scene reader's own test, because the fixture has to hand the real readers bytes they
 // genuinely parse: a self-test that recovers a level from a payload no reader would accept proves nothing.
-std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t groupCount = 1) {
+std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t groupCount = 1,
+                                             uint32_t hasColors = 0) {
     std::vector<uint8_t> out;
     auto put = [&out](uint32_t value) {
         for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
@@ -1575,7 +1626,7 @@ std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t gro
         put(bits);
     };
     // `groupCount` is word 8 and `metadata` word 9 — the two the reader refuses a skinned actor header on.
-    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, groupCount, metadata};
+    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, hasColors, 3, groupCount, metadata};
     for (uint32_t value : header) put(value);
     put(0);  // no serialized normals
     const float positions[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
@@ -1764,6 +1815,11 @@ int runSelfTest() {
         // as the capture was, and without this the scene reader never reaches the geometry behind a `.gao` name
         // and the sentinel bucket stays untested.
         appendRecord(0x1006u, selfTestGeometryPayload(1u, 0xF0CEFACEu));
+        // A second record in the same resource, refusing for one cause only. The census has to be able to tell
+        // "a header that trips three checks" from "a header that trips one", because only the second is a
+        // population a single reader change could open.
+        appendRecord(0x1008u, selfTestGeometryPayload(0u, 1u, 1u));
+        appendRecord(0x1009u, selfTestGaoPayload(0x1008u, 0x2000u));
         appendRecord(0x1007u, selfTestGaoPayload(0x1006u, 0x2000u));
     }
     entries.emplace_back("ACT_Sample_BlackGator.gao", wrapResource(actorChain));
@@ -1908,7 +1964,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 11") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 12") != std::string::npos);
     // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
     // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
     REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")
@@ -1968,14 +2024,20 @@ int runSelfTest() {
     // evidence if the bucket is known to fire on the shape it was built for: the fixture's sentinel-headed
     // record behind its own GAO is that shape, and it must classify as one group_count and one metadata
     // cause, one `sentinel` group word and one `one` metadata word.
-    REQUIRE(json.find("\"not_bin_reject_causes\": { \"parse_failures\": 1, \"causes\": { \"header_too_short\": 0, "
-                       "\"type_or_revision\": 0, \"vertex_count\": 0, \"colors\": 0, \"uv_count\": 0, "
+    REQUIRE(json.find("\"not_bin_reject_causes\": { \"parse_failures\": 2, \"causes\": { \"header_too_short\": 0, "
+                       "\"type_or_revision\": 0, \"vertex_count\": 0, \"colors\": 1, \"uv_count\": 0, "
                        "\"group_count\": 1, \"metadata\": 1 } },") != std::string::npos);
+    REQUIRE(json.find("\"not_bin_reject_alone\": { \"header_too_short\": 0, \"type_or_revision\": 0, "
+                       "\"vertex_count\": 0, \"colors\": 1, \"uv_count\": 0, \"group_count\": 0, "
+                       "\"metadata\": 0 },") != std::string::npos);
+    // one record tripped three checks at once, one tripped a single check, and the counts of the two add up to
+    // the two parse failures — the arithmetic the decision is taken on
+    REQUIRE(json.find("\"not_bin_reject_signatures\": { \"8\": 1, \"96\": 1 },") != std::string::npos);
     REQUIRE(json.find("\"not_bin_reject_values\": { \"group\": { \"sentinel\": 1, \"zero\": 0, \"other\": 0 }, "
-                       "\"metadata\": { \"one\": 1, \"other\": 0 }, \"colors\": { \"flag_one\": 0, "
+                       "\"metadata\": { \"one\": 1, \"other\": 0 }, \"colors\": { \"flag_one\": 1, "
                        "\"other\": 0 } },") != std::string::npos);
-    REQUIRE(json.find("\"not_bin_census\": { \"probed\": 2, \"parsed\": 1, \"records\": 2, "
-                       "\"geometry_records\": 1, \"geometry_records_named\": 1, \"gao_records\": 1") !=
+    REQUIRE(json.find("\"not_bin_census\": { \"probed\": 2, \"parsed\": 1, \"records\": 4, "
+                       "\"geometry_records\": 2, \"geometry_records_named\": 2, \"gao_records\": 2") !=
             std::string::npos);
     {
         // The shift hypothesis, measured: the actor-shaped refusal recovers nothing at any deletion position,
