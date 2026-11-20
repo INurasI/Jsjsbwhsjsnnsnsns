@@ -463,6 +463,54 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.cross_resource(m)
         self.assertTrue(any("never reads its own links" in s for s in seen), seen)
 
+    def naming_block(self, mutate=None):
+        """A schema-7 walk report with a consistent record-type block, optionally edited.
+
+        The control comes first: rules that never pass on good data are not guarding a measurement, they are
+        just loud.
+        """
+        def m(d):
+            d["schema"] = 7
+            d["geometry_naming"] = {"levels_refused": 5, "levels_with_unnamed_geometry_records": 2,
+                                    "refused_levels_geometry_records_here": 9,
+                                    "refused_levels_geometry_records_named": 4}
+            d["refused_record_types"] = {"record_types_are_top_eight_samples": True, "shapes": {
+                "FileEntry chain without a version-13 GAO": {
+                    "levels": 3, "gao_records": 0, "gao_records_version13": 0, "record_types": {},
+                    "gao_versions": {}},
+                "version-13 GAOs whose links name no resource at all": {
+                    "levels": 2, "gao_records": 6, "gao_records_version13": 6, "record_types": {"1": 4},
+                    "gao_versions": {"13": 6}},
+            }}
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_record_type_bucket_may_not_lose_levels(self):
+        # the empty bucket is the finding — a resource with no records at all is what "not a level" means —
+        # so dropping it from the histogram while the naming counts still include it has to be visible
+        _, seen = self.naming_block(lambda d: d["refused_record_types"]["shapes"].pop(
+            "FileEntry chain without a version-13 GAO"))
+        self.assertTrue(any("a bucket is missing" in s for s in seen), seen)
+
+    def test_a_consistent_record_type_block_is_accepted(self):
+        # the control for the two rules below, and for the truncation label: the sample flag has to be present,
+        # because a top-eight histogram quoted as a census is the failure this repo has been bitten by
+        _, seen = self.naming_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_truncated_histogram_must_say_so(self):
+        _, seen = self.naming_block(lambda d: d["refused_record_types"].pop("record_types_are_top_eight_samples"))
+        self.assertTrue(any("top-eight" in s for s in seen), seen)
+
+    def test_a_gao_version_count_cannot_exceed_its_gao_count(self):
+        _, seen = self.naming_block(lambda d: d["refused_record_types"]["shapes"][
+            "version-13 GAOs whose links name no resource at all"].update({"gao_records_version13": 9}))
+        self.assertTrue(any("more version-13 GAO records" in s for s in seen), seen)
 
 if __name__ == "__main__":
     unittest.main()

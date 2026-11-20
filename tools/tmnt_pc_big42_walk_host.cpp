@@ -102,6 +102,22 @@ bool hasWowInName(const std::string& name) {
     return lowered.find("_wow") != std::string::npos;
 }
 
+uint32_t le32At(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+// A histogram pair list as `"type:count,..."`. Kept in one place because both the report's detail rows and the
+// level manifest emit it, and a manifest the analysis scripts cannot read is a manifest nobody checks.
+std::string histogramJson(const std::vector<std::pair<uint32_t, uint32_t>>& pairs) {
+    std::ostringstream o;
+    o << "[";
+    for (size_t i = 0; i < pairs.size(); ++i) {
+        if (i) o << ", ";
+        o << "[" << pairs[i].first << ", " << pairs[i].second << "]";
+    }
+    o << "]";
+    return o.str();
+}
 // `null` rather than a made-up number: a non-finite fraction means the mesh had nothing to measure, and
 // 0.0 would read as "measured zero", which is a different claim.
 std::string numberOrNot(double value, int digits = 5) {
@@ -164,6 +180,16 @@ struct Row {
     size_t largestBlockRatio = 0;
     bool wowNamed = false;
     std::string refusalShape;
+    // What the refused resources actually contain, counted from the record stream rather than inferred from
+    // the file name: the payload-type histogram of the whole resource, and the version word of every ".gao"
+    // record in it regardless of whether the assembler would accept that version. This is what lets "the 479
+    // refused _wow resources are not level geometry" be a statement about bytes instead of about naming.
+    std::vector<std::pair<uint32_t, uint32_t>> recordTypes;
+    std::vector<std::pair<uint32_t, uint32_t>> gaoVersions;
+    uint64_t recordTypeTotal = 0;
+    uint64_t recordTypeGeometry = 0;
+    uint64_t gaoRecordTotal = 0;
+    uint64_t gaoRecordVersion13 = 0;
     // How many records share a (key, type) pair, and how many of those pairs are the geometry type the
     // assembler resolves links to. Widening link resolution from "unique key" to "unique key and type"
     // changed nothing on the real archive, which is only explainable if the refused levels carry two
@@ -238,6 +264,10 @@ std::string rowJson(const Row& row) {
       << ", \"spawn\": [" << numberOrNot(row.spawn[0], 6) << ", " << numberOrNot(row.spawn[1], 6) << ", "
       << numberOrNot(row.spawn[2], 6) << "]"
       << ", \"floor_height\": " << numberOrNot(row.floorHeight, 6)
+      << ", \"record_types\": " << histogramJson(row.recordTypes)
+      << ", \"gao_versions\": " << histogramJson(row.gaoVersions)
+      << ", \"gao_records\": " << row.gaoRecordTotal
+      << ", \"gao_records_version13\": " << row.gaoRecordVersion13
       << ", \"geometry_records_here\": " << row.geometryRecordsHere
       << ", \"geometry_records_named_here\": " << row.geometryRecordsNamedHere;
     if (!row.error.empty()) o << ", \"error\": " << quoted(row.error);
@@ -309,6 +339,38 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                 if (n < 2) continue;
                 ++row.duplicateTypedKeys;
                 if (pair.second == TmntPcGeometryReader::kPayloadType) ++row.duplicateGeometryTypedKeys;
+            }
+            // The tool's own copy of the ".gao" record type. It is deliberately not shared with the scene
+            // reader (which keeps its constant file-local), and the self-test asserts the two agree, so a
+            // rename on either side fails a test instead of quietly emptying this histogram.
+            constexpr uint32_t kGaoRecordType = 0x6f61672eu;  // ".gao" in little-endian bytes
+            std::map<uint32_t, uint32_t> typeTally;
+            std::map<uint32_t, uint32_t> gaoVersionTally;
+            for (const auto& e : entryRows) {
+                ++typeTally[e.type];
+                if (e.type != kGaoRecordType || e.payloadSize < 8 ||
+                    e.payloadOffset + 8 > decoded.size())
+                    continue;
+                ++gaoVersionTally[le32At(decoded.data() + e.payloadOffset + 4)];
+            }
+            auto topEight = [](const std::map<uint32_t, uint32_t>& tally) {
+                std::vector<std::pair<uint32_t, uint32_t>> out(tally.begin(), tally.end());
+                std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+                    return a.second != b.second ? a.second > b.second : a.first < b.first;
+                });
+                if (out.size() > 8) out.resize(8);
+                std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+                return out;
+            };
+            row.recordTypes = topEight(typeTally);
+            row.gaoVersions = topEight(gaoVersionTally);
+            for (const auto& [type, count] : typeTally) {
+                row.recordTypeTotal += count;
+                if (type == TmntPcGeometryReader::kPayloadType) row.recordTypeGeometry = count;
+            }
+            for (const auto& [version, count] : gaoVersionTally) {
+                row.gaoRecordTotal += count;
+                if (version == 13) row.gaoRecordVersion13 += count;
             }
         }
     }
@@ -403,6 +465,15 @@ struct Report {
     // Refused `_wow` levels, and how many of them hold type-1 records no GAO names. The second number is the
     // one that decides whether the remaining gap is a naming problem the archive can answer locally or a
     // cross-resource one, so it is a count of rows and not an inference from the link pass.
+    // What the refused `_wow` levels hold, per refusal shape, counted from record types rather than names: how
+    // many records of each payload type, and how many ".gao" records of each version. A bucket whose members
+    // carry no geometry-typed record and no accepted GAO version is not a level the reader failed, and saying
+    // so from the stream is the only version of that claim worth committing.
+    std::map<std::string, std::map<uint32_t, uint64_t>> refusedRecordTypes;
+    std::map<std::string, std::map<uint32_t, uint64_t>> refusedGaoVersions;
+    std::map<std::string, uint32_t> refusedLevelsByShape;
+    std::map<std::string, uint64_t> refusedGaoRecords;
+    std::map<std::string, uint64_t> refusedGaoRecordsVersion13;
     uint32_t refusedLevelRows = 0;
     uint32_t levelsWithUnnamedGeometry = 0;
     uint64_t refusedLevelGeometryRecordsHere = 0;
@@ -522,7 +593,14 @@ struct Report {
             // about a corpus that is mostly not levels.
             ++refusalShapes[(row.wowNamed ? "level: " : "not a level: ") + row.refusalShape];
         }
-        if (row.stage == "geometry" && row.wowNamed) {
+        if (row.stage == "geometry" && row.wowNamed && !row.refusalShape.empty()) {
+            ++refusedLevelsByShape[row.refusalShape];
+            refusedGaoRecords[row.refusalShape] += row.gaoRecordTotal;
+            refusedGaoRecordsVersion13[row.refusalShape] += row.gaoRecordVersion13;
+            for (const auto& [type, count] : row.recordTypes) refusedRecordTypes[row.refusalShape][type] += count;
+            for (const auto& [version, count] : row.gaoVersions)
+                refusedGaoVersions[row.refusalShape][version] += count;
+        }        if (row.stage == "geometry" && row.wowNamed) {
             ++refusedLevelRows;
             refusedLevelGeometryRecordsHere += row.geometryRecordsHere;
             refusedLevelGeometryRecordsNamed += row.geometryRecordsNamedHere;
@@ -620,7 +698,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 6,\n";
+        o << "  \"schema\": 7,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -696,6 +774,52 @@ struct Report {
           << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
           << refusedLevelRowsWithDuplicateGeometryKeys << ", \"max_duplicate_geometry_keys_in_one_resource\": "
           << maxDuplicateTypedKeys << "},\n";
+        // One shape per line, built through a local stream so every brace is closed where it is opened. The
+        // writer's own JSON reader validates the result in --self-test, which is what makes this style safe.
+        {
+            const auto u64 = [](const std::map<std::string, uint64_t>& m, const std::string& k) {
+                const auto it = m.find(k);
+                return it == m.end() ? uint64_t{0} : it->second;
+            };
+            const auto u32 = [](const std::map<std::string, uint32_t>& m, const std::string& k) {
+                const auto it = m.find(k);
+                return it == m.end() ? uint32_t{0} : it->second;
+            };
+            const auto inner = [](const std::map<uint32_t, uint64_t>& tally) {
+                std::ostringstream t;
+                bool first = true;
+                for (const auto& [key, count] : tally) {
+                    t << (first ? "{ " : ", ") << '"' << key << "\": " << count;
+                    first = false;
+                }
+                t << (first ? "{}" : " }");
+                return t.str();
+            };
+            std::ostringstream shapes;
+            bool firstShape = true;
+            // Iterated over the level counts, not the histograms: a bucket whose members hold no records at
+            // all is the finding, and a shape that is simply missing from the output could be read either way.
+            const std::map<uint32_t, uint64_t> noTally;
+            for (const auto& [shape, levelCount] : refusedLevelsByShape) {
+                const auto rt = refusedRecordTypes.find(shape);
+                const auto& tally = rt == refusedRecordTypes.end() ? noTally : rt->second;
+                std::ostringstream one;
+                const auto gv = refusedGaoVersions.find(shape);
+                one << "{ \"levels\": " << levelCount
+                    << ", \"gao_records\": " << u64(refusedGaoRecords, shape)
+                    << ", \"gao_records_version13\": " << u64(refusedGaoRecordsVersion13, shape)
+                    << ", \"record_types\": " << inner(tally)
+                    << ", \"gao_versions\": "
+                    << (gv == refusedGaoVersions.end() ? "{}" : inner(gv->second)) << " }";
+                shapes << (firstShape ? "\n      " : ",\n      ") << quoted(shape) << ": " << one.str();
+                firstShape = false;
+            }
+            // The per-row histograms are the eight commonest types of that resource, not a census: a shape's
+            // `record_types` sums what those samples carried, and saying so is what keeps a truncated
+            // histogram from being read as "these resources contain only these records".
+            o << "  \"refused_record_types\": { \"record_types_are_top_eight_samples\": true, \"shapes\": "
+              << (firstShape ? "{}" : "{" + shapes.str() + "\n    }") << " },\n";
+        }
         o << "  \"geometry_naming\": {\"levels_refused\": " << refusedLevelRows
           << ", \"levels_with_unnamed_geometry_records\": " << levelsWithUnnamedGeometry
           << ", \"refused_levels_geometry_records_here\": " << refusedLevelGeometryRecordsHere
@@ -809,6 +933,11 @@ struct Report {
               << ", \"shape\": " << (row.refusalShape.empty() ? "null" : quoted(row.refusalShape))
               << ", \"file_entries\": " << row.fileEntries
               << ", \"version13_objects\": " << row.version13Objects
+              << ", \"gao_records\": " << row.gaoRecordTotal
+              << ", \"gao_records_version13\": " << row.gaoRecordVersion13
+              << ", \"record_total\": " << row.recordTypeTotal
+              << ", \"record_types\": " << histogramJson(row.recordTypes)
+              << ", \"gao_versions\": " << histogramJson(row.gaoVersions)
               << ", \"geometry_records_here\": " << row.geometryRecordsHere
               << ", \"geometry_records_named_here\": " << row.geometryRecordsNamedHere
               << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
@@ -1392,7 +1521,15 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 6") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 7") != std::string::npos);
+    // The histograms are keyed off the tool's own copy of the ".gao" record type, so they have to be proved
+    // against the fixture the assembler itself reads: two GAO records, both version 13, three geometry
+    // records, and one bucket whose members hold nothing at all — present rather than absent.
+    REQUIRE(json.find("\"refused_record_types\"") != std::string::npos);
+    REQUIRE(json.find("\"levels\": 2, \"gao_records\": 2, \"gao_records_version13\": 2") != std::string::npos);
+    REQUIRE(json.find("\"levels\": 2, \"gao_records\": 0, \"gao_records_version13\": 0, \"record_types\": {}")
+            != std::string::npos);
+    REQUIRE(report.refusedLevelsByShape["no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(json.find("\"cross_resource\"") != std::string::npos);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);

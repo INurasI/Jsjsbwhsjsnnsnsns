@@ -579,6 +579,18 @@ this:
   GAO in the chain) and the 15 (linked objects whose triangles all fell outside the bounds) are separate work
   behind it. The typed resolution stays — a foreign record sharing a key must not cost a level its geometry,
   tested in both directions — but it is credited with no coverage it did not produce.
+* **The refused levels are about to be judged on their records, not their names** (schema 7 of the walk). The
+  tool's own pass over each FileEntry stream now emits `record_types` — the eight commonest payload types in
+  that resource — and `gao_versions`, the version word of every `".gao"` record it holds, whether or not the
+  assembler would accept it, aggregated per refusal shape in `refused_record_types` and per level in the
+  manifest. Two things are decided by that and by nothing before it: whether a `_wow` resource classified as
+  "no version-13 GAO" holds GAOs of *another* version (a layout the reader simply does not read yet, and the
+  one finding that would turn refused levels into work rather than into a negative result), and whether the
+  ancillary-name buckets contain any geometry-typed records at all. The label
+  `record_types_are_top_eight_samples` is in the report because these histograms are samples of each
+  resource's type list, and `tools/pc_lift_report_check.py` fails a report that drops it — the sum over a
+  shape is a sum of the eight commonest types, not a census. No coverage claim is made from any of this until
+  a run commits the numbers.
 * **What the 479 refusals are, now that the manifest names them.** Sorting every refused `_wow` resource by the
   tag the archive itself puts in the file name gives 457 with an ancillary tag — 162 `_NG_`, 156 `_SND_`,
   101 `_GFX_`, 15 `_Accessories_`, 23 camera, 2 Wii — and 22 without one, which are manager and shared-actor

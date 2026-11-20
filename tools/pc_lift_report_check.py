@@ -402,6 +402,25 @@ def check_walk_host(r, fail):
                 naming.get("refused_levels_geometry_records_named", 1) == 0:
             fail("every refused level holds geometry no GAO names and none of it is named: that is a reader "
                  "that never reads its own links, not a format finding")
+    # The record-type histograms for the refused levels exist so "those resources are not level geometry" can
+    # be said about records rather than about file names. Each rule keeps a bucket from being quoted without
+    # the population it was summed over — and the empty buckets are the finding, so they must be present.
+    refused_root = r.get("refused_record_types", {})
+    refused = refused_root.get("shapes", {})
+    if refused and naming:
+        if not refused_root.get("record_types_are_top_eight_samples"):
+            fail("`record_types` is a top-eight sample per resource and the report no longer says so: an "
+                 "unlabelled truncated histogram is how a census gets invented from a sample")
+        shapes_levels = sum(v.get("levels", 0) for v in refused.values())
+        if shapes_levels != naming.get("levels_refused", 0):
+            fail(f"refused_record_types covers {shapes_levels} levels but geometry_naming counts "
+                 f"{naming.get('levels_refused')} refused levels: a bucket is missing, and the missing ones "
+                 "are exactly the buckets whose resources hold no records at all")
+        for shape, detail in refused.items():
+            if detail.get("levels", 0) < 1:
+                fail(f"`{shape}` is listed with {detail.get('levels')} levels")
+            if detail.get("gao_records_version13", 0) > detail.get("gao_records", 0):
+                fail(f"`{shape}` reports more version-13 GAO records than GAO records")
     sha = r.get("source_sha256")
     if sha and (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
         fail(f"source_sha256 is not a lowercase sha256 hex digest ({sha[:12]}…); the report must name the "
