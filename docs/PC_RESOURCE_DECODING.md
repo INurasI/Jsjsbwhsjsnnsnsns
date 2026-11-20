@@ -478,8 +478,12 @@ this:
 
 * **The first cross-resource run contradicted the rule it was written to test** (the schema-4 artifact
   committed with it). The 284-row bucket was three buckets, not one: 177 GAOs whose links name no resource at
-  all (`materialKey == 0`, which the reader skips before any lookup), 54 whose records end before the link
-  DWORDs and so asked nothing, and **53** with a geometry key genuinely absent from their own stream. Over those
+  all, 54 whose records end before the link DWORDs and so asked nothing, and **53** with a geometry key
+  genuinely absent from their own stream. The first of those three was attributed to the wrong link when it was
+  first split — it was described as GAOs with `materialKey == 0`, skipped before any lookup — and the manifest
+  now says otherwise: in all 177 of those levels `gao_without_geometry_link == version13_objects`, so every GAO
+  there carries the `0xffffffff` *geometry* sentinel and asks for no record of any kind, which is why none of
+  them holds a type-1 record its own GAO names (22 type-1 records across all 177 resources, none named).
   53 the resolver got `levels_attempted 53`, `records_resolved 0`, `levels_assembled 0`,
   `keys_absent_from_archive 0`, `external_resources_read 228`, `cap_refusals 0`, against a key map of `108128`
   record keys of which `14664` are held by more than one resource. Read together: the keys the levels name are
@@ -528,6 +532,24 @@ this:
     `nameBytes + 122` (plus 24 when the extended-link flag is set) is read at the right place — so the 54-level
     bucket of "records too short to name a link" is not an off-by-N in that formula, at least not one this
     sample can show.
+  * **The naming counts found one real over-restriction, and it is fixed.** Counting how many type-1 records a
+    refused level holds against how many its GAOs names turned up 63 levels that name a record sitting in their
+    own resource and still assemble nothing — 37 of the 53 "key absent here" bucket and 26 of the 54
+    "records too short" bucket. For those levels the reader was not missing bytes: it was dropping the object
+    before the lookup, because the GAO's *material* link was the "none" value and the code skipped the whole
+    object on that. That rule was the stricter of two rules about the same absent thing — an object whose
+    material key is non-zero and names no pack here is drawn and counted as an unresolved reference — and a
+    level's floor is not something to lose to it. `TmntPcSceneReader` now skips an object only when the
+    *geometry* link says there is none, attaches no record under the material key when it is zero (a
+    `unique(0)` would otherwise return whatever single record lives under key 0), and still counts
+    `gaoWithoutMaterialLink` so the shape stays visible. What this recovers on the archive is the next run's
+    number, not this one's: 63 is the count of levels the old rule could have been blocking, and whether their
+    records parse as static geometry and place finitely is exactly what the walk measures.
+  * The 180 "no version-13 GAO in the chain" levels got their own answer from the same counts and it is a
+    negative one: across all 180 of them the resources hold 2 type-1 records in total, none of them named.
+    These are not levels whose geometry is waiting for a rule — there is no geometry in the file to link. No
+    link rule, local or cross-resource, recovers them: a wider bound or a resolver cannot supply bytes the
+    resource does not contain, and those levels stay refused until something says where their geometry is.
   * The gap's remaining shape is now instrumented instead of argued. `TmntPcSceneReader` reports
     `geometryRecordsHere` / `geometryRecordsNamedHere` — how many type-1 records a resource holds and how many
     at least one version-13 GAO names — and the walk sums them over the refused levels in `geometry_naming`.

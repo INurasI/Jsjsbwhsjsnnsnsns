@@ -312,9 +312,17 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                 continue;
             }
             namedGeometryKeys.insert(geometryKey);
-            if (materialKey == 0) {
+            // "no material named" is not "no object": the geometry this GAO names is still its own record, and
+            // a level does not stop existing because one of its objects has no material link. Refusing here
+            // was the stricter of two rules about the same absent thing — the same reader draws an object
+            // whose material key is non-zero and names no pack here, counting it as an unresolved reference —
+            // and the archive walk shows what it cost: of the 479 refused `_wow` levels, 63 hold a type-1
+            // record their own GAOs name and still assemble nothing. Whether drawing those records recovers
+            // those levels is what the next run measures; what is measured already is that the 177 levels
+            // whose GAOs name *no* geometry key are unaffected, because they ask for nothing.
+            const bool namesNoMaterial = materialKey == 0;
+            if (namesNoMaterial) {
                 ++diagnostics.gaoWithoutMaterialLink;
-                continue;
             }
             const TmntPcFileEntry* geometryEntry =
                 uniqueOfType(geometryKey, TmntPcGeometryReader::kPayloadType);
@@ -346,13 +354,15 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             } else {
                 continue;
             }
-            const TmntPcFileEntry* materialEntry = unique(materialKey);
+            // A zero material key names nothing, so no record may be attached under it: `unique(0)` would
+            // happily return whatever single record happens to live under key 0 in this stream.
+            const TmntPcFileEntry* materialEntry = namesNoMaterial ? nullptr : unique(materialKey);
             const bool materialUniqueLocally = materialEntry != nullptr;
 
             float matrix[16]{};
             if (!readPlacement(object, objectBytes, nameBytes, flags, matrix)) continue;
             ++diagnostics.linkedObjects;
-            if (!materialUniqueLocally) ++diagnostics.materialReferencesUnresolvedLocally;
+            if (!materialUniqueLocally && !namesNoMaterial) ++diagnostics.materialReferencesUnresolvedLocally;
             ObjMesh sourceMesh;
             TmntPcGeometryDiagnostics geometryDiagnostics;
             std::string geometryError;

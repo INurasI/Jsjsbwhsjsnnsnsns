@@ -228,6 +228,35 @@ static void testScene() {
     assert(mesh.vertices.size() == 18);
     assert(diagnostics.renderedObjects == 1);
 
+    // A GAO that names no material still names its own geometry, so the object is drawn untextured instead of
+    // dropped: "no material" and "no object" are different statements, and the second is the one that would
+    // cost a walkable level its floor. The archive put 63 refused levels in exactly this shape — a type-1
+    // record their own GAOs name, assembled into nothing.
+    std::vector<uint8_t> noMaterial;
+    appendEntry(noMaterial, kGaoKey, gaoPayload(kGeometryKey, 0));
+    appendEntry(noMaterial, kGeometryKey, geometryPayload());
+    mesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
+    assert(reader.decodeStaticGeometry(noMaterial.data(), noMaterial.size(), mesh, diagnostics, error));
+    assert(diagnostics.renderedObjects == 1);
+    assert(diagnostics.gaoWithoutMaterialLink == 1);
+    // Nothing was referenced, so nothing dangled: the unresolved-reference count is for a key that names no
+    // pack, and folding "no key" into it would make the two indistinguishable in a report.
+    assert(diagnostics.materialReferencesUnresolvedLocally == 0);
+    assert(diagnostics.geometryRecordsNamedHere == 1);
+
+    // …while a GAO whose geometry link is the "none" sentinel stays skipped. That is the case the rule above
+    // must not be read as covering: the object has no geometry to name, and inventing one from the records
+    // sitting nearby is the guess this reader refuses.
+    std::vector<uint8_t> noGeometry;
+    appendEntry(noGeometry, kGaoKey, gaoPayload(0xffffffffu, kMaterialKey));
+    appendEntry(noGeometry, kGeometryKey, geometryPayload());
+    mesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
+    assert(!reader.decodeStaticGeometry(noGeometry.data(), noGeometry.size(), mesh, diagnostics, error));
+    assert(diagnostics.gaoWithoutGeometryLink == 1);
+    assert(diagnostics.renderedObjects == 0);
+    assert(diagnostics.geometryRecordsHere == 1 && diagnostics.geometryRecordsNamedHere == 0);
     // Two records of the same key *and* type stay refused, because there is no fact in the stream that
     // picks one; this is the half of the change that must not be widened by the next person.
     std::vector<uint8_t> genuinelyAmbiguous;
