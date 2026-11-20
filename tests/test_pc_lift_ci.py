@@ -138,7 +138,7 @@ class WorkflowCoverageTests(unittest.TestCase):
     """A test nobody runs is worse than no test: it reads like coverage.
 
     The `validate` job builds the native host tests one `g++` line at a time, so adding a file under
-    tests/ is only half of adding a test. These two checks are what made that visible — the first was
+    tests/ is only half of adding a test. These checks are what made that visible — the first two were
     written for this round's two new suites and failed on them immediately.
     """
 
@@ -178,6 +178,36 @@ class WorkflowCoverageTests(unittest.TestCase):
         for header in ("jni.h", "android/log.h", "GLES2/gl2.h"):
             self.assertTrue((TESTS / "host_stubs" / header).exists(),
                             f"tests/host_stubs/{header} is what makes that check compile; it is gone")
+
+    def test_the_apk_publish_step_reports_its_own_failure(self):
+        if not self.CI.exists():
+            self.skipTest("no workflow in this checkout")
+        m = re.search(r"^      - name: Publish prerelease APK.*?(?=^      - name:)",
+                      self.CI.read_text(), re.M | re.S)
+        self.assertIsNotNone(m, "the step that attaches the built APK to a release is gone or renamed; the "
+                               "device build has no delivery path and this check would pass vacuously")
+        step = m.group(0)
+        # This pins a failure that already happened. The APK compiled, `:app:testDebugUnitTest` passed, the
+        # release step exited 1 — and that was the whole report, because the step's text lived in a job log
+        # served from a host a reader here cannot reach, and the annotations carried only another step's
+        # quota complaint. Three pushes were spent finding out that nothing was wrong with the build.
+        self.assertIn("::error::", step,
+                      "a publish failure has to reach the annotations API; an exit code alone left the last "
+                      "one undiagnosable from this side")
+        self.assertIn("if ! gh release create", step,
+                      "gh's own message must be captured and echoed, not lost to the shell's exit status")
+        # An assertion on the string "--json assets" was written first and proved worthless on its own
+        # negative control: deleting the comparison left the read in place and the test stayed green. So the
+        # rule is the whole shape — read the count, compare it, make a mismatch fatal.
+        check = re.search(r'\[\s*"\$assets"\s*!=\s*"(\d+)"\s*\]; then(.*?)\n\s*fi\n', step, re.S)
+        self.assertIsNotNone(check,
+                             "the step reads the asset count but never turns a wrong count into a failure; a "
+                             "release row with no APK attached is exactly what a reader must not be told is "
+                             "published")
+        self.assertIn("exit 1", check.group(2),
+                      "the asset-count mismatch has to stop the job, not be mentioned")
+        self.assertEqual("2", check.group(1), "this job attaches an APK and its sha256, so 2 is the payload; "
+                                              "if the step ever ships something else, update this and the step")
 
 
 class ArtifactShapeTests(unittest.TestCase):
