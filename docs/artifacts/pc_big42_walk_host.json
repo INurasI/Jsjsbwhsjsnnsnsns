@@ -20,7 +20,7 @@
     "ground_max_triangles": 250000,
     "spawn_clearance": 1
   },
-  "schema": 10,
+  "schema": 11,
   "entries_listed": 1855,
   "entries_with_valid_ranges": 1855,
   "bin_entries": 1709,
@@ -72,6 +72,9 @@
   "link_pass_reject_causes": { "parse_failures": 0, "causes": { "header_too_short": 0, "type_or_revision": 0, "vertex_count": 0, "colors": 0, "uv_count": 0, "group_count": 0, "metadata": 0 } },
   "geometry_reject_values": { "group": { "sentinel": 0, "zero": 32, "other": 0 }, "metadata": { "one": 0, "other": 139 }, "colors": { "flag_one": 1344, "other": 0 } },
   "link_pass_reject_values": { "group": { "sentinel": 0, "zero": 0, "other": 0 }, "metadata": { "one": 0, "other": 0 }, "colors": { "flag_one": 0, "other": 0 } },
+  "not_bin_census": { "probed": 146, "parsed": 0, "records": 0, "geometry_records": 0, "geometry_records_named": 0, "gao_records": 0, "decoded_bytes": 0, "outcomes": {  "decode": 146}, "gao_versions": {}, "record_types": {} },
+  "not_bin_reject_causes": { "parse_failures": 0, "causes": { "header_too_short": 0, "type_or_revision": 0, "vertex_count": 0, "colors": 0, "uv_count": 0, "group_count": 0, "metadata": 0 } },
+  "not_bin_reject_values": { "group": { "sentinel": 0, "zero": 0, "other": 0 }, "metadata": { "one": 0, "other": 0 }, "colors": { "flag_one": 0, "other": 0 } },
   "grounded_record_types": { "record_types_are_top_eight_samples": true, "levels": 269, "gao_records": 36656, "record_types": { "0": 25522, "1": 13056, "2": 7078, "4": 2226, "5": 37743, "8": 32, "10": 2, "11": 259, "16": 2, "36": 1, "52": 453, "56": 3340, "60": 1168, "64": 50, "73": 1, "112": 3, "255": 4, "65281": 5483, "196642": 13, "196644": 3, "196652": 2, "15007489": 8, "67114986": 2, "92307102": 4, "151021717": 2, "181665793": 76, "267895006": 2, "318870050": 2, "318871314": 4, "402708946": 2, "402709377": 2, "453328600": 51, "453341699": 23, "453349069": 7, "453362653": 8, "453372198": 104, "453387718": 225, "469767340": 36, "503320290": 220, "503342227": 25, "587204319": 27, "704650624": 10, "721433160": 6, "721433727": 2, "721433729": 8, "721433730": 6, "721433742": 8, "721433778": 6, "721434052": 2, "721434055": 2, "721434061": 12, "721434070": 30, "721436309": 2, "721436356": 28, "721436460": 2, "721437475": 2, "721442825": 4, "721976920": 8, "1174451520": 18, "1275068466": 147, "1275068544": 73, "1325400139": 127, "1325400507": 90, "1325400624": 8, "1325400880": 14, "1476396304": 2, "1476396730": 2, "1476396757": 2, "1476396793": 2, "1868654382": 36656, "2003793710": 1, "2181044887": 38, "2315288382": 2, "2315288391": 2, "2315288400": 2, "2315288409": 2, "3321890284": 16, "3321902605": 2, "3422552616": 3313, "3444178689": 21, "3457154817": 4, "4294901761": 12 }, "gao_versions": { "12": 80, "13": 36576 } },
   "palette_channels": { "candidates_retained": 1045, "candidates_fully_populated": 1013, "entries": 259328, "zero": [1510, 1214, 982, 4602], "ff": [19459, 19522, 19466, 228537], "only_constant_channel_at": [0, 0, 0, 715], "mean": [97.4, 107, 113, 238] },
   "refused_record_types": { "record_types_are_top_eight_samples": true, "shapes": {
