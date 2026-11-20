@@ -579,6 +579,27 @@ this:
   GAO in the chain) and the 15 (linked objects whose triangles all fell outside the bounds) are separate work
   behind it. The typed resolution stays — a foreign record sharing a key must not cost a level its geometry,
   tested in both directions — but it is credited with no coverage it did not produce.
+* **What the 479 refusals are, now that the manifest names them.** Sorting every refused `_wow` resource by the
+  tag the archive itself puts in the file name gives 457 with an ancillary tag — 162 `_NG_`, 156 `_SND_`,
+  101 `_GFX_`, 15 `_Accessories_`, 23 camera, 2 Wii — and 22 without one, which are manager and shared-actor
+  files (`Global_wow`, `Base_wow`, `Enemies_Manager_wow`, `Projectiles_wow`, `DialogEvents_wow`, chapter
+  `CH_*` data). Not one of them is a level's geometry file. The independent check is the geometry: 401 of the
+  479 hold no type-1 record that any of their GAOs names, and of the 78 that do name one, 75 are `_GFX_` effect
+  packs, one is a camera, and the two exceptions are `0700_SkyBox_wow` and `Bandana_wow` — both of which *do*
+  assemble objects and have no triangle inside the walkable bounds, which is what a skybox and a head accessory
+  should do. So the coverage sentence this file has carried, "269 of the 748 `_wow`-named resources", is a
+  count of `_wow` files, not of levels: by the archive's own naming the level-geometry files are 269, and all
+  269 are assembled and walkable. The limit of that claim is stated with it — the `_SND_`/`_GFX_`/`_NG_` tags
+  are a naming convention this reader cannot prove, and the strongest form of the sentence is the pair
+  "269 level files ground; 457 of the 479 that do not carry an ancillary tag and 401 of them contain no named
+  geometry at all".
+  * `docs/artifacts/pc_big42_levels.json` is now bundled in the APK as `app/src/main/assets/pc_big42_levels.json`
+    (the walk job copies it, and `tests/test_pc_levels_manifest_asset.py` fails the suite if the two differ),
+    and the resource picker filters itself to those indices when the chosen archive's byte size matches the
+    manifest's — a coarse identity check, labelled in the UI as such, with the full 1,855-row list one button
+    away and the picker falling back to it whenever the manifest does not apply. What the app embeds is
+    therefore a measurement of *which indices assemble* plus names and sizes, not resource bytes: the game data
+    is still read only from the user's own file, at the moment they pick it.
 * **269 walkable levels is the coverage as measured, and the 479 gap now has a shape.** Of 748 `_wow`-named
   resources, 269 assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name

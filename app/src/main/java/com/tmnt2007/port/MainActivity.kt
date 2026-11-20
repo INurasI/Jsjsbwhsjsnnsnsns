@@ -640,18 +640,66 @@ class MainActivity : ComponentActivity() {
                     ("BF open failed: ${e.javaClass.simpleName}: ${e.message}" to "error:inspection failed")
                 }
                 val entries = parsePcBig42Entries(result.second)
+                // The CI walk over this exact archive recorded which of its level resources the shipped
+                // decoder assembles into walkable geometry. Filtering the picker to those is not cosmetic:
+                // every other entry in the list is a refusal the app can only explain after the tap.
+                val levelIndexes = pcBig42GroundedLevelIndexes(uri)
+                val levelEntries = levelIndexes?.let { wanted ->
+                    entries.filter { wanted.contains(it.index) }
+                }?.takeIf { it.isNotEmpty() }
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         reportView.text = result.first
-                        recordDiagnosticEvent("PC BIG v42 index inspected: ${entries.size} entries")
+                        recordDiagnosticEvent(
+                            "PC BIG v42 index inspected: ${entries.size} entries; ${levelEntries?.size ?: 0} " +
+                                "manifest-grounded levels matched"
+                        )
                         if (entries.isEmpty()) {
                             appendReport("\nСписок ресурсов недоступен: ${result.second.take(400)}")
+                        } else if (levelEntries != null) {
+                            showPcBig42ResourcePicker(uri, levelEntries, entries, true)
                         } else {
                             showPcBig42ResourcePicker(uri, entries)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The indices of the level resources the CI asset walk measured as grounded, from the manifest bundled in
+     * this APK. Non-null only when the chosen archive is the one the walk measured: the comparison is the
+     * file's byte size against the manifest's, which is a coarse identity check and is labelled as such — a
+     * differently sized build of `turtles.bf` makes this return null, and the picker falls back to the whole
+     * index rather than to a list that might not apply.
+     */
+    private fun pcBig42GroundedLevelIndexes(archive: Uri): Set<Int>? {
+        var length = -1L
+        try {
+            val descriptor = contentResolver.openAssetFileDescriptor(archive, "r")
+            if (descriptor != null) {
+                length = descriptor.length
+                descriptor.close()
+            }
+        } catch (e: Exception) {
+            Log.i(TAG, "PC archive size unreadable: ${e.javaClass.simpleName}")
+        }
+        if (length <= 0L) return null
+        return try {
+            val text = assets.open("pc_big42_levels.json").bufferedReader().use { it.readText() }
+            val manifest = org.json.JSONObject(text)
+            if (manifest.optLong("archive_bytes") != length) return null
+            val levels = manifest.optJSONArray("levels") ?: return null
+            val indexes = mutableSetOf<Int>()
+            for (i in 0 until levels.length()) {
+                val index = levels.optJSONObject(i)?.optInt("index", -1) ?: -1
+                if (index >= 0) indexes += index
+            }
+            indexes
+        } catch (e: Exception) {
+            Log.i(TAG, "PC level manifest unavailable: ${e.javaClass.simpleName}")
+            null
         }
     }
 
@@ -667,7 +715,12 @@ class MainActivity : ComponentActivity() {
         }.toList()
     }
 
-    private fun showPcBig42ResourcePicker(archive: Uri, entries: List<PcBig42Entry>) {
+    private fun showPcBig42ResourcePicker(
+        archive: Uri,
+        entries: List<PcBig42Entry>,
+        fullList: List<PcBig42Entry> = entries,
+        levelsOnly: Boolean = false
+    ) {
         // Use a dedicated full-screen page instead of an AlertDialog list: the
         // report page made the archive look as if inspection had ended, and a
         // 1,855-row modal chooser was too easy to miss/dismiss.
@@ -681,7 +734,14 @@ class MainActivity : ComponentActivity() {
             setPadding(4, 8, 4, 8)
         }
         val explanation = TextView(this).apply {
-            text = "Это список записей turtles.bf. Для просмотра выбирай .bin, например файл с _wow в имени. Не выбирай сам архив в OBJ-просмотрщике."
+            text = if (levelsOnly) {
+                "Это уровни, которые нативный декодер собирает в пригодную для ходьбы геометрию с полом — " +
+                    "список составлен прогоном CI по архиву того же размера. Остальные записи turtles.bf не " +
+                    "являются уровнями со статической геометрией; полный список открывается кнопкой внизу."
+            } else {
+                "Это список записей turtles.bf. Для просмотра выбирай .bin, например файл с _wow в имени. " +
+                    "Не выбирай сам архив в OBJ-просмотрщике."
+            }
             textSize = 14f
             setPadding(4, 4, 4, 8)
         }
@@ -728,6 +788,7 @@ class MainActivity : ComponentActivity() {
             text = "← Главное меню"
             setOnClickListener { setContentView(homeLayout) }
         }
+        if (levelsOnly) title.text = "Уровни BIG v42, собранные нативным декодером — ${entries.size}"
         root.addView(title)
         root.addView(explanation)
         root.addView(search)
@@ -736,6 +797,14 @@ class MainActivity : ComponentActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         root.addView(back)
+        if (levelsOnly) {
+            // The filtered list is the honest default, not the only view: someone checking whether the
+            // manifest is stale has to be able to reach the raw index without leaving the app.
+            root.addView(Button(this).apply {
+                text = "Показать все ${fullList.size} записей архива"
+                setOnClickListener { showPcBig42ResourcePicker(archive, fullList) }
+            })
+        }
         setContentView(root)
     }
 
