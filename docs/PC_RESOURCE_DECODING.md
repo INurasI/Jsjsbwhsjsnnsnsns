@@ -634,7 +634,8 @@ this:
   condition is a named bit in `TmntPcGeometryDiagnostics` (surviving the diagnostic reset that `fail`
   performs), the scene reader counts per-bit and counts parse-stage rejections separately from the later
   stages that also raise `rejectedGeometry`, and the walk carries the seven buckets per row and in two
-  archive-wide totals (main pass, link pass). of the 75 type-1 records, 70 fire exactly `group_count | metadata`, 3 add `colors` to those two, and
+  archive-wide totals (main pass, link pass). In the capture, of the 75 type-1 records, 70 fire
+  exactly `group_count | metadata`, 3 add `colors` to those two, and
   2 carry foreign revisions (331 and 445) — and what fires the first pair is that the word `0xF0CEFACE`
   sits exactly where the reader reads `groupCount` and a 1 exactly where it reads `metadata`. One reading
   is that actor headers carry a word level headers do not, shifting every field after it; the census
