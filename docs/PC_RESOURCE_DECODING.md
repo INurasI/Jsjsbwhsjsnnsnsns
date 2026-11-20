@@ -605,6 +605,15 @@ this:
   are a naming convention this reader cannot prove, and the strongest form of the sentence is the pair
   "269 level files ground; 457 of the 479 that do not carry an ancillary tag and 401 of them contain no named
   geometry at all".
+  The record-type histograms now say the same thing without the names. The 180 "no version-13 GAO" resources are
+  built from 799 type-0 records, 174 `".wow"` records, 175 of the `0x0FF7C0DE` sentinel record, 171 of type 255
+  and 8 `".gao"` records — the `.wow` payload, its terminator, and metadata, with no geometry to link. Version-12
+  GAOs do exist in the archive and are not read: 18 of them, in 11 refused resources, and each of those resources
+  holds at most two type-1 records, so accepting version 12 would recover no level — that hypothesis is now
+  closed by measurement rather than by argument. And of the 479 refused resources, 83 have a geometry-typed record
+  in their (top-eight, sampled) type list at all, 77 of them carrying an ancillary name. What remains unproven is
+  the reverse direction: that no level's geometry is hidden under a record type the assembler has never been
+  shown, which would need the type histogram of the *grounded* population to compare against.
   * `docs/artifacts/pc_big42_levels.json` is now bundled in the APK as `app/src/main/assets/pc_big42_levels.json`
     (the walk job copies it, and `tests/test_pc_levels_manifest_asset.py` fails the suite if the two differ),
     and the resource picker filters itself to those indices when the chosen archive's byte size matches the
