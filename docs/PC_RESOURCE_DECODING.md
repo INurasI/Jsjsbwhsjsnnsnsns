@@ -756,8 +756,12 @@ this:
     records share, in the level population, is the candidate for a layout; a population with no shared width
     says the reading is not a width this probe can find, and the colour section is dropped rather than guessed.
     `tools/pc_lift_report_check.py` enforces both partitions, and `tests/test_tmnt_pc_geometry_reader.cpp` drives
-    the same census on records whose leftover is known by construction. Until CI publishes a schema-15 artifact
-    from the real archive, the census is an instrument that has been run only on the fixture.
+    the same census on records whose leftover is known by construction. The first real-archive census is in
+    `docs/artifacts/pc_big42_walk_host.json` (schema 15), and it answers two things without a width. No level
+    record's colour candidate is accepted, and no tail candidate reached its face table, so the `tail_widths`
+    of the level population hold only the `not_reached` bucket and there is no width to adopt. The reason the
+    tail candidate stops before its face table is not yet measured; the next instrument has to say at which
+    stage (positions, UVs, groups) each candidate stops, per placement, before any layout is proposed.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block — including that the fixture's per-vertex record is
   probed once, accepted once, and located in the tail at three floats, with the level and link-pass
