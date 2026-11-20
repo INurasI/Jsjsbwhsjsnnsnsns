@@ -175,6 +175,9 @@ struct Row {
     // 1,344 says a check fires often; it does not say that removing that check would let 1,344 records
     // through, and the difference is the whole decision about what to implement next.
     uint64_t geometryRejectAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    // The two halves of the `colors` requirement, per record, for the same reason the value buckets exist: the
+    // count of a cause says a check fired, and only the words say whether a reader change could meet it.
+    uint64_t geometryColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> geometryRejectSignatures;
     // Probe of a resource the assembler never opens (a name not ending in `.bin`). These carry the same
     // census as the fields above but live on their own, so reading the actor resources cannot move one
@@ -190,6 +193,7 @@ struct Row {
     uint64_t probeCauses[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeValues[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t probeAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t probeColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
     std::map<uint32_t, uint32_t> probeGaoTally;
@@ -444,6 +448,7 @@ void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row)
     row.probeValues[5] = sceneStats.rejectColorsFlagOne;
     row.probeValues[6] = sceneStats.rejectColorsOther;
     for (uint32_t i = 0; i < 7; ++i) row.probeAlone[i] = sceneStats.rejectedGeometryAlone[i];
+    for (uint32_t i = 0; i < 4; ++i) row.probeColorsReason[i] = sceneStats.rejectColorsReason[i];
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.probeSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -594,6 +599,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryRejectValues[5] = sceneStats.rejectColorsFlagOne;
     row.geometryRejectValues[6] = sceneStats.rejectColorsOther;
     for (uint32_t i = 0; i < 7; ++i) row.geometryRejectAlone[i] = sceneStats.rejectedGeometryAlone[i];
+    for (uint32_t i = 0; i < 4; ++i) row.geometryColorsReason[i] = sceneStats.rejectColorsReason[i];
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -688,6 +694,9 @@ struct Report {
     uint64_t aloneTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t linkAloneTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t notBinAlone[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t colorsReasonTotals[4] = {0, 0, 0, 0};
+    uint64_t linkColorsReason[4] = {0, 0, 0, 0};
+    uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
     std::map<uint32_t, uint32_t> signatureTotals, linkSignatureTotals, notBinSignatures;
     std::map<std::string, uint32_t> notBinOutcomes;
     std::map<uint32_t, uint32_t> notBinTypeTally, notBinGaoTally;
@@ -757,6 +766,7 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) linkValueTotals[i] += row.geometryRejectValues[i];
         for (uint32_t i = 0; i < 7; ++i) linkAloneTotals[i] += row.geometryRejectAlone[i];
         for (const auto& [mask, n] : row.geometryRejectSignatures) linkSignatureTotals[mask] += n;
+        for (uint32_t i = 0; i < 4; ++i) linkColorsReason[i] += row.geometryColorsReason[i];
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -801,6 +811,7 @@ struct Report {
                     for (uint32_t i = 0; i < 7; ++i) notBinValues[i] += row.probeValues[i];
                     for (uint32_t i = 0; i < 7; ++i) notBinAlone[i] += row.probeAlone[i];
                     for (const auto& [mask, n] : row.probeSignatures) notBinSignatures[mask] += n;
+                    for (uint32_t i = 0; i < 4; ++i) notBinColorsReason[i] += row.probeColorsReason[i];
                     for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
                     for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
                 }
@@ -825,6 +836,7 @@ struct Report {
         for (uint32_t i = 0; i < 7; ++i) valueTotals[i] += row.geometryRejectValues[i];
         for (uint32_t i = 0; i < 7; ++i) aloneTotals[i] += row.geometryRejectAlone[i];
         for (const auto& [mask, n] : row.geometryRejectSignatures) signatureTotals[mask] += n;
+        for (uint32_t i = 0; i < 4; ++i) colorsReasonTotals[i] += row.geometryColorsReason[i];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -961,7 +973,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 12,\n";
+        o << "  \"schema\": 13,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -1073,6 +1085,17 @@ struct Report {
             o << "  \"cause_bit_map\": { \"1\": \"header_too_short\", \"2\": \"type_or_revision\", "
               << "\"4\": \"vertex_count\", \"8\": \"colors\", \"16\": \"uv_count\", \"32\": "
               << "\"group_count\", \"64\": \"metadata\", \"0\": \"not a header refusal\" },\n";
+            const auto reasons = [&](const char* label, const uint64_t* v) {
+                static const char* const reasonNames[4] = {"flag_with_no_count", "flag_one_colour_per_vertex",
+                                                           "flag_other_count", "count_invalid_without_flag"};
+                o << "  \"" << label << "\": { ";
+                for (uint32_t i = 0; i < 4; ++i)
+                    o << (i ? ", " : "") << '"' << reasonNames[i] << "\": " << v[i];
+                o << " },\n";
+            };
+            reasons("colors_reject_reasons", colorsReasonTotals);
+            reasons("link_pass_colors_reasons", linkColorsReason);
+            reasons("not_bin_colors_reasons", notBinColorsReason);
             alone("geometry_reject_alone", aloneTotals);
             signatures("geometry_reject_signatures", signatureTotals);
             values("geometry_reject_values", valueTotals);
@@ -1964,7 +1987,16 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 12") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 13") != std::string::npos);
+    // The fixture's colours-only record declares hasColors=1 with a colour count of 0, so it belongs to the
+    // "flag with no count" reason and to none of the others: the split is measured at the reader's own words,
+    // not re-derived downstream from a flag nobody else can see.
+    REQUIRE(json.find("\"colors_reject_reasons\": { \"flag_with_no_count\": 0, "
+                       "\"flag_one_colour_per_vertex\": 0, \"flag_other_count\": 0, "
+                       "\"count_invalid_without_flag\": 0 },") != std::string::npos);
+    REQUIRE(json.find("\"not_bin_colors_reasons\": { \"flag_with_no_count\": 1, "
+                       "\"flag_one_colour_per_vertex\": 0, \"flag_other_count\": 0, "
+                       "\"count_invalid_without_flag\": 0 },") != std::string::npos);
     // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
     // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
     REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")

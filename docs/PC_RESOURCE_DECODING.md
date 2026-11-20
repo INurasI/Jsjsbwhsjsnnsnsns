@@ -693,8 +693,19 @@ this:
     `tools/pc_lift_report_check.py` refuses any report whose `*_reject_alone` is not recomputable from its
     `*_reject_signatures`, so the number a decision would be taken on is a projection of the census rather than
     a second opinion next to it. Whether the PC colour section is worth implementing is the question this
-    answers, and the answer is the archive's, not the instrument's: `colors` fires 1,344 times, and what those
-    1,344 records *also* carry is the measurement the next artifact holds.
+    answers, and the answer came back with the artifact: of the 1,531 header refusals, 1,331 records refuse
+    for the colour requirement and nothing else. The histogram is five buckets and no more — 1,331 `colors`
+    alone, 126 `metadata` alone, 32 that trip `group_count` together with `vertex_count` (the records whose
+    group count is zero), 13 that trip colours *and* metadata, and 29 whose refusal is not about the header at
+    all — and they add to the failure count exactly, which is what the checker insists on.
+  * So the colour section is the largest single thing standing between this reader and this archive's geometry,
+    at 87% of the refusals, and it is the next implementation step rather than a speculation about it. The step
+    after that is decided by schema 13, which splits the `colors` cause into the four shapes it can actually be
+    — a flag with no colour count declared behind it, a flag whose count is exactly one entry per vertex (the
+    shape a colour array would have), a flag with some other count, and an impossible count with no flag —
+    because "parse the colour array" is only a plan for records whose header says one exists. The reason buckets
+    are the archive's to fill in; the buckets themselves are pinned here, and the fixture's actor resource
+    carries a record of the first kind so the split cannot silently become a no-op.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
   the bit classification including the captured pair, and the checker rejects a census whose buckets do

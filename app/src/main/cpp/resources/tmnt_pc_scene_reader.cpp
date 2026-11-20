@@ -399,6 +399,21 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                 if (geometryDiagnostics.headerRejectCauses & TmntPcGeometryDiagnostics::kCauseColors) {
                     if (geometryDiagnostics.headerHasColors == 1u) ++diagnostics.rejectColorsFlagOne;
                     else ++diagnostics.rejectColorsOther;  // colorCount>vertexCount with no flag is this one
+                    // …which is the conflation the four reasons below undo: the flag and the count are two
+                    // requirements, and only the first could be met by parsing a colour section.
+                    const bool flagged = geometryDiagnostics.headerHasColors != 0u;
+                    const bool overCount =
+                        geometryDiagnostics.headerColorCount > geometryDiagnostics.headerVertexCount;
+                    uint32_t reason = TmntPcGeometryDiagnostics::kColorReasonCountAlone;
+                    if (flagged)
+                        reason = geometryDiagnostics.headerColorCount == 0u
+                                     ? TmntPcGeometryDiagnostics::kColorReasonFlagNoCount
+                                     : (geometryDiagnostics.headerColorCount ==
+                                                geometryDiagnostics.headerVertexCount
+                                            ? TmntPcGeometryDiagnostics::kColorReasonFlagPerVertex
+                                            : TmntPcGeometryDiagnostics::kColorReasonFlagOther);
+                    (void)overCount;  // the flag case takes precedence; overCount only names the fourth bucket
+                    ++diagnostics.rejectColorsReason[reason];
                 }
                 continue;
             }

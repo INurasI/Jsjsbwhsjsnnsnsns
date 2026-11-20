@@ -521,6 +521,8 @@ def check_walk_host(r, fail):
     # the substitution that makes a census look like a plan.
     alone_names = ("header_too_short", "type_or_revision", "vertex_count", "colors", "uv_count",
                    "group_count", "metadata")
+    reason_key = {"geometry_": "colors_reject_reasons", "link_pass_": "link_pass_colors_reasons",
+                  "not_bin_": "not_bin_colors_reasons"}
     for section, prefix, label in (("geometry_reject_causes", "geometry_", "the level "),
                                    ("link_pass_reject_causes", "link_pass_", "the link pass's "),
                                    ("not_bin_reject_causes", "not_bin_", "the skipped resources' ")):
@@ -548,6 +550,18 @@ def check_walk_host(r, fail):
                      f"{want} records whose only cause is {nm}")
             if alone.get(nm, 0) > block.get("causes", {}).get(nm, 0):
                 fail(f"{prefix}reject_alone.{nm} exceeds the {nm} cause count it is a subset of")
+        # The colours split (schema 13): the two halves of that one requirement have to account for exactly the
+        # records the cause counts, or "parsing a colour section would open N records" is a guess dressed as a
+        # measurement.
+        if r.get("schema", 1) >= 13:
+            reasons = r.get(reason_key[prefix])
+            if reasons is None:
+                fail(f"schema 13 splits the colours requirement and {label}population has no "
+                     "colors_reject_reasons block")
+            elif sum(reasons.values()) != block.get("causes", {}).get("colors", 0):
+                fail(f"{reason_key[prefix]} sums to {sum(reasons.values())} against "
+                     f"{block.get('causes', {}).get('colors', 0)} colours causes: every record that fired that "
+                     "cause is in exactly one of the four reasons")
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})
@@ -677,6 +691,19 @@ CLAIMS = [
      lambda a: [next(x["decoded_bytes"] for x in a["levels"] + a["refused"]
                     if x["name"] == "Enemy_BlackGator_wow_ff048bb2.bin")],
      "the archive's own BlackGator entry, which refuses nothing — the capture's markers are from another build"),
+    ("decoding", r"of the ([\d,]+) header refusals, ([\d,]+) records refuse\s+for the colour requirement and nothing else",
+     "pc_big42_walk_host",
+     lambda a: [a["geometry_reject_causes"]["parse_failures"], a["geometry_reject_alone"]["colors"]],
+     "the size of the colour section's prize, in the only unit where a reader change can reach it"),
+    ("decoding", r"([\d,]+) `colors`\s+alone, ([\d,]+) `metadata` alone, ([\d,]+) that trip `group_count` together with `vertex_count` "
+                 r"\(the records whose\s+group count is zero\), ([\d,]+) that trip colours \*and\* metadata, and ([\d,]+) whose refusal is not about the header",
+     "pc_big42_walk_host",
+     lambda a: [a["geometry_reject_signatures"][k] for k in ("8", "64", "36", "72", "0")],
+     "all five histogram buckets at once, so no part of the population is quoted without its neighbours"),
+    ("decoding", r"at ([\d,]+)% of the refusals, and it is\s+the next implementation step",
+     "pc_big42_walk_host",
+     lambda a: [round(100 * a["geometry_reject_alone"]["colors"] / a["geometry_reject_causes"]["parse_failures"])],
+     "the percentage the prose rounds, recomputed from the two counts it divides"),
     ("decoding", r"`colors`, at ([\d,]+) of its ([\d,]+) header refusals",
      "pc_big42_walk_host",
      lambda a: [a["geometry_reject_causes"]["causes"]["colors"], a["geometry_reject_causes"]["parse_failures"]],

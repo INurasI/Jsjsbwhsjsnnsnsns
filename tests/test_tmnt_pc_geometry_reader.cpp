@@ -126,6 +126,10 @@ static void testGeometry() {
     assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
     assert(diagnostics.headerRejectCauses ==
            (TmntPcGeometryDiagnostics::kCauseColors | TmntPcGeometryDiagnostics::kCauseGroupCount));
+    // The words behind the colours half, published: a flag with nothing counted behind it is a different
+    // record from one that declares a colour per vertex, and the reader is what knows the difference.
+    assert(diagnostics.headerHasColors == 1u && diagnostics.headerColorCount == 0u &&
+           diagnostics.headerVertexCount == 3u);
 
     // The shape the device-captured actor geometry shows: a 0xF0CEFACE word exactly where the reader
     // reads groupCount, and 1 exactly where it reads metadata. Pinning the pair here is what lets the

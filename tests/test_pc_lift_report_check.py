@@ -618,7 +618,7 @@ class InvariantTests(unittest.TestCase):
                     "group_count", "metadata")
 
         def m(d):
-            d["schema"] = 12
+            d["schema"] = 13
             d["geometry_reject_causes"] = {
                 "parse_failures": 3, "rejected_geometry_records_total": 3,
                 "causes": {k: v for k, v in (("colors", 2), ("group_count", 2), ("metadata", 1))}}
@@ -630,6 +630,11 @@ class InvariantTests(unittest.TestCase):
             d["geometry_reject_values"] = {"group": {"sentinel": 0, "zero": 2, "other": 0},
                                            "metadata": {"one": 0, "other": 1},
                                            "colors": {"flag_one": 2, "other": 0}}
+            # two of the three refusals declare a colour section and one of them has no count behind it
+            d["colors_reject_reasons"] = {"flag_with_no_count": 1, "flag_one_colour_per_vertex": 1,
+                                          "flag_other_count": 0, "count_invalid_without_flag": 0}
+            d["link_pass_colors_reasons"] = {k: 0 for k in d["colors_reject_reasons"]}
+            d["not_bin_colors_reasons"] = {k: 0 for k in d["colors_reject_reasons"]}
             # the other two populations exist in the shipped report and are empty here; the presence rule below
             # does not care which population is empty, so all three have to carry the pair
             d["link_pass_reject_signatures"] = {}
@@ -643,6 +648,17 @@ class InvariantTests(unittest.TestCase):
         seen = []
         rc.check_walk_host(d, seen.append)
         return d, seen
+
+    def test_colours_reasons_that_do_not_account_for_the_cause_fail(self):
+        # the split is a partition of the colours cause, so a bucket count that does not add up means a record
+        # was assigned twice or not at all — and the "how many could a colour section recover" number inherits it
+        _, seen = self.combination_block(
+            lambda d: d["colors_reject_reasons"].update({"flag_other_count": 1}))
+        self.assertTrue(any("colors_reject_reasons sums to" in x for x in seen), seen)
+
+    def test_a_schema_13_report_with_no_colours_split_fails(self):
+        _, seen = self.combination_block(lambda d: d.pop("colors_reject_reasons"))
+        self.assertTrue(any("no colors_reject_reasons block" in x for x in seen), seen)
 
     def test_a_consistent_combination_census_is_accepted(self):
         _, seen = self.combination_block()

@@ -61,6 +61,11 @@ struct TmntPcSceneDiagnostics {
     // colours and the same records still refuse for three other reasons". `rejectedGeometryAlone[i]` is the
     // single-bit case, kept as its own array because it is the number a decision is taken on, and it has to be
     // recomputable from the combination counts rather than asserted.
+    // Which half of the `colors` requirement fired, per refused record: a flag with no colour count
+    // declared, a flag whose count is exactly one entry per vertex (the shape a colour array would take), a
+    // flag with some other count, and the count-invalid-without-a-flag case. Kept as a value census rather than
+    // a cause bit so the seven-bucket vocabulary the whole artifact set is written against does not move.
+    size_t rejectColorsReason[4] = {0, 0, 0, 0};
     static constexpr uint32_t kCauseSignatureCount = 128;  // every subset of the seven header causes
     size_t rejectedGeometrySignatures[kCauseSignatureCount] = {};
     size_t rejectedGeometryAlone[8] = {0, 0, 0, 0, 0, 0, 0, 0};

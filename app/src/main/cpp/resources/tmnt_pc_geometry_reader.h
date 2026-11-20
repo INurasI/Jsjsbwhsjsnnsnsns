@@ -24,6 +24,8 @@ struct TmntPcGeometryDiagnostics {
     uint32_t headerGroupCount = 0;
     uint32_t headerMetadata = 0;
     uint32_t headerHasColors = 0;
+    uint32_t headerColorCount = 0;
+    uint32_t headerVertexCount = 0;
     static constexpr uint32_t kCauseHeaderTooShort = 1u << 0;
     static constexpr uint32_t kCauseTypeOrRevision = 1u << 1;
     static constexpr uint32_t kCauseVertexCount = 1u << 2;
@@ -32,6 +34,15 @@ struct TmntPcGeometryDiagnostics {
     static constexpr uint32_t kCauseGroupCount = 1u << 5;
     static constexpr uint32_t kCauseMetadata = 1u << 6;
     static constexpr uint32_t kCauseCount = 7;
+    // The `colors` bucket answers to two different requirements — a record can refuse because it declares a
+    // colour section at all, or because the colour count it declares cannot be indexed by the vertices it
+    // has — and one bucket cannot say which. These name the two so the census can, without a new cause bit
+    // that would move every consumer of the seven.
+    static constexpr uint32_t kColorReasonFlagNoCount = 0;
+    static constexpr uint32_t kColorReasonFlagPerVertex = 1;
+    static constexpr uint32_t kColorReasonFlagOther = 2;
+    static constexpr uint32_t kColorReasonCountAlone = 3;
+    static constexpr uint32_t kColorReasonCount = 4;
 };
 
 /**
