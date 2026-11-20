@@ -305,6 +305,17 @@ def check_walk_host(r, fail):
                  "for by resolved, ambiguous-or-missing-record and wrong-type refusals: every level in that "
                  "bucket has at least one link that went somewhere, so a shortfall means a refusal class was "
                  "dropped")
+        candidates = link.get("levels_recoverable_by_file_link_rule", 0)
+        if r.get("schema", 1) >= 5:
+            if candidates > link.get("levels_attempted", 0) - link.get("levels_assembled", 0):
+                fail(f"{candidates} levels are called recoverable by a file-link rule out of "
+                     f"{link.get('levels_attempted', 0)} attempted, of which "
+                     f"{link.get('levels_assembled', 0)} already assembled: a candidate has to be a level the "
+                     "current rule refused, or the counter is counting something else")
+            if candidates > link.get("that_type_held_under_another_key", 0):
+                fail(f"{candidates} candidate levels need at least one link each whose holder keeps that "
+                     f"record type under another key, but only "
+                     f"{link.get('that_type_held_under_another_key', 0)} links are of that shape")
         if link.get("levels_grounded", 0) > link.get("levels_assembled", 0):
             fail(f"{link['levels_grounded']} levels grounded through the resolver against "
                  f"{link.get('levels_assembled', 0)} that assembled: a ground set needs geometry first")

@@ -417,6 +417,11 @@ struct Report {
     uint64_t linkResourcesRead = 0;
     uint64_t linkKeysAbsent = 0;
     uint64_t linkKeysAmbiguous = 0;
+    // A level every one of whose distinct refusals is "the one resource holding this key has the asked record
+    // type under another key" is what a file-naming link rule would recover. Counted here, per level, because
+    // the per-ask numbers cannot say whether a level's links would ALL resolve — and a level with one link left
+    // unresolvable is not walkable.
+    uint64_t linkLevelsRecoverableByFileLink = 0;
     uint64_t linkRefusalsFromCache = 0;  // repeats of a refusal the archive already answered
     uint64_t linkEmptyRecords = 0;       // a record of the right key and type with no bytes behind it
     uint64_t linkHolderLacksType = 0;      // the key names one resource that has no such record type
@@ -450,6 +455,11 @@ struct Report {
         linkKeysAmbiguous += stats.ambiguousIndexKey + stats.ambiguousRecord;
         linkHolderLacksType += stats.holderLacksAskedType;
         linkRefusalsFromCache += stats.refusalsFromCache;
+        if (row.stage == "geometry" && stats.holderLacksAskedType > 0 &&
+            stats.holderLacksAskedType == stats.askedTypeUnderAnotherKey && stats.ambiguousIndexKey == 0 &&
+            stats.ambiguousRecord == 0 && stats.missingIndexKey == 0 && stats.unreadable == 0) {
+            ++linkLevelsRecoverableByFileLink;
+        }
         linkEmptyRecords += stats.emptyRecord;
         linkTypeUnderAnotherKey += stats.askedTypeUnderAnotherKey;
         linkResourcesUnusable += stats.unreadable;
@@ -630,6 +640,7 @@ struct Report {
         o << "    \"keys_ambiguous\": " << linkKeysAmbiguous << ",\n";
         o << "    \"refusals_from_cache\": " << linkRefusalsFromCache << ",\n";
         o << "    \"empty_records\": " << linkEmptyRecords << ",\n";
+        o << "    \"levels_recoverable_by_file_link_rule\": " << linkLevelsRecoverableByFileLink << ",\n";
         o << "    \"unique_holder_without_that_record_type\": " << linkHolderLacksType << ",\n";
         o << "    \"that_type_held_under_another_key\": " << linkTypeUnderAnotherKey << ",\n";
         o << "    \"resources_unusable\": " << linkResourcesUnusable << ",\n";
@@ -1114,8 +1125,30 @@ int runSelfTest() {
         put(0xeeffc099u);
         put(0x1003u);
         linkTargetChain.insert(linkTargetChain.end(), payload.begin(), payload.end());
+        // The same resource, keyed differently and of another type: the shape a GAO has when its link names
+        // this file and the geometry inside it lives under a record key of its own.
+        std::vector<uint8_t> otherTypeRecord(16, 0);
+        otherTypeRecord[0] = 9;
+        put(static_cast<uint32_t>(otherTypeRecord.size()));
+        put(0xeeffc099u);
+        put(0x1004u);
+        linkTargetChain.insert(linkTargetChain.end(), otherTypeRecord.begin(), otherTypeRecord.end());
     }
     entries.emplace_back("link_target.bin", wrapResource(linkTargetChain));
+    // A second refused level, asking for 0x1004. Its own stream has the GAO and nothing else, so the only
+    // answer the archive gives is "one resource holds that key, and it keeps its geometry under another key".
+    std::vector<uint8_t> fileLinkChain;
+    {
+        auto put = [&fileLinkChain](uint32_t v) {
+            for (int i = 0; i < 4; ++i) fileLinkChain.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        const std::vector<uint8_t> payload = selfTestGaoPayload(0x1004u, 0x2000u);
+        put(static_cast<uint32_t>(payload.size()));
+        put(0xeeffc099u);
+        put(0x1010u);
+        fileLinkChain.insert(fileLinkChain.end(), payload.begin(), payload.end());
+    }
+    entries.emplace_back("level_file_link_wow.bin", wrapResource(fileLinkChain));
     entries.emplace_back("model.geo", makeResource(4, true));
     const std::filesystem::path archive = writeSyntheticArchive(directory, entries);
 
@@ -1144,15 +1177,15 @@ int runSelfTest() {
 
     // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
     // extension filter kept six of seven, and each of them landed where its bytes said it should.
-    REQUIRE(report.entriesListed == 7);
-    REQUIRE(report.entriesValid == 7);
-    REQUIRE(report.binEntries == 6);
+    REQUIRE(report.entriesListed == 8);
+    REQUIRE(report.entriesValid == 8);
+    REQUIRE(report.binEntries == 7);
     REQUIRE(report.stages["skipped-not-bin"] == 1);
-    REQUIRE(report.stages["geometry"] == 5);
+    REQUIRE(report.stages["geometry"] == 6);
     REQUIRE(report.stages["decode"] == 1);
     // `_wow` naming is what separates a level the reader cannot assemble from a resource that was never a
     // level, so the per-stage split has to be measured here rather than inferred by whoever reads the report
-    REQUIRE(report.stageWow["geometry"] == 3);
+    REQUIRE(report.stageWow["geometry"] == 4);
     REQUIRE(report.stageOther["geometry"] == 2);
     // the multiplicity tally is the point of the new entry: two records under one key and the geometry type
     REQUIRE(report.rowsWithDuplicateGeometryKeys == 1);
@@ -1164,20 +1197,22 @@ int runSelfTest() {
     REQUIRE(report.refusalShapes.size() == 4);
     // The shared-key level no longer refuses for want of a GAO: it has one now, and what it lacks is the
     // geometry record the GAO names, which is the 284-row bucket's shape.
-    REQUIRE(report.refusalShapes["level: version-13 GAOs whose geometry key has no single geometry record here"] == 1);
+    REQUIRE(report.refusalShapes["level: version-13 GAOs whose geometry key has no single geometry record here"] == 2);
     REQUIRE(report.refusalShapes["not a level: FileEntry chain without a version-13 GAO"] == 1);
     REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.refusalShapes["not a level: no FileEntry chain in the decoded stream"] == 1);
     // The pass itself: the refused level is walked again against the whole archive, its link resolves out of
     // `link_target.bin`, and it comes back assembled and grounded. Four resources refuse the scan because
     // their bytes are not a FileEntry stream at all, which is reported rather than hidden.
-    REQUIRE(report.linkLevelsAttempted == 1);
+    REQUIRE(report.linkLevelsAttempted == 2);
     REQUIRE(report.linkLevelsAssembled == 1);
     REQUIRE(report.linkLevelsGrounded == 1);
     REQUIRE(report.linkRecordsResolved == 1);
-    REQUIRE(report.linkRecordsRefused == 0);
+    REQUIRE(report.linkRecordsRefused == 1);
     REQUIRE(report.linkBytes == static_cast<uint64_t>(selfTestGeometryPayload().size()));
-    REQUIRE(report.linkResourcesRead == 1);
+    REQUIRE(report.linkHolderLacksType == 1);
+    REQUIRE(report.linkTypeUnderAnotherKey == 1);
+    REQUIRE(report.linkResourcesRead == 2);
     REQUIRE(report.linkKeysAbsent == 0);
     REQUIRE(report.linkKeysAmbiguous == 0);
     // neither of the resolver's two per-level caps bound anything on the fixture, which is the property the
@@ -1187,10 +1222,13 @@ int runSelfTest() {
     // links it cannot explain
     REQUIRE(report.linkRecordsRefused == report.linkKeysAmbiguous + report.linkHolderLacksType +
                                              report.linkRefusalsFromCache + report.linkEmptyRecords);
-    REQUIRE(report.linkMapKeys == 4);
+    // the file-link candidate, measured per level: the first level recovers on the spot, the second is the
+    // shape a rule that follows a link to a file rather than to a record would take
+    REQUIRE(report.linkLevelsRecoverableByFileLink == 1);
+    REQUIRE(report.linkMapKeys == 6);
     REQUIRE(report.linkMapAmbiguousKeys == 0);
     REQUIRE(report.linkMapRefusedResources == 4);
-    REQUIRE(report.linkRows.size() == 1);
+    REQUIRE(report.linkRows.size() == 2);
     REQUIRE(report.linkRows[0].name == "level_shared_geometry_key_wow.bin");
     REQUIRE(report.linkRows[0].triangles == 1);
     // …and the rejected row stops there. A rejected resource has no decoded bytes to hand on, so it must
@@ -1199,7 +1237,8 @@ int runSelfTest() {
     // the two accepted blocks and nothing else: a rejected row contributes no decoded bytes, and the
     // expected total is read off the fixture's own sizes rather than typed out
     REQUIRE(report.totalDecoded == static_cast<uint64_t>(nineMebibytes) + oversized + 4u +
-                                       sharedKeyChain.size() + linkTargetChain.size());
+                                       sharedKeyChain.size() + linkTargetChain.size() +
+                                       fileLinkChain.size());
     REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.totalOversized == 2);
     REQUIRE(report.neededOversizedBlocks == 2);
@@ -1216,7 +1255,7 @@ int runSelfTest() {
     }
     // the decoded sum is asserted above, next to `maxDecoded`; the stored sum is derived from the fixture
     REQUIRE(report.totalStored == expectedStored);
-    REQUIRE(report.binEntries == 6 && report.wowEntries == 3);
+    REQUIRE(report.binEntries == 7 && report.wowEntries == 4);
     REQUIRE(report.oldStoredCapBlocked == 0);
     const Row* over = nullptr;
     const Row* nine = nullptr;

@@ -492,14 +492,19 @@ this:
   link naming a file rather than a record would have). Schema 5 is where the report checker requires the two
   totals to be equal, and the two classes that can close the sum are counted separately now:
   `refusals_from_cache` (the same dead key asked again by the same level, which is one fact about the archive,
-  not four) and `empty_records` (a record of the right key and type with no bytes behind it). The next run says
-  which of them the 128 were; until it lands, no document here may say the archive contains zero-length
-  geometry records or that levels re-ask dead keys, because both are guesses at the same gap.
-  What the 111 does say is the shape of the next candidate rule, and it is a question for measurement rather
-  than for this file: a link whose key names exactly one resource, where that resource has the asked record
-  type under another key, may be a link naming a *file*. Taking the geometry record that file offers, instead
-  of the one the key names, is a different rule — and it goes unimplemented until the number of levels it would
-  recover is measured. Coverage stays 269 of 748.
+  not four) and `empty_records` (a record of the right key and type with no bytes behind it). The run that
+  followed answered it: `refusals_from_cache 128`, `empty_records 0` — the 128 were levels asking again about a
+  key the archive had already refused, and the archive holds no zero-length geometry record under those keys.
+  What the 111 says is the shape of the next candidate rule: a link whose key names exactly one resource, where
+  that resource holds the asked record type under another key, may be a link naming a *file* rather than a
+  record, and taking the geometry that file offers would be the rule. Whether it recovers levels is a per-level
+  question — a level with one link left unresolvable is still not walkable — so `cross_resource
+  .levels_recoverable_by_file_link_rule` counts the levels whose *every* distinct refusal has that shape, and
+  `tests/test_tmnt_pc_big42_walk_host.cpp`'s own fixture carries one such level alongside one the current rule
+  already recovers, which is what makes the counter checkable before a real archive is in front of it. That
+  counter ships with this commit, so no number for it is quoted here: 111 links of that shape across 53 levels
+  says the per-ask count, and whether any single level's links are *all* of that shape is the next run's
+  measurement, not this one's. The rule stays unimplemented until it is. Coverage stays 269 of 748.
 
   What is *not* claimed: the app's level-load path does not attach the resolver yet — `tmnt_jni.cpp` still
   calls `decodeStaticGeometry` without an external source, so the port as shipped still walks 269 resources,

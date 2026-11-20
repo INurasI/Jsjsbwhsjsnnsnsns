@@ -341,6 +341,14 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.cross_resource(edit)
         self.assertTrue(any("no class claims" in s for s in seen), seen)
 
+    def test_a_recovery_candidate_must_be_a_refused_level(self):
+        # the counter that decides whether a new rule is worth writing cannot count a level the current rule
+        # already assembled, and cannot exceed the links whose holder keeps that type under another key
+        def edit(d):
+            d["cross_resource"]["levels_recoverable_by_file_link_rule"] = 9
+        _, seen = self.cross_resource(edit)
+        self.assertTrue(any("the counter is counting something else" in s for s in seen), seen)
+
     def test_a_ground_set_needs_geometry_first(self):
         def edit(d):
             d["cross_resource"]["levels_grounded"] = 4
