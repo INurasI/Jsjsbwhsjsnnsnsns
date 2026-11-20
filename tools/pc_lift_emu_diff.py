@@ -67,6 +67,11 @@ from pathlib import Path
 
 SEC_VA, SEC_RAW, SEC_LEN = 0x0401000, 0x06EE000, 0x55D00AD
 RSRC_VA, RSRC_RAW, RSRC_LEN = 0x059D3000, 0x006E6A00, 0x7600
+# Where the rig looks for capstone/unicorn before falling back to "not installed".
+# tests/test_pc_lift_image_fingerprint.py reads this to decide whether a test that drives
+# this module can run at all, so the question and the answer stay in one place.
+DEFAULT_PYPATH = "/tmp/tmnt-analysis-tools"
+
 HDR_LEN = 0x1000
 IMAGE_BASE, IMAGE_SPAN = 0x00400000, 0x055DB000
 STACK_TOP = 0x04FF0000          # inside the mapped span, so both sides can address it
@@ -689,7 +694,7 @@ def main() -> int:
     ap.add_argument("--no-seed", dest="seed_mem", action="store_false",
                     help="compare on the raw image only (weak: zero-valued globals agree vacuously)")
     ap.add_argument("--seed", type=int, default=20261115)
-    ap.add_argument("--pypath", default="/tmp/tmnt-analysis-tools")
+    ap.add_argument("--pypath", default=DEFAULT_PYPATH)
     ap.add_argument("--report", type=Path, default=None)
     ap.add_argument("--work", default="/tmp/pc_lift_emu_diff", help="scratch dir for CSVs")
     args = ap.parse_args()

@@ -87,6 +87,21 @@ class DiscoverabilityTests(unittest.TestCase):
                 self.assertTrue("skipUnless" in src or "skipTest" in src,
                                 f"{name} imports an analysis dependency without a skip path")
 
+    def test_a_child_process_dependency_needs_a_skip_path_too(self):
+        # the rule above watches module-level imports, which is not where this suite's real hazard lives:
+        # pc_lift_emu_diff.py needs capstone and unicorn inside the *child*, so a test file can import
+        # nothing and still require the rig. That is how `validate` went red for three pushes — five
+        # fingerprint tests were green in the sandbox that wrote them, because /tmp/tmnt-analysis-tools
+        # exists there, and failed on a runner where it does not.
+        for path in sorted(TESTS.glob("test_*.py")):
+            src = path.read_text()
+            if "subprocess" not in src or "pc_lift_" not in src:
+                continue
+            self.assertTrue(
+                any(word in src for word in ("skipIf", "skipUnless", "skipTest")),
+                f"{path.name} runs an analysis tool as a subprocess but has no skip path, so a checkout "
+                "without capstone/unicorn turns into a failure instead of a stated skip")
+
     def test_the_tool_modules_compile_and_the_line_has_not_been_deleted(self):
         for py in sorted(TOOLS.glob("pc_lift_*.py")):
             ast.parse(py.read_text(), filename=str(py))

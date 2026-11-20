@@ -620,6 +620,18 @@ to, since that is what a silent miss would look like. It never edits a document:
 is a claim about a measurement, and the person making the claim has to read the sentence to know
 whether it still means what it said.
 
+The rig directory turned out to be a dependency of the *tests* as well, and that cost three red runs
+to notice: five tests in `tests/test_pc_lift_image_fingerprint.py` drive `pc_lift_emu_diff.py` as a
+subprocess, and the driver exits before writing a report unless capstone and unicorn import. In the
+sandbox that wrote them `/tmp/tmnt-analysis-tools` exists, so they passed; on a runner, where it
+does not, they failed, and `validate` had been red since `35b5429` with nothing to read but an exit
+code. The module now asks the driver's own question — can the child import them, through its
+`--pypath` fallback — and skips with that reason when it cannot, and `tests/test_pc_lift_ci.py`
+refuses any future test module that spawns an analysis tool without a skip path. The suite is green
+in both environments: 100 tests, 9 skips with the rig, 14 without it. That failing step now also
+copies the `FAIL:`/`ERROR:` lines into the run's check annotations, because the job log is served
+from a store not every reader can reach, and "a test failed on line 214" is not a diagnosis.
+
 ## Android port boundary
 
 A native ARM64 implementation still needs, at minimum:

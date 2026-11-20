@@ -9,6 +9,12 @@ The fixture is a 7.3 MB sparse file laid out at the real section offset (`SEC_RA
 driver needs to read an image; nothing is executed and no lifted function has to exist in it. The
 stub runner is a shell script that prints a digest, because the point of the check is the *agreement*
 between two independently computed numbers, not the value of either.
+
+Five of the seven tests run the driver as a subprocess, and the driver needs capstone and unicorn to
+disassemble anything. Those live outside the repository, so `needs_analysis` asks the driver's own question
+— can the child import them, through its `--pypath` fallback included — and skips with that reason when it
+cannot. Without the gate these five failed on a clean machine that simply has no rig, which is the one
+environment the suite is supposed to tolerate.
 """
 from __future__ import annotations
 
@@ -27,6 +33,35 @@ REPO = Path(__file__).resolve().parent.parent
 DRIVER = REPO / "tools" / "pc_lift_emu_diff.py"
 SEC_RAW = 0x006EE000
 FIXTURE = SEC_RAW + 0x1000
+
+sys.path.insert(0, str(REPO / "tools"))
+try:
+    from pc_lift_emu_diff import DEFAULT_PYPATH            # noqa: E402
+except Exception:                                          # pragma: no cover - a missing driver skips below
+    DEFAULT_PYPATH = None
+
+
+def _driver_can_disassemble() -> bool:
+    """Whether `python3 tools/pc_lift_emu_diff.py` can import capstone and unicorn.
+
+    This cannot be answered by importing them here: the driver prepends its own --pypath (the rig
+    directory, if it exists) before importing, so an interpreter with neither can still drive it. Asking
+    the driver's own question — the same path, the same imports — is the only probe that tracks what the
+    child will actually do.
+    """
+    if DEFAULT_PYPATH is None:
+        return False
+    probe = "import sys; sys.path.insert(0, %r); import capstone, unicorn" % DEFAULT_PYPATH
+    return subprocess.run([sys.executable, "-c", probe], capture_output=True).returncode == 0
+
+
+ANALYSIS_READY = _driver_can_disassemble()
+needs_analysis = unittest.skipIf(
+    not ANALYSIS_READY,
+    "the driver cannot disassemble here: capstone/unicorn are importable neither by this interpreter nor "
+    f"through its --pypath fallback ({DEFAULT_PYPATH}), so pc_lift_emu_diff.py exits before writing a "
+    "report. Rebuild the rig (docs/PC_RECOMPILATION_STATUS.md, 'Analysis environment') or run in an "
+    "environment that has them; the pure-Python fingerprint tests in this file still run.")
 
 
 def make_image(td: Path, patches=()) -> Path:
@@ -125,6 +160,7 @@ class ImageFingerprintTests(unittest.TestCase):
             for n, v in saved.items():
                 setattr(drv, n, v)
 
+    @needs_analysis
     def test_the_report_names_the_code_and_inputs_it_read(self):
         # a run is only comparable to another run if both say what they ran on: the digest of the driver
         # itself, the capstone whose spelling the decode text is compared against, and the lift file.
@@ -157,6 +193,7 @@ class ImageFingerprintTests(unittest.TestCase):
         self.assertNotIn(str(self.td), json.dumps(rep), "a temp path leaked into the report")
         self.assertIn(str(self.td), cp.stdout, "the human-facing echo should still show the argv used")
 
+    @needs_analysis
     def test_a_disagreement_about_the_image_stops_the_run(self):
         img = make_image(self.td, [(SEC_RAW, b"\x90" * 512)])
         stub = make_stub(self.td, 'echo 12345678\nexit 0')
@@ -171,6 +208,7 @@ class ImageFingerprintTests(unittest.TestCase):
                          "--report", str(self.td / "r.json"))
         self.assertEqual(cp2.returncode, 0, cp2.stdout + cp2.stderr)
 
+    @needs_analysis
     def test_agreement_is_recorded_after_the_fact_not_assumed(self):
         img = make_image(self.td, [(SEC_RAW, b"\x90" * 512)])
         # first find the driver's own number, then hand it back through a "loader" and require the
@@ -186,6 +224,7 @@ class ImageFingerprintTests(unittest.TestCase):
         self.assertTrue(fp["agree"])
         self.assertEqual(fp["image_sha256"], hashlib.sha256(img.read_bytes()).hexdigest())
 
+    @needs_analysis
     def test_a_runner_without_the_probe_mode_is_unverifiable_rather_than_wrong(self):
         img = make_image(self.td)
         stub = make_stub(self.td, 'echo "usage: runner <image> <in> <out> [mode]" >&2\nexit 2')
@@ -195,6 +234,7 @@ class ImageFingerprintTests(unittest.TestCase):
         self.assertIsNone(fp["agree"])
         self.assertIsNone(fp["runner_hashonly"])
 
+    @needs_analysis
     def test_a_stated_digest_that_does_not_match_is_fatal_before_any_work(self):
         img = make_image(self.td)
         cp = run_driver(self.td, img, None, f"--expect-sha256={'0' * 64}")
