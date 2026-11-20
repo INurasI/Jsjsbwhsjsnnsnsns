@@ -24,8 +24,18 @@
  *       the call), which makes it a complete memory-state comparison: any write anywhere in the
  *       image shows up whether or not the driver thought to dump that address. One test per
  *       process then, because host memory accumulates writes across tests;
- *   - `hashonly` maps the image, prints its hash and exits — used to confirm the driver's
- *       emulator-side memory model reproduces the host mapping before any test runs;
+ *   - `hashonly` maps the image, prints the CRC-32 of `img.span` bytes from the image base and exits.
+ *       Three code paths are now supposed to produce that one number: here, from the real loader;
+ *       `mapped_span_crc` in tools/pc_lift_emu_diff.py, which folds the file without an emulator; and
+ *       `_emu_image_crc`, which reads the same span back out of Unicorn. The driver writes all of them
+ *       into every report as `image_fingerprint` and refuses to run when this one and its own fold
+ *       disagree, because a runner built against a different image, or against moved runtime headers,
+ *       would otherwise arrive as 147 puzzling mismatches. Two asymmetries to know about: the span here
+ *       is `img.span` from the PE's SizeOfImage while the Python side uses the constant 0x055DB000
+ *       (equal for this reconstruction by construction, and a difference is the mapping model moving);
+ *       and the fold is newer than the 0xD8D0B99A recorded in the status document, so the first run on
+ *       a rebuilt image has to confirm *it* reproduces that number before concluding that a mismatch is
+ *       the runner's fault — `--allow-image-mismatch` unblocks the run while that is sorted out.
  *   - `faultcmp` arms the SIGSEGV/SIGBUS reporter described further down, so a body that dies prints
  *       the same line shape as one that returns, with the faulting guest address appended.
  *

@@ -354,9 +354,11 @@ def main() -> int:
             print(f"  {h['func']} {h['first_bad_va']}: {h['bad_claims']}/{h['total_claims']} claims off "
                   f"the sweep, {h['what_is_there']}, `{h['claim_there']}`{extra}")
 
+    env = audit.environment_fingerprint(Path(__file__).resolve(), [args.lift, args.image])
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps({"summary": summary, "holes": holes}, indent=1))
+        args.report.write_text(json.dumps({"environment": env,
+                                           "summary": summary, "holes": holes}, indent=1))
         print(f"\nreport: {args.report}")
     return 0
 

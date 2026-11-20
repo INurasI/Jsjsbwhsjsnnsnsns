@@ -53,7 +53,10 @@ dword, then link that single object in front of the spine so the duplicate symbo
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
+import os
 import random
 import re
 import struct
@@ -435,6 +438,111 @@ def _emu_image_crc(uc):
 _HEAP_CACHE: bytes | None = None
 
 
+def mapped_span_crc(image: dict) -> int:
+    """CRC-32 of the emulator's mapped span, from the file, without starting an emulator.
+
+    The mapping is `IMAGE_BASE..+IMAGE_SPAN`, zero-filled, with the PE header blob at IMAGE_BASE, the
+    code section at SEC_VA and .rsrc at RSRC_VA, so the hash is a fold over those runs in address order
+    and no 90 MB buffer has to exist to compute it. `_emu_image_crc` must produce the same number from
+    inside Unicorn and `hashonly` in tools/pc_lift_testrunner.c from the real loader: three code paths,
+    one number, and `0xD8D0B99A` is only meaningful because of that. When they stop agreeing, either
+    the mapping model moved or the runner was built against different headers, and every comparison
+    after that is between two different machines.
+    """
+    chunk = 1 << 20
+    zero = bytes(chunk)
+    crc = 0
+    pos = 0
+    for at, blob in ((0, image["raw"][:HDR_LEN]),
+                     (SEC_VA - IMAGE_BASE, image["sec"][:SEC_LEN]),
+                     (RSRC_VA - IMAGE_BASE, image["rsrc"][:RSRC_LEN])):
+        while pos < at:                                   # the gap before this run is mapped zeroes
+            n = min(chunk, at - pos)
+            crc = zlib.crc32(zero[:n], crc)
+            pos += n
+        for off in range(0, len(blob), chunk):
+            crc = zlib.crc32(blob[off:off + chunk], crc)
+        pos = at + len(blob)
+    while pos < IMAGE_SPAN:                               # and whatever the image does not reach
+        crc = zlib.crc32(zero[:min(chunk, IMAGE_SPAN - pos)], crc)
+        pos += min(chunk, IMAGE_SPAN - pos)
+    return crc & 0xFFFFFFFF
+
+
+def _scrub(text: str) -> str:
+    """Drop absolute paths from a message that is going into a report.
+
+    The control-suite comparator compares whole reports key by key, which is only possible because the
+    reports carry no paths and no timestamps. A subprocess error string quotes the command line, so it
+    has to be reduced to the part that is a fact about the failure rather than about this machine.
+    """
+    return re.sub(r"/[^\s]*", "<path>", text)
+
+
+def image_fingerprint(args, image: dict, full: bytes) -> dict:
+    """Digests of what both sides are about to execute, taken before any test is generated.
+
+    The reconstructed image lives outside git and can be rebuilt slightly differently without a byte of
+    the repository changing, so two runs over "the same" image are only comparable if the run says which
+    image it saw. `runner_hashonly` is the same number computed by the runner's own PE loader in a
+    separate process: it is the check that the binary about to run the tests and the driver generating
+    them agree on the machine, which is the failure mode that silently ate a control row once already.
+    """
+    fp = {"image_bytes": len(full), "image_sha256": hashlib.sha256(full).hexdigest(),
+          "driver_crc32_mapped_span": f"{mapped_span_crc(image):08X}",
+          "driver_crc32_code_section": f"{zlib.crc32(image['sec']) & 0xFFFFFFFF:08X}",
+          "runner_hashonly": None, "agree": None}
+    if args.runner and Path(args.runner).exists():
+        try:
+            # no test file and no output file: hashonly maps the image, prints and exits before either
+            probe = subprocess.run([str(args.runner), str(args.image), os.devnull, os.devnull,
+                                    "hashonly"], capture_output=True, text=True, timeout=120)
+            lines = [ln for ln in probe.stdout.split() if re.fullmatch(r"[0-9A-Fa-f]{8}", ln)]
+            fp["runner_hashonly"] = lines[-1].upper() if lines else None
+            if probe.returncode != 0 and not lines:
+                fp["runner_probe"] = ("exit %d: %s" % (probe.returncode,
+                                                        _scrub((probe.stderr or "").strip())))[:120]
+        except (OSError, subprocess.SubprocessError) as exc:
+            fp["runner_probe"] = _scrub(f"{type(exc).__name__}: {exc}")[:120]
+    if fp["runner_hashonly"] is not None:
+        fp["agree"] = fp["runner_hashonly"] == fp["driver_crc32_mapped_span"]
+    return fp
+
+
+def environment_fingerprint(args, cap=None) -> dict:
+    """What code and what inputs this run read, with every path reduced to a basename.
+
+    The lesson of a sandbox that came back empty is that a measurement is only as reproducible as its
+    *inputs*, and none of the inputs here are in git. So each report now names them: the digest of this
+    driver (two runs whose numbers differ because one side edited pc_lift_emu_diff.py are not the same
+    experiment), the decoders whose spelling the report depends on, and the digest of every lift file
+    that was read. Paths are deliberately absent: `pc_lift_controls_compare.py` compares whole reports
+    key by key, and a `/tmp/<random>` string would make two identical runs on two machines look like
+    different ones.
+    """
+    def dig(path) -> str | None:
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+        except OSError:
+            return None
+
+    try:
+        import capstone as _cs
+        cs_ver = getattr(_cs, "__version__", None)
+    except Exception as exc:                              # pragma: no cover
+        cs_ver = f"unavailable ({type(exc).__name__})"
+    try:
+        import unicorn as _uni
+        uni_ver = getattr(_uni, "__version__", None)
+    except Exception as exc:                              # pragma: no cover
+        uni_ver = f"unavailable ({type(exc).__name__})"
+    return {"python": platform.python_version(),
+            "capstone": cs_ver,
+            "unicorn": uni_ver,
+            "driver_sha256": dig(Path(__file__).resolve()),
+            "inputs": {Path(x).name: dig(x) for x in (args.lift or [])}}
+
+
 def _heap_pattern() -> bytes:
     """The synthetic heap as the bytes to write it with, built once per process.
 
@@ -552,6 +660,14 @@ def main() -> int:
                          "sides and seed half the words and half the arguments with pointers into "
                          "it, so bodies that chase a loaded pointer can be compared instead of "
                          "skipped (needs a runner built with the matching HEAP_BASE/HEAP_BYTES)")
+    ap.add_argument("--allow-image-mismatch", action="store_true",
+                    help="run even though the runner's hashonly digest differs from the driver's. The "
+                         "two are computed by different code paths over the same mapping, so a "
+                         "difference means one side is not looking at the image the other is, which "
+                         "invalidates every verdict in the run rather than weakening it.")
+    ap.add_argument("--expect-sha256", default=None,
+                    help="refuse to run on an image whose SHA-256 is not this. Lets a control suite "
+                         "record once, in its header, which image its numbers belong to.")
     ap.add_argument("--fault-equiv", action=argparse.BooleanOptionalAction, default=True,
                     help="compare faults as part of the machine state. The host runner installs an "
                          "async-signal-safe handler that reports the registers, the dump windows, the "
@@ -589,6 +705,9 @@ def main() -> int:
             UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_ESP, UC_X86_REG_EFLAGS, UC_X86_REG_EIP)
     except Exception as exc:
         print(f"capstone and unicorn are required ({exc})", file=sys.stderr)
+        print(f"  either install them where this interpreter sees them, or pass --pypath (now "
+              f"\"{args.pypath}\"): python3 -m pip install --target=<dir> capstone unicorn",
+              file=sys.stderr)
         return 2
 
     x86 = {"EAX": UC_X86_REG_EAX, "EBX": UC_X86_REG_EBX, "ECX": UC_X86_REG_ECX,
@@ -598,7 +717,31 @@ def main() -> int:
 
     full = args.image.read_bytes()
     image = {"raw": full, "sec": full[SEC_RAW:SEC_RAW + SEC_LEN], "rsrc": full[RSRC_RAW:RSRC_RAW + RSRC_LEN]}
+    image_fp = image_fingerprint(args, image, full)
+    if args.expect_sha256 and image_fp["image_sha256"] != args.expect_sha256.lower():
+        print(json.dumps({"fatal": "the image is not the one this run was asked to use",
+                          "found_sha256": image_fp["image_sha256"],
+                          "expected_sha256": args.expect_sha256.lower()}, indent=1))
+        return 3
+    if image_fp["agree"] is False and not args.allow_image_mismatch:
+        print(json.dumps({"fatal": "the runner and the driver do not agree on the image they map",
+                          "runner_hashonly": image_fp["runner_hashonly"],
+                          "driver_crc32_mapped_span": image_fp["driver_crc32_mapped_span"],
+                          "likely_causes": ["the runner is stale: rebuild it from "
+                                            "tools/pc_lift_testrunner.c next to the spine object",
+                                            "--runner points at a binary built for a different image",
+                                            "--image is not the file the runner was built against",
+                                            "the pcrecomp runtime headers moved: the loader mapping is "
+                                            "part of the protocol now",
+                                            "the fold itself is wrong: mapped_span_crc is newer than the "
+                                            "0xD8D0B99A recorded in docs/PC_RECOMPILATION_STATUS.md, and "
+                                            "has never been compared against it on the real image, so "
+                                            "check that before blaming the runner"],
+                          "known_good_crc32": "D8D0B99A",
+                          "override": "--allow-image-mismatch"}, indent=1))
+        return 3
     cap = Cs(CS_ARCH_X86, CS_MODE_32)
+    env_fp = environment_fingerprint(args, cap)
     stats: dict[str, int] = {}
     picked = select(args.lift, image["sec"], cap, args.functions, args.min_insns, args.store,
                     args.max_bytes, stats, args.branches, args.memhash, args.calls,
@@ -609,6 +752,8 @@ def main() -> int:
         # selection is a few seconds; running it alone is how each knob's cost/benefit gets
         # measured before committing to a full ~2-minute (or 15-minute) execution pass
         print(json.dumps({"config": " ".join(sys.argv[1:]),
+                          "environment": env_fp,
+                          "image_fingerprint": image_fp,
                           "functions_selected": len(picked),
                           "functions_writing_memory": n_store,
                           "insns_total": sum(f["insns"] for f in picked),
@@ -619,7 +764,9 @@ def main() -> int:
                          indent=2))
         if args.report:
             Path(args.report).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.report).write_text(json.dumps({"functions_selected": len(picked),
+            Path(args.report).write_text(json.dumps({"environment": env_fp,
+                                                     "image_fingerprint": image_fp,
+                                                     "functions_selected": len(picked),
                                                      "excluded_by_rule": {k: v for k, v in stats.items()
                                                                           if not k.startswith("_")}},
                                                     indent=2))
@@ -784,6 +931,8 @@ def main() -> int:
         print(file=sys.stderr)
 
     summary = {
+        "environment": env_fp,
+        "image_fingerprint": image_fp,
         "functions_selected": len(picked),
         "lifted_functions_scanned": stats.pop("_scanned", None),
         "excluded_by_rule": dict(sorted(stats.items(), key=lambda kv: -kv[1])),

@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""Do the numbers in the documentation still agree with the JSON they came from?
+
+Everything PC-lift claims on its front page is a copy of a number inside `docs/artifacts/*.json`,
+made by hand, from a run whose inputs no longer exist. Nothing in the repo noticed when the audit
+changed and the prose did not — the anchoring section now carries a "these counts are pre-fix"
+warning, which is the right thing for a human and useless for a machine. This closes the gap in the
+direction that is cheap: it never re-runs an analysis (no image, no capstone, no unicorn). It only
+checks two things that are both true *because* a measurement produced them, and
+`tests/test_pc_lift_report_check.py` runs it from the ordinary test suite, so a document out of step
+with its own data fails like a broken function does.
+
+1. **Internal arithmetic of each report.** The class counts must partition `functions_seen`; the
+   instruction rate must equal matching/claimed; the structural count must equal its percentage;
+   `compared + skipped == tests_generated`; the fault verdict categories must partition what was compared
+   (a named subdivision such as `both-faulted-different-VA` sits *inside* its parent, not beside it); the
+   cross-reference with the selection must subtract exactly the functions the differential took. None of these is
+   impressive until you remember the failure it is aimed at: a report whose `match_rate_pct` was a number
+   when `compared` was 0 (so "100.00%" of nothing), or a histogram that silently undercounts because the
+   tool kept `[:12]` buckets and nobody labelled the truncation.
+
+2. **Coupling between prose and artifact.** Each claim is a regex over a document with the number(s) in
+   capture groups, next to a function that computes the same value from the JSON. Two rules make this more
+   than decoration: every regex must *match at least once* (a claim that silently stops existing in the doc
+   is a failure, not a pass — that is the difference between a coupling check and a search), and every
+   occurrence must agree (so an edited sentence in one section cannot disagree with the table in another).
+
+Run it before and after touching either side:
+
+  python3 tools/pc_lift_report_check.py            # exit 1 and print every disagreement
+  python3 tools/pc_lift_report_check.py --list     # what is checked, and by which sentence
+
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+ART = REPO / "docs" / "artifacts"
+DOCS = {"docs": REPO / "docs" / "PC_RECOMPILATION_STATUS.md", "readme": REPO / "README.md"}
+
+# keys in `classes` that are annotations, not members of the partition: a body can be "anchored" *and*
+# have its entry VA differ from its first claim, so summing all four keys overcounts by exactly 73
+AUDIT_ANNOTATIONS = {"entry VA != first claimed insn"}
+
+
+def pct(part, whole):
+    return 100.0 * part / whole if whole else None
+
+
+# ---------------------------------------------------------------- invariants
+def check_audit(a, fail):
+    """Shape and arithmetic of a pc_lift_anchor_audit report."""
+    classes = a["classes"]
+    seen = a["functions_seen"]
+    partition = {k: v for k, v in classes.items() if k not in AUDIT_ANNOTATIONS}
+    if sum(partition.values()) != seen:
+        fail(f"classes {sorted(partition)} sum to {sum(partition.values())}, not functions_seen={seen}; "
+             f"the annotation keys {sorted(AUDIT_ANNOTATIONS)} are deliberately excluded")
+    if "anchored" not in partition:
+        fail("no `anchored` class: the docs quote it as the headline number")
+    il = a["instruction_level"]
+    if il["matching"] > il["claimed"]:
+        fail("instruction_level.matching exceeds claimed")
+    if abs(pct(il["matching"], il["claimed"]) - il["pct"]) > 0.051:
+        fail(f"instruction pct {il['pct']} is not {il['matching']}/{il['claimed']} "
+             f"= {pct(il['matching'], il['claimed']):.2f}")
+    if abs(pct(a["structurally_anchored"], seen) - a["structurally_anchored_pct"]) > 0.051:
+        fail("structurally_anchored_pct does not follow from structurally_anchored/functions_seen")
+    kinds = a.get("first_mismatch_kind")
+    if kinds:
+        drifters = partition.get("first-insn only", 0) + partition.get("not anchored", 0)
+        total = sum(kinds.values())
+        if total != drifters:
+            fail(f"first_mismatch_kind sums to {total} but {drifters} bodies drift (entry-matching "
+                 "bodies have no first mismatch to classify)")
+        hist = a.get("first_mismatch_index_hist", {})
+        rest = a.get("first_mismatch_index_hist_rest")
+        if rest is None and sum(hist.values()) < total:
+            fail(f"first_mismatch_index_hist covers {sum(hist.values())} of {total} mismatching bodies "
+                 "and the remainder is not recorded: the tool keeps the first 12 buckets, so a reader "
+                 "who sums the histogram gets a number that is wrong and unlabeled "
+                 "(emit first_mismatch_index_hist_rest)")
+        elif rest is not None and sum(hist.values()) + rest != total:
+            fail("first_mismatch_index_hist + _rest must be exactly the mismatching bodies")
+    sel = a.get("against_selection")
+    if sel:
+        for k, v in sel["not_selected_classes"].items():
+            if v != classes.get(k, 0) - sel["selected_classes"].get(k, 0):
+                fail(f"against_selection: {k} {classes.get(k, 0)} minus "
+                     f"{sel['selected_classes'].get(k, 0)} is not {v}")
+        if sel.get("fully_anchored_not_compared") != sel["not_selected_classes"].get("anchored"):
+            fail("fully_anchored_not_compared must be the anchored class minus what was selected")
+
+
+def check_diff(r, fail):
+    """Shape and arithmetic of a pc_lift_emu_diff report (any configuration, clean or mutant).
+
+    The field relations are the ones the producer actually has, established by running this over all
+    eleven shipped rows rather than by reading one of them. `host_results` is the number of runner results
+    the driver *kept*, so it equals `compared` even in the `--no-fault-equiv` row, where 147 tests were
+    generated, 16 were never compared and 131 results were used (131/131) — while `tests_generated`
+    counts what was written out. Getting this backwards is how a checker starts failing on correct data,
+    which is worse than not checking at all.
+    """
+    if r["compared"] + r["skipped"] != r["tests_generated"]:
+        fail("compared + skipped != tests_generated: some test has no verdict")
+    if r["host_results"] != r["compared"]:
+        fail(f"host_results {r['host_results']} != compared {r['compared']}: a result was parsed from the "
+             "runner and then not compared, or a comparison happened with no result behind it")
+    if sum(r.get("skip_reasons", {}).values()) != r["skipped"]:
+        fail("every skip has to carry a reason: the count and the reason table disagree")
+    if r["compared"] == 0 and r["match_rate_pct"] is not None:
+        fail(f"match_rate_pct is {r['match_rate_pct']} while nothing was compared: a rate over zero "
+             "tests must be null, not a number that reads like a result")
+    if r["compared"]:
+        want = pct(r["compared"] - r["mismatches"], r["compared"])
+        if abs(want - r["match_rate_pct"]) > 0.051:
+            fail(f"match_rate_pct {r['match_rate_pct']} != (compared-mismatches)/compared = {want:.2f}")
+    fv = r.get("fault_verdicts")
+    if r.get("fault_comparison"):
+        if not fv:
+            fail("fault comparison is on but no verdicts were recorded")
+        else:
+            # Two shapes, both present in the shipped rows: a category that *replaces* a partition member
+            # (`emu-only-fault` in the fault_hide row, so the values still sum to `compared`) and a label
+            # that *subdivides* one (`both-faulted-different-VA` in the fault_move row, which sits inside
+            # both-faulted and pushes a naive sum to compared+1). The driver marks a subdivision by naming
+            # it after its parent, so that is the rule applied here: strip keys that extend another key's
+            # name, require the rest to sum to `compared`, and require each subdivision to fit inside its
+            # parent. Summing all the values instead would have called the fault_move row a bug.
+            parents = {k for k in fv if not any(o != k and k.startswith(o + "-") for o in fv)}
+            if sum(fv[k] for k in parents) != r["compared"]:
+                fail(f"the fault_verdicts partition {sorted(parents)} sums to "
+                     f"{sum(fv[k] for k in parents)}, not compared={r['compared']}: a compared test that "
+                     "belongs to no verdict category is unaccounted for")
+            for k in fv:
+                if k in parents:
+                    continue
+                par = next(o for o in parents if k.startswith(o + "-"))
+                if fv[k] > fv[par]:
+                    fail(f"{k} ({fv[k]}) exceeds its parent category {par} ({fv[par]})")
+    if "environment" in r:
+        env_fail(r["environment"], fail)
+    if "image_fingerprint" in r:
+        fp = r["image_fingerprint"]
+        if fp["agree"] is True and fp["runner_hashonly"] != fp["driver_crc32_mapped_span"]:
+            fail("image_fingerprint.agree is true over two different digests")
+        if fp["agree"] is None and fp["runner_hashonly"] is not None:
+            fail("a runner digest is present but `agree` is null: unverifiable must mean unverifiable")
+
+
+def env_fail(env, fail):
+    """The environment block has to be usable for cross-machine comparison, so: no paths."""
+    named = list(env.get("inputs", {})) + [str(v) for v in env.values() if isinstance(v, str)]
+    for name in named:
+        if "/" in name:
+            fail(f"environment names something by path ({name!r}) instead of a basename: whole-report "
+                 "comparison would then report a difference that is only a different temp directory")
+    if not re.fullmatch(r"[0-9a-f]{16}", env.get("driver_sha256") or env.get("tool_sha256") or ""):
+        fail("environment does not carry a 16-hex-digit digest of the tool that ran")
+
+
+def check_portability(r, fail):
+    """Shape and arithmetic of the arm64 build study, which is the report most tempting to over-read.
+
+    The whole point of this artifact is a negative result about *compilation*, so the checks are that its
+    own numbers cannot drift apart from each other: a target that reports no failures must have compiled
+    every unit it was given, and "clean on every target" must be the same population as "units selected"
+    whenever no target failed anything. The sentence in the document that reads "207 of 207" is then tied
+    to all three, so a study that ran a different number of units cannot leave the headline behind.
+    """
+    sel = r["units_selected"]
+    per = r["per_target"]
+    if not per:
+        fail("no per-target results: the study compiled nothing")
+        return
+    for tgt, v in per.items():
+        if v["compiled"] + v["failed"] != v["units"]:
+            fail(f"{tgt}: compiled {v['compiled']} + failed {v['failed']} != units {v['units']}")
+        if v["units"] != sel:
+            fail(f"{tgt}: saw {v['units']} units, the study selected {sel}")
+        if (v["failed"] == 0) != (v["compiled"] == v["units"]):
+            fail(f"{tgt}: `failed` and `compiled == units` disagree")
+    any_fail = any(v["failed"] for v in per.values())
+    if not any_fail and r["units_clean_on_every_target"] != sel:
+        fail(f"no target failed anything, so units_clean_on_every_target ({r['units_clean_on_every_target']}) "
+             f"must equal units_selected ({sel})")
+    if any_fail:
+        clean_only = {t: sorted(v) for t, v in r.get("units_failing_only_on", {}).items()}
+        failed = {t: v["failed"] for t, v in per.items() if v["failed"]}
+        if set(clean_only) != set(failed):
+            fail(f"units_failing_only_on covers {sorted(clean_only)} but the targets with failures are "
+                 f"{sorted(failed)}")
+        for t, names in clean_only.items():
+            if len(names) != per[t]["failed"]:
+                fail(f"{t}: {len(names)} units named but {per[t]['failed']} failed")
+
+
+INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
+               ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
+               ("pc_aarch64_portability", check_portability,
+                ("units_selected", "per_target", "units_clean_on_every_target"))]
+
+# Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
+# artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a
+# silent list of exceptions is how a checker ends up checking nothing.
+EXEMPT = {
+    "pc_lift_anchor_audit.json": {
+        "first_mismatch_index_hist_rest":
+            "the shipped artifact predates the field; the tool now emits it. The same file is already "
+            "awaiting a re-run for the sweep-base fix, so this is repaired by regenerating it, not by "
+            "editing the JSON",
+    },
+}
+
+
+
+# ---------------------------------------------------------------- doc coupling
+# (document, regex with captures in the order `expect` returns, artifact, expect, what it is)
+CLAIMS = [
+    ("docs", r"Of the ([\d,]+) lifted functions, \*\*([\d,]+) \(([\d.]+)%\)", "pc_lift_anchor_audit",
+     lambda a: [a["functions_seen"], a["classes"]["anchored"],
+                pct(a["classes"]["anchored"], a["functions_seen"])],
+     "headline anchoring rate"),
+    # the docs spell this pair both ways in different sections, so the pattern accepts either separator
+    ("docs", r"At instruction level, ([\d, ]+) of the ([\d, ]+) claimed instructions match exactly "
+             r"\(([\d.]+)%\)", "pc_lift_anchor_audit",
+     lambda a: [a["instruction_level"]["matching"], a["instruction_level"]["claimed"],
+                a["instruction_level"]["pct"]],
+     "instruction-level agreement"),
+    ("docs", r"\*\*([\d ]+) structurally anchored bodies, ([\d.]+)% of the batch\*\*", "pc_lift_anchor_audit",
+     lambda a: [a["structurally_anchored"], a["structurally_anchored_pct"]],
+     "structural anchoring including import immediates"),
+    ("docs", r"\| anchored [^|]*\| \*\*(\d+)\*\* \(([\d.]+)%\)", "pc_lift_anchor_audit",
+     lambda a: [a["classes"]["anchored"], pct(a["classes"]["anchored"], a["functions_seen"])],
+     "the anchoring table's headline row, which the summary at the top of the document restates"),
+    ("docs", r"control-flow immediate differs [^\d]{0,3}(\d+) bodies", "pc_lift_anchor_audit",
+     lambda a: [a["first_mismatch_kind"]["control-flow immediate differs"]],
+     "the renamed-immediate class, the one the front page discounts as an IAT view"),
+    ("docs", r"no such instruction at that VA [^\d]{0,3}(\d+) bodies", "pc_lift_anchor_audit",
+     lambda a: [a["first_mismatch_kind"]["no such instruction at that VA in the section"]],
+     "the off-sweep class the hole survey exists to sort"),
+    ("docs", r"the table above \((\d+) / (\d+) / (\d+), the ([\d.]+)% instruction", "pc_lift_anchor_audit",
+     lambda a: [a["classes"]["anchored"], a["classes"]["first-insn only"], a["classes"]["not anchored"],
+                a["instruction_level"]["pct"]],
+     "the pending-re-run warning must quote the same three classes as the table"),
+    ("docs", r"(\d+) generated, \*\*(\d+) compared, (\d+) mismatches, (\d+) skipped\*\*",
+     "pc_lift_emu_diff_clean",
+     lambda r: [r["tests_generated"], r["compared"], r["mismatches"], r["skipped"]],
+     "the differential result, in the validation-pass table"),
+    ("docs", r"(\d+) generated, \*\*(\d+) compared, (\d+) skipped, (\d+) mismatches\*\*",
+     "pc_lift_emu_diff_clean",
+     lambda r: [r["tests_generated"], r["compared"], r["skipped"], r["mismatches"]],
+     "the same result restated with the fault work, where the column order differs"),
+    ("docs", r"\| clean spine \| (\d+) \| ([\d.]+)% \((\d+) compared, (\d+) skipped\)",
+     "pc_lift_emu_diff_clean",
+     lambda r: [r["mismatches"], r["match_rate_pct"], r["compared"], r["skipped"]],
+     "row 1 of the control table"),
+    ("docs", r"both-returned: (\d+),\s*both-faulted: (\d+)\}", "pc_lift_emu_diff_clean",
+     lambda r: [r["fault_verdicts"]["both-returned"], r["fault_verdicts"]["both-faulted"]],
+     "the fault split of the 147"),
+    ("docs", r"Selection is still (\d+) of ([\d,]+)", "pc_lift_emu_diff_clean",
+     lambda r: [r["functions_selected"], r["lifted_functions_scanned"]],
+     "selection size, stated where the exclusions are discussed"),
+    ("readme", r"compares (\d+) eligible lifted functions", "pc_lift_emu_diff_clean",
+     lambda r: [r["functions_selected"]], "front-page selection size"),
+    ("readme", r"\*\*(\d+) of ([\d,]+) functions \(([\d.]+)%\) match instruction for instruction\*\*",
+     "pc_lift_anchor_audit",
+     lambda a: [a["classes"]["anchored"], a["functions_seen"],
+                pct(a["classes"]["anchored"], a["functions_seen"])],
+     "front-page anchoring rate"),
+    ("readme", r"in (\d+) of those the only disagreement", "pc_lift_anchor_audit",
+     lambda a: [a["first_mismatch_kind"]["control-flow immediate differs"]],
+     "the renamed-immediate class, which the front page discounts and the audit does not"),
+    ("readme", r"while (\d+) do not match even at their entry", "pc_lift_anchor_audit",
+     lambda a: [a["classes"]["not anchored"]], "front-page not-anchored count"),
+    ("readme", r"([\d,]+) of ([\d,]+) claimed \(([\d.]+)%\)", "pc_lift_anchor_audit",
+     lambda a: [a["instruction_level"]["matching"], a["instruction_level"]["claimed"],
+                a["instruction_level"]["pct"]],
+     "front-page instruction level"),
+    ("readme", r"\*\*(\d+) tests generated, (\d+) compared, (\d+) mismatches, none left untested\*\*",
+     "pc_lift_emu_diff_clean",
+     lambda r: [r["tests_generated"], r["compared"], r["mismatches"]],
+     "the front-page differential result, including its claim that nothing was left untested"),
+    ("readme", r"gives ([\d,]+) \(([\d.]+)%\)", "pc_lift_anchor_audit",
+     lambda a: [a["structurally_anchored"], a["structurally_anchored_pct"]],
+     "the same two numbers as written in item 6 of the front page"),
+    ("readme", r"all (\d+) functions it compares are in the exactly-anchored class, and (\d+) "
+               r"exactly-anchored functions remain out of its reach", "pc_lift_anchor_audit",
+     lambda a: [a["against_selection"]["selected"], a["against_selection"]["fully_anchored_not_compared"]],
+     "the cross-reference between the two tools"),
+    ("readme", r"Instruction level: ([\d,]+) of ([\d,]+)", "pc_lift_anchor_audit",
+     lambda a: [a["instruction_level"]["matching"], a["instruction_level"]["claimed"]],
+     "front-page instruction counts"),
+]
+NUM = re.compile(r"^-?[\d][\d,. ]*$")
+
+
+def num(text: str):
+    """Parse a number as written in prose: thousands separators may be `,` or a space, and a decimal
+    point makes it a float, which is what a percentage is."""
+    clean = text.strip().replace(",", "").replace("\u202f", "").replace(" ", "")
+    return float(clean) if "." in clean else int(clean)
+
+
+def agree(doc_value, expected, printed=None):
+    """Is the number in the sentence consistent with the artifact?
+
+    Percentages are compared at the precision the *document* printed, which is a property of its text and
+    not of the float: "46.8%" is a rounding of 850/1818 = 46.754675…, so it has to agree to the nearest
+    0.1, while the audit's own `pct` field is stored to 0.01 and must agree to that. Guessing the digits
+    from the float instead — "is this value equal to its own two-decimal rounding?" — is true for every
+    short number and false for 46.8, which is how the first draft of this file flagged a correct document.
+    """
+    if expected is None:
+        return doc_value is None
+    if isinstance(expected, float) or isinstance(doc_value, float):
+        digits = 0
+        if printed is not None and "." in printed:
+            digits = len(printed.split(".")[1])
+        return abs(float(doc_value) - float(expected)) <= 0.5 * 10 ** -digits + 1e-9
+    return int(doc_value) == int(expected)
+
+
+def check(claims=CLAIMS, art_dir=ART, docs=DOCS, verbose=False, exempt=None):
+    """Return `(failures, exemptions)`. No failures means the docs and the artifacts agree.
+
+    `exempt` defaults to the module's EXEMPT table, and an exemption that turns out to match nothing is
+    itself reported as a failure: a list of known deviations that never shrinks is a list nobody looked at.
+    """
+    fails: list[str] = []
+    exempt = EXEMPT if exempt is None else exempt
+    used: set[tuple[str, str]] = set()
+    cache: dict[str, dict] = {}
+
+    def artifact(name):
+        if name not in cache:
+            p = art_dir / f"{name}.json"
+            if not p.exists():
+                fails.append(f"artifact {p.name} is missing, so nothing can be checked against it")
+                cache[name] = {}
+            else:
+                cache[name] = json.loads(p.read_text())
+        return cache[name]
+
+    # a caller may override one document (the tests do exactly that); the others still have to exist,
+    # because a claim that silently stops being evaluated is the failure mode this whole file is about
+    src = {**DOCS, **docs}
+    missing = {k: p for k, p in src.items() if not p.exists()}
+    if missing:
+        return [f"document {k} ({p}) is unreadable, so its claims cannot be checked"
+                for k, p in missing.items()], []
+    text = {k: p.read_text() for k, p in src.items()}
+
+    def fail_for(name):
+        def fail(msg):
+            for key, why in (exempt or {}).get(name, {}).items():
+                if key in msg:
+                    used.add((name, key))
+                    if verbose:
+                        print(f"  {name}: exempted ({key})")
+                    return
+            fails.append(f"{name}: {msg}")
+        return fail
+
+    # 1. artifacts must be internally consistent — and every artifact has to be *recognised*, because a
+    # report whose keys were renamed would pass by matching no invariant set at all
+    for path in sorted(art_dir.glob("*.json")):
+        a = json.loads(path.read_text())
+        claimed = [name for name, _fn, keys in INVIARIANTS if all(k in a for k in keys)]
+        if not claimed:
+            fail_for(path.name)("no invariant set recognises its keys — if this report's shape changed, "
+                                "the checker has to change with it, otherwise it is quietly checking "
+                                "nothing")
+            continue
+        for name, fn, _keys in INVIARIANTS:
+            if name in claimed:
+                if verbose:
+                    print(f"  {path.name}: {name} invariants")
+                fn(a, fail_for(path.name))
+    for art_name, keys in (exempt or {}).items():
+        for key, _why in keys.items():
+            if (art_name, key) not in used:
+                fails.append(f"{art_name}: the recorded exemption '{key}' no longer matches any failure "
+                             "— either the deviation is gone (delete the exemption) or the check that "
+                             "should have produced it stopped running")
+
+    # 2. every claim must exist in the doc, and agree with the artifact
+    for doc, rx, art_name, expect, what in claims:
+        try:
+            art = artifact(art_name)
+        except Exception as exc:                                # pragma: no cover
+            fail(f"{what}: cannot read {art_name}: {exc}")
+            continue
+        if not art:
+            continue
+        matches = list(re.finditer(rx, text[doc]))
+        if not matches:
+            fails.append(f"{doc}: no sentence matches the claim '{what}'. A coupling check whose regex has "
+                 f"stopped matching is not a pass: rewrite it against the new wording, do not delete it. "
+                 f"(pattern: {rx})")
+            continue
+        for m in matches:
+            want = expect(art)
+            got = [num(g) for g in m.groups()]
+            for gv, ev, raw in zip(got, want, m.groups()):
+                if not agree(gv, ev, raw):
+                    fails.append(f"{doc} line {text[doc][:m.start()].count(chr(10)) + 1}: '{what}' says "
+                         f"{gv}, the artifact says {ev} ({art_name}.json). "
+                         "If the artifact is newer, re-measure the prose; if the prose is newer, the "
+                         "artifact is stale and should be regenerated or labelled.")
+    return fails, sorted(f"{a} ({k})" for a, k in used)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true", help="print what is coupled to what and exit")
+    ap.add_argument("--artifacts", type=Path, default=ART)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    if args.list:
+        print(f"{len(CLAIMS)} doc claims coupled to {ART.relative_to(REPO)}/*.json, plus the invariant "
+              f"sets {[n for n, _, _ in INVIARIANTS]}:")
+        for doc, rx, art_name, _e, what in CLAIMS:
+            print(f"  {doc:6} {art_name:26} {what}\n{'':10}{rx}")
+        return 0
+    fails, exemptions = check(art_dir=args.artifacts, verbose=args.verbose)
+    if fails:
+        print(f"{len(fails)} disagreement(s) between the documents and the artifacts:")
+        for f in fails:
+            print(f"  - {f}")
+        return 1
+    files = sorted(p.name for p in args.artifacts.glob("*.json"))
+    print(f"ok: {len(CLAIMS)} documented claims agree with the artifacts, and {len(files)} report(s) "
+          f"are internally consistent ({', '.join(files)})")
+    for e in exemptions:
+        print(f"  exemption in force: {e}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

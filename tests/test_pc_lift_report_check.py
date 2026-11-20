@@ -1,0 +1,232 @@
+"""The documentation's numbers are checked against the JSON they came from — including in this file.
+
+`tools/pc_lift_report_check.py` exists because every headline figure in `docs/PC_RECOMPILATION_STATUS.md`
+and `README.md` is a hand-copied number from `docs/artifacts/*.json`, from runs whose inputs are not in the
+repository. That is a transcription with no check, and one of those numbers (the anchoring classes) has
+already been invalidated by a tool fix while the prose still quotes it. The first test below is the one
+that matters for that: it runs the real checker over the real documents, so a document that drifts from
+its own data fails the suite.
+
+Everything else here checks the checker, because a coupling test can rot in two directions: the regex can
+stop matching the sentence (which must be an error, not a pass) and an invariant can be satisfied by
+nothing (a report whose keys were renamed). Those are the two failure modes a green run would hide, so
+both get a test, along with the two real data shapes that nearly fooled the checker when it was written:
+a fault-verdict category that *subdivides* another (`fault_move`) and a `host_results` that counts kept
+results rather than attempted runs (`no_fault_equiv`).
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+
+import pc_lift_report_check as rc                                    # noqa: E402
+
+ART = REPO / "docs" / "artifacts"
+
+
+def copy_tree(td: Path) -> tuple[Path, dict]:
+    """A private copy of the artifacts and documents, so a test can edit one number."""
+    art = td / "artifacts"
+    art.mkdir()
+    shutil.copytree(ART, art, dirs_exist_ok=True)
+    docs = {}
+    for key, path in rc.DOCS.items():
+        dst = td / path.name
+        shutil.copyfile(path, dst)
+        docs[key] = dst
+    return art, docs
+
+
+class RealRepoTests(unittest.TestCase):
+    def test_the_documents_agree_with_their_artifacts(self):
+        fails, exemptions = rc.check()
+        self.assertEqual(fails, [], "the docs quote numbers that do not match docs/artifacts:\n  "
+                                    + "\n  ".join(fails))
+        self.assertTrue(exemptions, "the checker is expected to be carrying one labelled deviation "
+                                    "(the shipped audit report predates hist_rest); if it is empty, the "
+                                    "artifacts were regenerated and EXEMPT needs pruning")
+
+    def test_every_artifact_is_recognised(self):
+        # a report shape that no invariant set claims is the silent-pass case; enumerate the files here so
+        # adding an artifact without a checker is a decision, not an oversight
+        files = sorted(p.name for p in ART.glob("*.json"))
+        self.assertEqual(len(files), 13, f"unexpected artifact set: {files}")
+        for name in files:
+            a = json.loads((ART / name).read_text())
+            claimed = [n for n, _f, keys in rc.INVIARIANTS if all(k in a for k in keys)]
+            self.assertEqual(len(claimed), 1, f"{name} claimed by {claimed}")
+
+    def test_the_claim_table_covers_non_empty_lists_and_real_artifacts(self):
+        whats = [c[4] for c in rc.CLAIMS]
+        self.assertGreaterEqual(len(whats), 15)
+        self.assertEqual(len(whats), len(set(whats)), "two claims with the same description: one of them "
+                                                      "is probably a stale copy of the other")
+        for doc, rx, art, expect, what in rc.CLAIMS:
+            self.assertIn(doc, rc.DOCS, what)
+            self.assertTrue((ART / f"{art}.json").exists(), f"{what}: no such artifact {art}.json")
+            self.assertGreaterEqual(len(rx.split("(")), 2, f"{what}: captures nothing")
+
+
+class ClaimFailureTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.td = Path(self._td.name)
+        self.addCleanup(self._td.cleanup)
+        self.art, self.docs = copy_tree(self.td)
+
+    def run_check(self, **kw):
+        # the module's own exemption table stays in force: this file tests claim coupling, and the one
+        # labelled deviation in the shipped audit artifact is not what these three tests are about
+        return rc.check(art_dir=kw.get("art", self.art), docs=kw.get("docs", self.docs))
+
+    def test_a_stale_number_in_the_prose_is_a_failure_that_names_the_claim(self):
+        p = self.docs["docs"]
+        txt = p.read_text()
+        self.assertIn("Of the 1,818 lifted functions, **850 (46.8%)", txt)
+        p.write_text(txt.replace("Of the 1,818 lifted functions, **850 (46.8%)",
+                                 "Of the 1,818 lifted functions, **861 (47.4%)"))
+        fails, _ = self.run_check()
+        # both numbers in that one sentence are checked, and each gets its own line: 850 is the count and
+        # 46.8% is derived from it, so an edit to either half has to be caught
+        self.assertEqual(len(fails), 2, fails)
+        self.assertTrue(all("headline anchoring rate" in f for f in fails), fails)
+        self.assertIn("says 861, the artifact says 850", fails[0])
+        self.assertIn("says 47.4", fails[1])
+
+    def test_a_deleted_sentence_is_a_failure_not_a_pass(self):
+        # the property that separates a coupling check from a grep: if the sentence goes away, the claim
+        # has to say so, or the checker would quietly check one fewer thing every time someone edited prose
+        p = self.docs["docs"]
+        txt = p.read_text()
+        i = txt.index("At instruction level, 73 374")
+        j = txt.index("\n", i)
+        p.write_text(txt[:i] + "At instruction level, most claimed instructions match exactly" + txt[j:])
+        fails, _ = self.run_check()
+        self.assertEqual(len(fails), 1, fails)
+        self.assertIn("instruction-level agreement", fails[0])
+        self.assertIn("not a pass", fails[0])
+
+    def test_a_number_that_only_differs_by_thousands_separator_is_not_a_failure(self):
+        # the docs write `73 374` and `73,374` in different places for the same value; normalising the
+        # separator is what lets one claim cover both spellings instead of one per spelling
+        p = self.docs["docs"]
+        txt = p.read_text()
+        p.write_text(txt.replace("At instruction level, 73 374 of the 94 937",
+                                 "At instruction level, 73,374 of the 94,937"))
+        fails, _ = self.run_check()
+        self.assertEqual(fails, [])
+
+
+class InvariantTests(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.td = Path(self._td.name)
+        self.addCleanup(self._td.cleanup)
+
+    def mutate(self, name, fn):
+        """One artifact, with a single field edited, in a private copy of docs/artifacts."""
+        art = self.td / "artifacts"
+        art.mkdir(exist_ok=True)
+        for src in ART.glob("*.json"):
+            shutil.copyfile(src, art / src.name)
+        p = art / name
+        d = json.loads(p.read_text())
+        fn(d)
+        p.write_text(json.dumps(d))
+        return d
+
+    def test_a_rate_over_nothing_compared_is_rejected(self):
+        # the exact bug this exists for: `match_rate_pct` of 100.0 when nothing was compared reads as a
+        # perfect result in a table and means "no data"
+        def m(d):
+            d["compared"] = 0
+            d["skipped"] = d["tests_generated"]
+            d["host_results"] = 0
+        self.mutate("pc_lift_emu_diff_clean.json", m)
+        # only the invariant is under test here: the docs are untouched, so the claim check would fail too
+        seen = []
+        rc.check_diff(json.loads((self.td / "artifacts/pc_lift_emu_diff_clean.json").read_text()),
+                      seen.append)
+        self.assertIn("match_rate_pct", " ".join(seen))
+
+    def test_class_counts_must_partition_the_functions_seen(self):
+        def m(d):
+            d["classes"]["anchored"] += 1
+        self.mutate("pc_lift_anchor_audit.json", m)
+        seen = []
+        rc.check_audit(json.loads((self.td / "artifacts/pc_lift_anchor_audit.json").read_text()),
+                       seen.append)
+        self.assertTrue(any("functions_seen" in s for s in seen), seen)
+
+    def test_the_annotation_key_is_not_part_of_the_partition(self):
+        # `entry VA != first claimed insn` counts bodies that are *also* in another class, so summing all
+        # four keys would overcount by 73; the checker has to know that or it fails on correct data
+        d = json.loads((ART / "pc_lift_anchor_audit.json").read_text())
+        self.assertEqual(sum(v for k, v in d["classes"].items() if k not in rc.AUDIT_ANNOTATIONS),
+                         d["functions_seen"])
+        self.assertEqual(sum(d["classes"].values()), d["functions_seen"] + 73)
+
+    def test_a_subdivision_may_not_exceed_its_parent(self):
+        def m(d):
+            d["fault_verdicts"]["both-faulted-different-VA"] = 99
+        self.mutate("pc_lift_emu_diff_control_fault_move.json", m)
+        seen = []
+        rc.check_diff(json.loads((self.td / "artifacts/pc_lift_emu_diff_control_fault_move.json")
+                                 .read_text()), seen.append)
+        self.assertTrue(any("parent category" in s for s in seen), seen)
+
+    def test_the_fault_move_row_is_not_a_bug(self):
+        # the counter-case that mattered most when writing this: summing every fault_verdicts value gives
+        # 148 for compared=147, because one test is labelled both-faulted *and* different-VA. Calling that
+        # an inconsistency would have made the checker wrong about real data.
+        d = json.loads((ART / "pc_lift_emu_diff_control_fault_move.json").read_text())
+        seen = []
+        rc.check_diff(d, seen.append)
+        self.assertEqual(seen, [], seen)
+
+    def test_an_unrecognised_report_is_a_failure(self):
+        art, docs = copy_tree(self.td)
+        (art / "something_new.json").write_text(json.dumps({"a": 1}))
+        fails, _ = rc.check(art_dir=art, docs=docs, exempt={})
+        self.assertTrue(any("no invariant set recognises" in f and "something_new.json" in f
+                            for f in fails), fails)
+
+    def test_an_exemption_that_no_longer_applies_is_a_failure(self):
+        # a key that matches no failure is either a deviation that has been fixed (so the entry must go)
+        # or a check that stopped running; both are worth a red line, or the table only ever grows
+        fails, exemptions = rc.check(exempt={"pc_lift_anchor_audit.json": {
+            "hist_rest_field_is_absent": "an excuse that no longer describes anything"}})
+        self.assertEqual(exemptions, [])
+        self.assertTrue(any("no longer matches any failure" in f for f in fails), fails)
+        self.assertTrue(any("first_mismatch_index_hist" in f for f in fails),
+                        "with the exemption not applying, the underlying deviation must surface")
+
+    def test_an_environment_block_must_not_leak_paths(self):
+        def m(d):
+            d["environment"] = {"python": "3.11", "capstone": "5.0.7", "driver_sha256": "0" * 16,
+                                "inputs": {"/tmp/secret/lift.c": "1" * 16}}
+        self.mutate("pc_lift_emu_diff_clean.json", m)
+        seen = []
+        rc.check_diff(json.loads((self.td / "artifacts/pc_lift_emu_diff_clean.json").read_text()),
+                      seen.append)
+        self.assertTrue(any("basename" in s for s in seen), seen)
+
+    def test_the_portability_report_cannot_say_two_different_things(self):
+        def m(d):
+            d["units_clean_on_every_target"] = 200          # while no target failed anything
+        self.mutate("pc_aarch64_portability.json", m)
+        seen = []
+        rc.check_portability(json.loads((self.td / "artifacts/pc_aarch64_portability.json").read_text()),
+                             seen.append)
+        self.assertTrue(any("units_selected" in s for s in seen), seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

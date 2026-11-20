@@ -524,24 +524,79 @@ makes the next such gap a chore instead of a loss:
 | `lifted_combined/recomp_candidates.c` | the 22.7 MB lift output: 1 822 bodies with their provenance comments, the input to the audit and the survey | **no** — same reason; it is what the lifter emitted from that image |
 | `lift_spine_v2/` | `tmnt_lift_spine_partial.o` and `recomp_dispatch.c` | yes, from the two rows above, with `tools/pc_lift_build.py` |
 | `harness3/` | the runner (compile of `tools/pc_lift_testrunner.c` + `pe_loader.o` + spine), the mutant binaries, the control-suite reports | yes — the recipe is the header of `tools/pc_lift_harness.c`, driven by `tools/pc_lift_emu_controls.sh` |
-| `pcrecomp/runtime/{recomp32,win32hle}` | the host runtime headers plus `host_lite.c`/`guest_mem.c` that the runner and the spine compile against | only if that checkout still exists somewhere: nothing in the repo pins its revision |
+| `pcrecomp/runtime/{recomp32,win32hle}` | the host runtime headers plus `host_lite.c`/`guest_mem.c` that the runner and the spine compile against | only if that checkout still exists somewhere: nothing in the repo pins its revision, which is the one gap above still open |
 | `tmnt-analysis-tools` | `capstone`, installed with `pip --target`; the audit, the survey and the differential's selection all exit immediately without it | yes: `python3 -m pip install --target=/tmp/tmnt-analysis-tools capstone` (5.0.7 is what these numbers used) |
 
-Two gaps this exposes that are worth closing before the next analysis round, both cheap:
+One gap of that kind is closed, and one is open.
 
-* **the reconstructed image has no recorded hash.** "Binary identity and PE facts" carries the SHA-256
-  of the *packed original*, but the file every measurement actually reads has none, so a re-run after a
-  rebuild cannot prove it is looking at the same bytes. The rig already has a fingerprint that costs one
-  process launch (`hashonly`, a CRC-32 over the mapped span, `0xD8D0B99A`); it should be written into
-  every report instead of into a sentence in this document.
-* **the runtime checkout is unpinned.** The runner's register globals, `RECOMP_RETADDR` and the line
-  layout all come from those headers, and the fault-equivalence round changed the runner's *field count*,
-  so a silent runtime change would arrive as `protocol:tuple-length-mismatch` skips rather than as a
-  compile error. Pinning the revision (or vendoring the handful of headers the rig needs) turns that
-  failure mode into a diff.
+* **closed: the image now has a recorded hash, in every report.** `pc_lift_emu_diff.py` computes
+  `image_fingerprint` before it generates a single test and writes it into the `--report` JSON: the byte
+  length of the image file, its SHA-256, a CRC-32 of the *mapped span* (`mapped_span_crc`, a fold over
+  the header page, the code section and `.rsrc` in address order — the bytes the emulator actually sees,
+  not the file, because a rebuild that only moves file slack is not a change of machine) and the same CRC
+  computed by the **runner's own loader** in a one-shot `hashonly` launch. If the two differ, the run
+  stops with exit 3: the binary about to be tested and the process generating the expectations are
+  looking at different images, which invalidates every verdict rather than weakening it
+  (`--allow-image-mismatch` to override, `--expect-sha256` to pin a specific rebuild). Tests:
+  `tests/test_pc_lift_image_fingerprint.py`, seven of them, including a check that the fold against the
+  obvious materialise-the-whole-span implementation.
 
-Until then the honest summary is: the tools and the measurements are in git, the inputs are in the
-user's hands, and a fresh sandbox can rebuild the first but not the second.
+  The same run also writes an `environment` key — the driver's own SHA-256, the `python`/`capstone`/
+  `unicorn` versions, and the digest of every input file by basename — and `pc_lift_anchor_audit.py` and
+  `pc_lift_hole_survey.py` carry an equivalent block (the survey reuses the audit's helper, since the two
+  have to stay in step on the section constants anyway). That is aimed at the specific way this project
+  has been confused twice: a number that moved because the *tool* was edited, and a number that could not
+  be re-measured because nobody knew which image the old one came from. Basenames and digests, never
+  paths, because `pc_lift_controls_compare.py` diffs whole reports and a `/tmp/<random>` string would
+  make two identical runs look different.
+
+  What those tests cannot do is prove the fold reproduces `0xD8D0B99A`, because that number was measured
+  on an image this sandbox no longer has: the three-way agreement is now a *contract* the tools check,
+  and the first re-run over a rebuilt image is the first time the new fold meets the runner's loader. If
+  they disagree there, the honest reading is "one of the two is wrong, find out which" — the number in
+  this document is the tie-breaker, which is why it is repeated inside the fatal message rather than
+  left here. The reports in `docs/artifacts/` predate the key entirely, which is the reason it exists.
+* **still open: the runtime checkout is unpinned.** The runner's register globals, `RECOMP_RETADDR` and
+  the line layout all come from `pcrecomp/runtime`, and the fault-equivalence round changed the runner's
+  *field count*, so a silent runtime change arrives as `protocol:tuple-length-mismatch` skips rather
+  than as a compile error. Pinning that revision, or vendoring the handful of headers the rig needs, is
+  the remaining piece; the digest above bounds the damage but does not identify the cause.
+
+`tools/pc_lift_emu_controls.sh` now refuses to start without its inputs: `preflight` names every missing
+file at once, checks that `unicorn` and `capstone` are importable (and prepends `ANALYSIS_PY` to
+`PYTHONPATH` when that directory exists), greps the runner's usage line for `faultcmp` so a stale runner
+cannot quietly turn eleven rows into eleven rows of skips, and runs the `hashonly` probe over the image
+it is about to test. The same checks the driver makes, made once, before twenty minutes of work.
+
+The honest summary while the inputs stay outside git: the tools and the measurements are in git, the
+inputs are in the user's hands, and a fresh sandbox can rebuild the first but not the second.
+
+### The documents are checked against their artifacts, not proofread
+
+Every number in `README.md` and in this document is hand-copied from `docs/artifacts/*.json`, and
+those JSONs are the only surviving record of runs whose inputs no longer exist. A transcription has
+no check, so `tools/pc_lift_report_check.py` supplies one that needs nothing but the repository: it
+re-derives each quoted quantity from the report — counts, instruction rates, and derived percentages
+such as `850/1,818` — and requires every sentence that states it to agree, alongside arithmetic
+invariants inside each of the 13 reports. `tests/test_pc_lift_report_check.py` runs it from the
+ordinary `unittest` suite, so a document out of step with its own data fails like a broken function
+does.
+
+Two design decisions matter more than the individual checks, because both are ways such a file
+quietly stops checking anything. A claim whose regex no longer matches a sentence is a **failure,
+not a skip**: an edited paragraph must not silently delete a check. And the artifact set is
+enumerated rather than pattern-matched — the test asserts the 13 files by name and requires each to
+be claimed by exactly one invariant set, so adding a report without a checker is a decision someone
+had to make, and renaming a key inside a report cannot turn its checks into a no-op.
+
+Writing it turned up one real defect in the shipped data. The audit's `first_mismatch_index_hist`
+kept only its first twelve buckets and said so nowhere, so a reader adding the histogram up gets 483
+bodies where 968 drifted: the tool now also emits `first_mismatch_index_hist_rest` and the checker
+requires the two to sum to the mismatching count. `docs/artifacts/pc_lift_anchor_audit.json`
+predates the field, which is carried as an explicit exemption — printed on every run, with a test of
+its own that fails if it stops applying — rather than corrected by editing a committed measurement.
+Regenerating that file is already required by the sweep-base fix above, so the exemption and the
+stale counts expire together.
 
 ## Android port boundary
 

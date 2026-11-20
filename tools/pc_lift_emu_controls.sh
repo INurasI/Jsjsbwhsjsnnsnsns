@@ -7,7 +7,9 @@
 #
 # work-dir must already contain the rebuilt spine object, pe_loader.o, the compiled runner (from
 # tools/pc_lift_testrunner.c) and the reconstructed image — the exact build recipe is in the
-# header of tools/pc_lift_harness.c. Override LIFT/IMAGE/SPINE/RUNTIME/DISPATCH as needed.
+# header of tools/pc_lift_harness.c. Override LIFT/IMAGE/SPINE/RUNTIME/DISPATCH as needed. None of
+# those inputs are in git, so a fresh sandbox starts without them: the script checks for all of them
+# before row 1 (preflight) and says what is missing instead of failing inside row 3.
 #
 # Why controls at all: a differential test that reports 100% agreement proves nothing until you
 # have watched it report less than 100% for a reason. Each control is a deliberately edited copy
@@ -50,12 +52,53 @@
 # past everything that mattered -- do not rely on that. Re-run the suite instead.
 set -eu
 
-WORK=${1:-/tmp/tmnt_pc/harness2}
+preflight() {
+  # The analysis inputs are not in git (the game binary is user-supplied and the reconstructed image is
+  # derived from it), so the most common failure of this script is not a mutant that was not caught, it
+  # is a sandbox that came back with an empty /tmp. Name every missing file once, up front, instead of
+  # letting 20 minutes of gcc and python tracebacks discover it.
+  miss=""
+  for f in "$IMAGE" "$LIFT" "$SPINE" "$DISPATCH" "$WORK/runner" "$WORK/runner.o" \
+           "$WORK/pe_loader.o" "$RUNTIME/recomp32" "$RUNTIME/win32hle"; do
+    [ -e "$f" ] || miss="$miss
+  missing: $f"
+  done
+  if [ -n "$miss" ]; then
+    echo "the control suite needs inputs a fresh sandbox does not have:$miss" >&2
+    echo "see docs/PC_RECOMPILATION_STATUS.md, \"Analysis environment: what is in git and what is not\"" >&2
+    return 1
+  fi
+  python3 -c "import unicorn, capstone" >/dev/null 2>&1 || {
+    echo "needs the unicorn and capstone modules (ANALYSIS_PY=$ANALYSIS_PY, or set PYTHONPATH)" >&2
+    return 1; }
+  # the runner and the driver have to agree on the option words between them, and the usage line is the
+  # cheapest place that fact is written down: a runner built from an older pc_lift_testrunner.c would
+  # turn every row into protocol:tuple-length-mismatch skips, which reads like a result
+  if ! "$WORK/runner" 2>&1 | grep -q faultcmp; then
+    echo "$WORK/runner does not know the faultcmp option: rebuild it from tools/pc_lift_testrunner.c" >&2
+    return 1
+  fi
+  # and both sides have to be looking at the same image before any comparison means anything
+  want=$("$WORK/runner" "$IMAGE" /dev/null /dev/null hashonly 2>/dev/null | tail -1 | tr -d '[:space:]')
+  case "$want" in
+    "" | *[!0-9A-Fa-f]*) echo "hashonly probe on the runner + image returned no digest" >&2; return 1 ;;
+  esac
+  echo "preflight ok: $IMAGE maps to CRC $want"
+}
+
+# defaults, then the check: every path below can be overridden in the environment
 LIFT=${LIFT:-/tmp/tmnt_pc/lifted_combined/recomp_candidates.c}
 IMAGE=${IMAGE:-/tmp/tmnt_pc/TMNTGame_static_unpacked.exe}
 SPINE=${SPINE:-/tmp/tmnt_pc/lift_spine_v2/tmnt_lift_spine_partial.o}
 DISPATCH=${DISPATCH:-/tmp/tmnt_pc/lift_spine_v2/recomp_dispatch.c}
 RUNTIME=${RUNTIME:-/tmp/pcrecomp/runtime}
+ANALYSIS_PY=${ANALYSIS_PY:-/tmp/tmnt-analysis-tools}
+if [ -d "$ANALYSIS_PY" ]; then
+  PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$ANALYSIS_PY"
+  export PYTHONPATH
+fi
+WORK=${1:-/tmp/tmnt_pc/harness2}
+preflight
 # --max-bytes 128 --dag-jumps 5 is the measured-widest configuration that still selects only
 # fully-anchored bodies (49 functions / 131 compared tests, vs 44 / 125 at --max-bytes 48); widening
 # past 128 adds nothing. See docs/PC_RECOMPILATION_STATUS.md, "What the widening experiments measured".

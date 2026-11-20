@@ -95,6 +95,30 @@ class AnchorAuditSweepBaseTests(unittest.TestCase):
         self.assertEqual(rep["classes"].get("entry VA != first claimed insn"), 1,
                          "the disagreement is still reported, it just does not corrupt the verdict")
 
+    def test_the_report_says_which_tool_and_inputs_produced_it(self):
+        # the shipped counts are pending a re-run because the *tool* changed, and the inputs are not in
+        # git; a report that records the tool digest, the capstone version and the input digests is what
+        # lets a later reader tell "re-measured and it moved" from "re-measured with a different image"
+        body = (f"void sub_00401000(void) {{\n    RECOMP_ENTER(0x{SEC_VA:08X}u);\n\n"
+                f"    /* 0x{SEC_VA:08X}: {text_of(INS[0])} */;\n\n    return;\n}}\n")
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            lift, img = write_fixture(tdp, body)
+            rep = run_audit(lift, img, tdp / "audit.json")
+            env = rep["environment"]
+            self.assertEqual(sorted(env["inputs"]), ["recomp_candidates.c", "unpacked.exe"],
+                             "inputs are named by basename, so the report stays comparable across "
+                             "machines; a stray path would make two identical runs look different")
+            self.assertNotIn(str(tdp), json.dumps(rep))
+            self.assertEqual(env["capstone"], __import__("capstone").__version__,
+                             "the decoder the audit shares with the lift, recorded because a capstone "
+                             "change can move these counts without any input changing")
+            self.assertEqual(len(env["tool_sha256"]), 16)
+            import hashlib
+            self.assertEqual(env["tool_sha256"],
+                             hashlib.sha256((TOOLS / "pc_lift_anchor_audit.py").read_bytes()).hexdigest()[:16],
+                             "the digest must be of the file that was actually executed")
+
     def test_a_claim_inside_another_instruction_is_reported_as_off_sweep(self):
         # the audit's vocabulary, kept honest: a claim the linear sweep never lands on is "no such
         # instruction at that VA", which is about the sweep, not about the bytes being absent

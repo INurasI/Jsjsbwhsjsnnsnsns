@@ -166,6 +166,33 @@ def against_selection(args, per_func):
                 1 for k, v in per_func.items() if v["class"] == "anchored" and k not in names)}
 
 
+def environment_fingerprint(tool: Path, inputs) -> dict:
+    """What this measurement ran on, with paths reduced to basenames.
+
+    Neither the lift nor the image is in git, and the numbers this tool produces have already been
+    invalidated once by a change to *this file* (the sweep base fix). A report that says which tool
+    binary, which capstone and which inputs produced it is what turns "re-run it" into "re-run it and
+    check whether the answer was ever supposed to move". Paths stay out because reports get diffed.
+    """
+    import hashlib
+    import platform
+
+    def dig(p) -> str | None:
+        try:
+            return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+        except OSError:
+            return None
+
+    try:
+        import capstone as _cs                                       # type: ignore
+        ver = getattr(_cs, "__version__", None)
+    except Exception as exc:                                         # pragma: no cover
+        ver = f"unavailable ({type(exc).__name__})"
+    return {"python": platform.python_version(), "capstone": ver,
+            "tool_sha256": dig(tool),
+            "inputs": {Path(p).name: dig(p) for p in inputs}}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lift", required=True, type=Path)
@@ -266,7 +293,12 @@ def main() -> int:
         "classes": dict(counts),
         "instruction_level": {"claimed": ins_total, "matching": ins_match,
                               "pct": round(100.0 * ins_match / ins_total, 2) if ins_total else 0.0},
+        # buckets past the twelfth used to vanish silently, which made the histogram read like a
+        # distribution over the drifting bodies when it is one over the first twelve indices only. `_rest`
+        # counts everything whose first mismatch is later, so hist + rest == the mismatching bodies and
+        # pc_lift_report_check.py can require exactly that.
         "first_mismatch_index_hist": {str(k): v for k, v in sorted(drift.items())[:12]},
+        "first_mismatch_index_hist_rest": sum(v for k, v in drift.items() if k > 12),
         "first_mismatch_kind": dict(kind.most_common(14)),
         "structurally_anchored": struct_ok,
         "structurally_anchored_pct": round(100.0 * struct_ok / n_fn, 2) if n_fn else 0.0,
@@ -291,7 +323,10 @@ def main() -> int:
         # "not anchored", one of the two is wrong.
         summary["against_selection"] = against_selection(args, per_func)
         print(json.dumps({"against_selection": summary["against_selection"]}, indent=2))
+    summary["environment"] = environment_fingerprint(Path(__file__).resolve(),
+                                                     [args.lift, args.image])
     if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(summary, indent=2))
     return 0
 
