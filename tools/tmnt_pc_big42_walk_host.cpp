@@ -170,6 +170,22 @@ struct Row {
     // The refused words bucketed by the scene reader (group: sentinel/zero/other; metadata: one/other;
     // colors: flag/other) — the census that tells "every shifted header" from "these records really refuse".
     uint64_t geometryRejectValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    // Probe of a resource the assembler never opens (a name not ending in `.bin`). These carry the same
+    // census as the fields above but live on their own, so reading the actor resources cannot move one
+    // level-stage number: `probeOutcome` says how far the probe got, and the tallies are the resource's
+    // own record-type and GAO-version histograms.
+    std::string probeOutcome;
+    uint64_t probeDecodedBytes = 0;
+    uint64_t probeRecords = 0;
+    uint64_t probeGeometryRecords = 0;
+    uint64_t probeGeometryNamed = 0;
+    uint64_t probeGaoRecords = 0;
+    uint64_t probeParseFailures = 0;
+    uint64_t probeCauses[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t probeValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    std::map<uint32_t, uint32_t> probeTypeTally;
+    std::map<uint32_t, uint32_t> probeGaoTally;
+    bool binNamed = false;
     size_t rejectedGeometry = 0;
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
@@ -344,6 +360,57 @@ void measurePalette(const ObjMesh& mesh, Row::PaletteStats& out) {
         if (constants == 1) ++out.onlyConstantAt[onlyConstantAt];
     }
 }
+/* Decode a resource the assembler skips and read its record stream, without touching the level-stage
+ * numbers. The actor question arrived from exactly such a resource — the BlackGator capture is not a `_wow`
+ * level and not a `.bin`, so the census over the archive's levels could neither confirm nor refute it — and
+ * a question the measurement cannot see is only answered by widening the measurement. */
+void probeNotBin(TmntBig42Reader& reader, const TmntBig42Entry& entry, Row& row) {
+    row.probeOutcome = "read";
+    std::vector<uint8_t> stored;
+    std::string error;
+    if (!reader.readPayload(entry, stored, error)) return;
+
+    std::vector<uint8_t> decoded, opaqueTail;
+    TmntPcDecodeStats decodeStats;
+    TmntPcResourceDecoder decoder;
+    row.probeOutcome = "decode";
+    if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
+                        kAppMaxDecodedBytes))
+        return;
+    row.probeDecodedBytes = decodeStats.decodedBytes;
+
+    row.probeOutcome = "container";
+    std::vector<TmntPcFileEntry> entryRows;
+    std::string entryError;
+    if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), entryRows, entryError)) return;
+    row.probeOutcome = "parsed";
+    row.probeRecords = entryRows.size();
+    constexpr uint32_t kGaoRecordType = 0x6f61672eu;  // ".gao" in little-endian bytes
+    for (const auto& e : entryRows) {
+        ++row.probeTypeTally[e.type];
+        if (e.type == TmntPcGeometryReader::kPayloadType) ++row.probeGeometryRecords;
+        if (e.type != kGaoRecordType || e.payloadSize < 8 || e.payloadOffset + 8 > decoded.size()) continue;
+        ++row.probeGaoRecords;
+        ++row.probeGaoTally[le32At(decoded.data() + e.payloadOffset + 4)];
+    }
+
+    ObjMesh mesh;
+    TmntPcSceneDiagnostics sceneStats;
+    std::string sceneError;
+    TmntPcSceneReader().decodeStaticGeometry(decoded.data(), decoded.size(), mesh, sceneStats, sceneError,
+                                             nullptr);
+    row.probeGeometryNamed = sceneStats.geometryRecordsNamedHere;
+    row.probeParseFailures = sceneStats.geometryParseFailures;
+    for (uint32_t i = 0; i < 7; ++i) row.probeCauses[i] = sceneStats.rejectedGeometryCauses[i];
+    row.probeValues[0] = sceneStats.rejectGroupSentinel;
+    row.probeValues[1] = sceneStats.rejectGroupZero;
+    row.probeValues[2] = sceneStats.rejectGroupOther;
+    row.probeValues[3] = sceneStats.rejectMetadataOne;
+    row.probeValues[4] = sceneStats.rejectMetadataOther;
+    row.probeValues[5] = sceneStats.rejectColorsFlagOne;
+    row.probeValues[6] = sceneStats.rejectColorsOther;
+}
+
 Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                TmntPcExternalRecordSource* external = nullptr) {
     Row row;
@@ -353,8 +420,13 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     // level at all", so the row carries it and the report can split every stage by it.
     row.wowNamed = hasWowInName(row.name);
     row.storedBytes = entry.payloadSize;
-    if (!endsWithBin(row.name)) {
+    row.binNamed = endsWithBin(row.name);
+    if (!row.binNamed) {
         row.stage = "skipped-not-bin";
+        // Measured, then returned: the stage stays "skipped-not-bin" because "the app assembles no such
+        // resource" is a fact about the port that the report must keep telling, while what the bytes hold is
+        // a separate question and the answer belongs in the probe fields.
+        probeNotBin(reader, entry, row);
         return row;
     }
 
@@ -563,6 +635,16 @@ struct Report {
     uint64_t linkCauseParseFailures = 0;
     uint64_t valueTotals[7] = {0, 0, 0, 0, 0, 0, 0};
     uint64_t linkValueTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    // The census over the resources the assembler does not open, summed over the probe rows. Named for what
+    // it is: `not_bin_*`, because the population is defined by the file-name gate, not by a claim that these
+    // are actors.
+    uint64_t notBinProbed = 0, notBinParsed = 0, notBinRecords = 0, notBinGeometryRecords = 0;
+    uint64_t notBinGeometryNamed = 0, notBinGaoRecords = 0, notBinParseFailures = 0;
+    uint64_t notBinDecodedBytes = 0;
+    uint64_t notBinCauses[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t notBinValues[7] = {0, 0, 0, 0, 0, 0, 0};
+    std::map<std::string, uint32_t> notBinOutcomes;
+    std::map<uint32_t, uint32_t> notBinTypeTally, notBinGaoTally;
     uint32_t refusedLevelRows = 0;
     uint32_t levelsWithUnnamedGeometry = 0;
     uint64_t refusedLevelGeometryRecordsHere = 0;
@@ -656,6 +738,23 @@ struct Report {
         // checks that the two partitions agree must not have to know which stages this tool bothers to walk.
         (row.wowNamed ? stageWow : stageOther)[row.stage] += 1;
         if (row.stage == "skipped-not-bin") {
+            if (!row.probeOutcome.empty()) {
+                ++notBinProbed;
+                notBinOutcomes[row.probeOutcome] += 1;
+                if (row.probeOutcome == "parsed") {
+                    ++notBinParsed;
+                    notBinDecodedBytes += row.probeDecodedBytes;
+                    notBinRecords += row.probeRecords;
+                    notBinGeometryRecords += row.probeGeometryRecords;
+                    notBinGeometryNamed += row.probeGeometryNamed;
+                    notBinGaoRecords += row.probeGaoRecords;
+                    notBinParseFailures += row.probeParseFailures;
+                    for (uint32_t i = 0; i < 7; ++i) notBinCauses[i] += row.probeCauses[i];
+                    for (uint32_t i = 0; i < 7; ++i) notBinValues[i] += row.probeValues[i];
+                    for (const auto& [type, count] : row.probeTypeTally) notBinTypeTally[type] += count;
+                    for (const auto& [v, count] : row.probeGaoTally) notBinGaoTally[v] += count;
+                }
+            }
             rows.push_back(std::move(row));
             return;
         }
@@ -810,7 +909,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 10,\n";
+        o << "  \"schema\": 11,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -906,6 +1005,34 @@ struct Report {
             };
             values("geometry_reject_values", valueTotals);
             values("link_pass_reject_values", linkValueTotals);
+            const auto hist = [](const std::map<uint32_t, uint32_t>& tally) {
+                std::ostringstream h;
+                bool firstTally = true;
+                for (const auto& [key, count] : tally) {
+                    h << (firstTally ? " \"" : ", \"") << key << "\": " << count;
+                    firstTally = false;
+                }
+                // the braces belong here, not at the call site: an empty tally has to print `{}`, and a
+                // non-empty one has to print the same shape with members inside it.
+                return firstTally ? "{}" : "{ " + h.str() + " }";
+            };
+            o << "  \"not_bin_census\": { \"probed\": " << notBinProbed << ", \"parsed\": " << notBinParsed
+              << ", \"records\": " << notBinRecords << ", \"geometry_records\": " << notBinGeometryRecords
+              << ", \"geometry_records_named\": " << notBinGeometryNamed << ", \"gao_records\": "
+              << notBinGaoRecords << ", \"decoded_bytes\": " << notBinDecodedBytes << ", \"outcomes\": { ";
+            bool firstOutcome = true;
+            for (const auto& [outcome, count] : notBinOutcomes) {
+                o << (firstOutcome ? " \"" : ", \"") << jsonEscape(outcome) << "\": " << count;
+                firstOutcome = false;
+            }
+            o << (firstOutcome ? "}, " : "}, ") << "\"gao_versions\": " << hist(notBinGaoTally)
+              << ", \"record_types\": " << hist(notBinTypeTally) << " },\n";
+            o << "  \"not_bin_reject_causes\": { \"parse_failures\": " << notBinParseFailures
+              << ", \"causes\": { ";
+            for (uint32_t i = 0; i < 7; ++i)
+                o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << notBinCauses[i];
+            o << " } },\n";
+            values("not_bin_reject_values", notBinValues);
         }
         o << "  \"grounded_record_types\": { \"record_types_are_top_eight_samples\": true, "
                    "\"levels\": " << groundedLevels << ", \"gao_records\": " << groundedGaoRecords
@@ -1049,6 +1176,25 @@ struct Report {
     // so the picker cannot advertise a level the walk did not ground and the docs cannot quote a bucket the
     // manifest did not count. Written in archive order and with no sampling: a list someone has to cap is a
     // list someone has to trust.
+    /* Every entry in the order the archive lists them, with the two name-derived flags the walk keys its
+     * stages off. The device diagnostics quote a resource by its index in this list, and nothing committed
+     * before now mapped that index to a name, so a report from a phone could not be tied to the census —
+     * which is exactly how a `_wow` level and an actor resource got confused for each other once. */
+    std::string toEntriesJson() const {
+        std::ostringstream o;
+        o << "{\n  \"schema\": 1,\n  \"entries\": [\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const Row& row = rows[i];
+            o << "    {\"index\": " << row.index << ", \"name\": \"" << jsonEscape(row.name)
+              << "\", \"wow\": " << (row.wowNamed ? "true" : "false")
+              << ", \"bin\": " << (row.binNamed ? "true" : "false") << ", \"stage\": \""
+              << jsonEscape(row.stage) << "\"}";
+            o << (i + 1 < rows.size() ? "," : "") << "\n";
+        }
+        o << "  ]\n}\n";
+        return o.str();
+    }
+
     std::string toLevelsJson() const {
         std::ostringstream o;
         o << "{\n";
@@ -1388,7 +1534,7 @@ std::filesystem::path writeSyntheticArchive(const std::filesystem::path& directo
 
 // Copied from the scene reader's own test, because the fixture has to hand the real readers bytes they
 // genuinely parse: a self-test that recovers a level from a payload no reader would accept proves nothing.
-std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0) {
+std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t groupCount = 1) {
     std::vector<uint8_t> out;
     auto put = [&out](uint32_t value) {
         for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
@@ -1402,7 +1548,8 @@ std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0) {
         std::memcpy(&bits, &value, sizeof bits);
         put(bits);
     };
-    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, 1, metadata};
+    // `groupCount` is word 8 and `metadata` word 9 — the two the reader refuses a skinned actor header on.
+    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, groupCount, metadata};
     for (uint32_t value : header) put(value);
     put(0);  // no serialized normals
     const float positions[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
@@ -1572,6 +1719,28 @@ int runSelfTest() {
         fileLinkChain.insert(fileLinkChain.end(), payload.begin(), payload.end());
     }
     entries.emplace_back("level_file_link_wow.bin", wrapResource(fileLinkChain));
+    // The actor shape, in the archive's own terms: a resource the name gate keeps the assembler away from,
+    // holding one geometry record whose group-count word is the element-data marker and whose metadata word is
+    // 1 — what the BlackGator capture reported, in miniature. It exists so that "no sentinel anywhere in the
+    // archive" is a measurement rather than a broken instrument: the bucket below has to be able to fire.
+    std::vector<uint8_t> actorChain;
+    {
+        auto put = [&actorChain](uint32_t v) {
+            for (int i = 0; i < 4; ++i) actorChain.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        auto appendRecord = [&](uint32_t key, const std::vector<uint8_t>& payload) {
+            put(static_cast<uint32_t>(payload.size()));
+            put(0xeeffc099u);
+            put(key);
+            actorChain.insert(actorChain.end(), payload.begin(), payload.end());
+        };
+        // The refused geometry, and the GAO that names it: the actor is assembled by its own records, exactly
+        // as the capture was, and without this the scene reader never reaches the geometry behind a `.gao` name
+        // and the sentinel bucket stays untested.
+        appendRecord(0x1006u, selfTestGeometryPayload(1u, 0xF0CEFACEu));
+        appendRecord(0x1007u, selfTestGaoPayload(0x1006u, 0x2000u));
+    }
+    entries.emplace_back("ACT_Sample_BlackGator.gao", wrapResource(actorChain));
     entries.emplace_back("model.geo", makeResource(4, true));
     const std::filesystem::path archive = writeSyntheticArchive(directory, entries);
 
@@ -1601,10 +1770,10 @@ int runSelfTest() {
     // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
     // extension filter dropped exactly the one non-.bin entry, and each survivor landed where its bytes
     // said it should.
-    REQUIRE(report.entriesListed == 9);
-    REQUIRE(report.entriesValid == 9);
+    REQUIRE(report.entriesListed == 10);
+    REQUIRE(report.entriesValid == 10);
     REQUIRE(report.binEntries == 8);
-    REQUIRE(report.stages["skipped-not-bin"] == 1);
+    REQUIRE(report.stages["skipped-not-bin"] == 2);
     REQUIRE(report.stages["geometry"] == 7);
     REQUIRE(report.stages["decode"] == 1);
     // `_wow` naming is what separates a level the reader cannot assemble from a resource that was never a
@@ -1615,7 +1784,7 @@ int runSelfTest() {
     REQUIRE(report.rowsWithDuplicateGeometryKeys == 1);
     REQUIRE(report.maxDuplicateTypedKeys == 1);
     REQUIRE(report.stageOther["decode"] == 1);
-    REQUIRE(report.stageOther["skipped-not-bin"] == 1);
+    REQUIRE(report.stageOther["skipped-not-bin"] == 2);
     REQUIRE(report.stageWow["skipped-not-bin"] == 0);
     REQUIRE(report.overVertexCap == 0 && report.overInstanceCap == 0);
     REQUIRE(report.refusalShapes.size() == 4);
@@ -1713,7 +1882,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 10") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 11") != std::string::npos);
     // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
     // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
     REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")
@@ -1769,8 +1938,32 @@ int runSelfTest() {
         REQUIRE(stats.sum[3] == 256ull * 255ull);
     }
     REQUIRE(report.paletteTotals.entries == 0);  // no fixture level retains a texture, so the totals stay empty
+    // The actor census, verbatim. The archive's own reading of this block is all zeros, and a zero is only
+    // evidence if the bucket is known to fire on the shape it was built for: the fixture's sentinel-headed
+    // record behind its own GAO is that shape, and it must classify as one group_count and one metadata
+    // cause, one `sentinel` group word and one `one` metadata word.
+    REQUIRE(json.find("\"not_bin_reject_causes\": { \"parse_failures\": 1, \"causes\": { \"header_too_short\": 0, "
+                       "\"type_or_revision\": 0, \"vertex_count\": 0, \"colors\": 0, \"uv_count\": 0, "
+                       "\"group_count\": 1, \"metadata\": 1 } },") != std::string::npos);
+    REQUIRE(json.find("\"not_bin_reject_values\": { \"group\": { \"sentinel\": 1, \"zero\": 0, \"other\": 0 }, "
+                       "\"metadata\": { \"one\": 1, \"other\": 0 }, \"colors\": { \"flag_one\": 0, "
+                       "\"other\": 0 } },") != std::string::npos);
+    REQUIRE(json.find("\"not_bin_census\": { \"probed\": 2, \"parsed\": 1, \"records\": 2, "
+                       "\"geometry_records\": 1, \"geometry_records_named\": 1, \"gao_records\": 1") !=
+            std::string::npos);
+    {
+        // The entry index is the map from a device's "Entry N" to a name, so it has to be parseable and it has
+        // to say the gate's answer for the two resources the walk treats differently.
+        const std::string entriesJson = report.toEntriesJson();
+        std::string whyEntries;
+        REQUIRE(jsonWellFormed(entriesJson, whyEntries));
+        REQUIRE(entriesJson.find("\"name\": \"ACT_Sample_BlackGator.gao\", \"wow\": false, \"bin\": false, "
+                                 "\"stage\": \"skipped-not-bin\"}") != std::string::npos);
+        REQUIRE(entriesJson.find("\"name\": \"link_target.bin\", \"wow\": false, \"bin\": true") !=
+                std::string::npos);
+    }
     REQUIRE(json.find("\"cross_resource\"") != std::string::npos);
-    REQUIRE(report.stageOther["skipped-not-bin"] == 1);
+    REQUIRE(report.stageOther["skipped-not-bin"] == 2);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);
     REQUIRE(json.find("blocked_examples") != std::string::npos);
     size_t opens = 0, closes = 0;
@@ -1878,7 +2071,7 @@ int runSelfTest() {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string archivePath, outPath = "-", levelsOut, sourceSha, sourceBytesText;
+    std::string archivePath, outPath = "-", levelsOut, entriesOut, sourceSha, sourceBytesText;
     size_t detailRows = 40, exampleRows = 40;
     bool selfTest = false;
     for (int i = 1; i < argc; ++i) {
@@ -1890,10 +2083,11 @@ int main(int argc, char** argv) {
         else if (argument == "--only-biggest" && i + 1 < argc) detailRows = std::stoul(argv[++i]);
         else if (argument == "--examples" && i + 1 < argc) exampleRows = std::stoul(argv[++i]);
         else if (argument == "--levels-out" && i + 1 < argc) levelsOut = argv[++i];
+        else if (argument == "--entries-out" && i + 1 < argc) entriesOut = argv[++i];
         else if (argument == "-h" || argument == "--help") {
             std::cout << "usage: tmnt_pc_big42_walk_host <turtles.bf> [--out report.json] [--source-sha256 h]\n"
                          "       [--source-bytes n] [--only-biggest 40] [--examples 40]\n"
-                         "       [--levels-out manifest.json]\n"                         "       tmnt_pc_big42_walk_host --self-test   (no game data needed)\n";
+                         "       [--levels-out manifest.json] [--entries-out entries.json]\n"                         "       tmnt_pc_big42_walk_host --self-test   (no game data needed)\n";
             return 0;
         } else if (!argument.empty() && argument[0] == '-') {
             std::cerr << "unknown argument: " << argument << "\n";
@@ -1964,6 +2158,16 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::cerr << "wrote " << manifest.size() << " bytes of level manifest\n";
+    }
+    if (!entriesOut.empty()) {
+        const std::string entries = report.toEntriesJson();
+        std::ofstream out(entriesOut, std::ios::binary);
+        out << entries;
+        if (!out.good()) {
+            std::cerr << "cannot write " << entriesOut << "\n";
+            return 1;
+        }
+        std::cerr << "wrote " << entries.size() << " bytes of entry index\n";
     }
     // Exit code is a statement about the *archive*, not about the pipeline: 0 when every listed entry has a
     // validated data range, 3 otherwise, which is the same contract tmnt_pc_big42_probe keeps.

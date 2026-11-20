@@ -538,18 +538,93 @@ class InvariantTests(unittest.TestCase):
         rc.check_walk_host(d, seen.append)
         return d, seen
 
+    def actor_block(self, mutate=None):
+        """A schema-11 walk report whose actor census is consistent, optionally edited.
+
+        `probed` is taken from the fixture's own stage count on purpose: the checker's rule is that the actor
+        census covers *every* resource the name gate skipped, and inventing a number here would let the
+        control pass while that tie stayed untested.
+        """
+        def m(d):
+            d["schema"] = 11
+            skipped = d["stages"]["skipped-not-bin"]
+            d["not_bin_census"] = {"probed": skipped, "parsed": skipped - 1, "records": 5,
+                                   "geometry_records": 2, "geometry_records_named": 1, "gao_records": 1,
+                                   "decoded_bytes": 900, "outcomes": {"parsed": skipped - 1, "container": 1},
+                                   "gao_versions": {"13": 1}, "record_types": {"1": 2}}
+            d["not_bin_reject_causes"] = {
+                "parse_failures": 2,
+                "causes": {k: (1 if k in ("group_count", "metadata") else 0)
+                           for k in ("header_too_short", "type_or_revision", "vertex_count", "colors",
+                                     "uv_count", "group_count", "metadata")}}
+            d["not_bin_reject_values"] = {"group": {"sentinel": 1, "zero": 0, "other": 0},
+                                          "metadata": {"one": 1, "other": 0},
+                                          "colors": {"flag_one": 0, "other": 0}}
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_consistent_actor_census_is_accepted(self):
+        _, seen = self.actor_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_an_actor_census_that_leaves_resources_unprobed_fails(self):
+        # the census is only worth its claim of covering the skipped population; one short is a blind spot
+        # wearing a result's clothes, which is the exact mistake this block was added to undo
+        _, seen = self.actor_block(lambda d: d["not_bin_census"].update({"probed": d["not_bin_census"]["probed"] - 1}))
+        self.assertTrue(any("unexplained remainder" in x for x in seen), seen)
+
+    def test_actor_buckets_that_lose_members_fail(self):
+        _, seen = self.actor_block(lambda d: d["not_bin_reject_values"]["group"].update({"sentinel": 0}))
+        self.assertTrue(any("not_bin group buckets" in x for x in seen), seen)
+
+    def test_a_schema_11_walk_without_the_entry_index_fails(self):
+        # a promise the emitter stopped keeping has to be an error, not an empty directory entry
+        def m(d):
+            d["schema"] = 11
+        self.mutate("pc_big42_walk_host.json", m)
+        # no unlink: the committed artifacts do not carry the file yet, which is the state under test
+        fails, _ = rc.check(art_dir=self.td / "artifacts", docs=rc.DOCS)
+        self.assertTrue(any("pc_big42_entries.json" in x for x in fails), fails)
+
+    def test_an_entry_index_whose_flags_disagree_with_the_names_fails(self):
+        # the walk's stages are decided by two string tests on the name; if the index says something else, a
+        # device report and the census are about different populations while both look fine
+        seen = []
+        rc.check_entries_index({"schema": 1, "entries": [{"index": 0, "name": "level_wow.bin", "wow": True,
+                                                          "bin": False, "stage": "geometry"}]}, seen.append)
+        self.assertTrue(any("bin=False" in x for x in seen), seen)
+
+    def test_an_entry_index_that_is_not_the_archive_order_fails(self):
+        seen = []
+        rc.check_entries_index({"schema": 1, "entries": [{"index": 5, "name": "a.bin", "wow": False,
+                                                          "bin": True, "stage": "geometry"},
+                                                          {"index": 3, "name": "b.bin", "wow": False,
+                                                           "bin": True, "stage": "geometry"}]}, seen.append)
+        self.assertTrue(any("not the archive's own order" in x for x in seen), seen)
+
     def test_a_consistent_palette_block_is_accepted(self):
         _, seen = self.palette_block()
         self.assertEqual(seen, [], seen)
 
     def census_block(self, mutate=None):
-        """A schema-9 walk report with a consistent cause census; the control asserts the checker passes it."""
+        """A schema-10 walk report with a consistent cause-and-value census; the control asserts the checker
+        passes it. The values block is written here rather than left at the shipped one because the shipped
+        numbers describe the archive and this census describes four parse failures — a control that inherits
+        real values under synthetic causes is the inconsistency the rule exists to catch."""
         def m(d):
             d["schema"] = 10
             d["geometry_reject_causes"] = {"parse_failures": 4, "rejected_geometry_records_total": 5,
                                           "causes": {k: 1 for k in ("header_too_short", "type_or_revision",
                                                                     "vertex_count", "colors", "uv_count",
                                                                     "group_count", "metadata")}}
+            d["geometry_reject_values"] = {"group": {"sentinel": 1, "zero": 0, "other": 0},
+                                           "metadata": {"one": 1, "other": 0},
+                                           "colors": {"flag_one": 1, "other": 0}}
             if mutate:
                 mutate(d)
         self.mutate("pc_big42_walk_host.json", m)

@@ -210,6 +210,52 @@ def bounds_cap(link, field):
     return value if isinstance(value, int) and value > 0 else 0
 
 
+def check_value_buckets(causes, values, label, fail):
+    """`label` is the census's own prefix, so one rule reads the level pass and the actor pass alike."""
+    if not values:
+        return
+    g, md, cl = values.get("group", {}), values.get("metadata", {}), values.get("colors", {})
+    trio = (g.get("sentinel", 0), g.get("zero", 0), g.get("other", 0))
+    if sum(trio) != causes.get("group_count", 0):
+        fail(f"{label}group buckets {trio} sum to {sum(trio)} but {causes.get('group_count', 0)} rejections "
+             "fired group_count: a bucketed census that loses members is how one reading of the "
+             "header gets mistaken for the population")
+    if md.get("one", 0) + md.get("other", 0) != causes.get("metadata", 0):
+        fail(f"{label}metadata buckets {md} do not explain the {causes.get('metadata', 0)} metadata causes")
+    if cl.get("flag_one", 0) + cl.get("other", 0) != causes.get("colors", 0):
+        fail(f"{label}colors buckets {cl} do not explain the {causes.get('colors', 0)} colors causes")
+
+
+def check_entries_index(e, fail):
+    """The ordered FileEntry list: the map from a device's "Entry N" to a name.
+
+    Its whole value is that the two flags per row are what the walk's gates read off the same name, so the
+    rules here re-derive the flags from the names rather than trusting the emitter.
+    """
+    rows = e.get("entries", [])
+    if e.get("schema", 1) != 1:
+        fail(f"the entry index reports schema {e.get('schema')} where the writer emits 1")
+    if not rows:
+        fail("the entry index holds no entries, so it cannot tie any device report to a resource")
+        return
+    if [row.get("index") for row in rows] != list(range(len(rows))):
+        fail("the entry index is not the archive's own order 0..n-1; a device quoting entry #N would read a "
+             "different resource off it than the one it dumped")
+    for row in rows:
+        name = row.get("name", "")
+        if not name:
+            fail("an entry carries no name, which is the only thing in this file a human can read")
+        if bool(row.get("bin")) != name.endswith(".bin"):
+            fail(f"`{name}` is flagged bin={bool(row.get('bin'))} while the gate that decides it reads the "
+                 "extension; the census populations are then not what their names say")
+        if bool(row.get("wow")) != ("_wow" in name.lower()):
+            fail(f"`{name}` is flagged wow={bool(row.get('wow'))} while the gate looks for `_wow` in the name")
+        if (row.get("stage") == "skipped-not-bin") != (not row.get("bin")):
+            fail(f"`{name}` is stage {row.get('stage')!r} and bin={bool(row.get('bin'))}: the walk skips by "
+                 "name, so a row where the two disagree means the gate moved and the artifacts are from "
+                 "different runs")
+
+
 def check_walk_host(r, fail):
     """Shape of a `tools/tmnt_pc_big42_walk_host.py` measurement over a real BIG v42 archive.
 
@@ -438,18 +484,37 @@ def check_walk_host(r, fail):
                  "seven bits, nothing more")
         if pf > census.get("rejected_geometry_records_total", 0):
             fail("parse failures exceed the rejections they are a stage of")
-        values = r.get("geometry_reject_values")
-        if values:
-            g, md, cl = values.get("group", {}), values.get("metadata", {}), values.get("colors", {})
-            trio = (g.get("sentinel", 0), g.get("zero", 0), g.get("other", 0))
-            if sum(trio) != causes.get("group_count", 0):
-                fail(f"group buckets {trio} sum to {sum(trio)} but {causes.get('group_count', 0)} rejections "
-                     "fired group_count: a bucketed census that loses members is how one reading of the "
-                     "header gets mistaken for the population")
-            if md.get("one", 0) + md.get("other", 0) != causes.get("metadata", 0):
-                fail(f"metadata buckets {md} do not explain the {causes.get('metadata', 0)} metadata causes")
-            if cl.get("flag_one", 0) + cl.get("other", 0) != causes.get("colors", 0):
-                fail(f"colors buckets {cl} do not explain the {causes.get('colors', 0)} colors causes")
+        check_value_buckets(causes, r.get("geometry_reject_values"), "", fail)
+    # The census over the resources the name gate keeps from the level pass (schema 11). It exists because the
+    # paragraph above was nearly closed by a reading of a population that never contained the actor resources,
+    # so its arithmetic is checked with the same rules and its coverage is checked against the gate's own
+    # count: a probed population smaller than the skipped one is the blind spot coming back.
+    if r.get("schema", 1) >= 11:
+        nb = r.get("not_bin_census")
+        nb_causes = r.get("not_bin_reject_causes")
+        if not nb:
+            fail("schema 11 promises a census over the resources the `.bin` gate skips and the report carries "
+                 "no not_bin_census: the whole reason the block exists is that the level census cannot speak "
+                 "for them")
+        else:
+            skipped = r.get("stages", {}).get("skipped-not-bin", 0)
+            if nb.get("probed", -1) != skipped:
+                fail(f"{nb.get('probed')} of {skipped} skipped resources were probed: a census with an "
+                     "unexplained remainder is how a blind spot reads as a result")
+            if nb.get("parsed", 0) > nb.get("probed", 0):
+                fail("the not-.bin census parsed more resources than it probed")
+            if nb.get("geometry_records_named", 0) > nb.get("geometry_records", 0):
+                fail("the skipped resources name more geometry records than they hold")
+            if not nb_causes:
+                fail("no not_bin_reject_causes block beside a not_bin_census")
+            else:
+                causes = nb_causes.get("causes", {})
+                if len(causes) != 7:
+                    fail(f"not_bin_reject_causes lists {len(causes)} causes where the reader has seven")
+                pf = nb_causes.get("parse_failures", 0)
+                if not (0 <= sum(causes.values()) <= 7 * pf):
+                    fail(f"{sum(causes.values())} not-.bin cause counts against {pf} parse failures")
+                check_value_buckets(causes, r.get("not_bin_reject_values"), "not_bin ", fail)
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})
@@ -536,6 +601,7 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                 ("units_selected", "per_target", "units_clean_on_every_target")),
                ("pc_big42_levels", check_levels_manifest,
                 ("levels_grounded", "levels_refused", "levels", "refused")),
+               ("pc_big42_entries", check_entries_index, ("schema", "entries")),
                ("pc_big42_walk_host", check_walk_host,
                 ("entries_listed", "stages", "previous_bounds_would_have_rejected"))]
 
@@ -556,11 +622,20 @@ EXEMPT = {
 # ---------------------------------------------------------------- doc coupling
 # (document, regex with captures in the order `expect` returns, artifact, expect, what it is)
 CLAIMS = [
-    ("decoding", r"([\d,]+) linked geometry records are refused\s+at the header stage across the archive, and the dominant cause is `colors` at ([\d,]+)",
+    ("decoding", r"([\d,]+) linked geometry\s+records are refused at the header stage across the ([\d,]+) `\.bin` resources, and the dominant\s+cause is\s+`colors` at ([\d,]+)",
      "pc_big42_walk_host",
-     lambda a: [a["geometry_reject_causes"]["parse_failures"], a["geometry_reject_causes"]["causes"]["colors"]],
-     "the census that moved the actor question from one capture to the archive"),
-    ("decoding", r"`type_or_revision` fires (\d+) times: every\s+geometry record any GAO in this archive links is revision 13",
+     lambda a: [a["geometry_reject_causes"]["parse_failures"], a["bin_entries"],
+                a["geometry_reject_causes"]["causes"]["colors"]],
+     "the census with its own denominator: a .bin-gated walk refuses to be quoted as 'across the archive'"),
+    ("decoding", r"those (\d+) are `groupCount == 0` and none of them is\s+the marker, and the (\d+) metadata words are neither 0 nor 1",
+     "pc_big42_walk_host",
+     lambda a: [a["geometry_reject_values"]["group"]["zero"], a["geometry_reject_values"]["metadata"]["other"]],
+     "the value buckets: the levels' group_count rejections are empty headers, not the actor marker"),
+    ("decoding", r"the (\d+) skipped resources were never inside it",
+     "pc_big42_walk_host",
+     lambda a: [a["stages"]["skipped-not-bin"]],
+     "the size of the population the name gate keeps out of the level census"),
+    ("decoding", r"`type_or_revision` fires (\d+) times over the same\s+population: every\s+geometry record any GAO in this archive links is revision 13",
      "pc_big42_walk_host",
      lambda a: [a["geometry_reject_causes"]["causes"]["type_or_revision"]],
      "no linked record in the archive refuses on version, which closes the accept-other-revision door for geometry"),
@@ -799,6 +874,36 @@ def check(claims=CLAIMS, art_dir=ART, docs=DOCS, verbose=False, exempt=None):
                 fails.append(f"{art_name}: the recorded exemption '{key}' no longer matches any failure "
                              "— either the deviation is gone (delete the exemption) or the check that "
                              "should have produced it stopped running")
+
+    # 1b. the entry index and the walk report are two readings of one archive, so their counts have to be one
+    # count — and a schema that promises the index without shipping it is the silent-absence case a `glob`
+    # over the artifacts directory cannot see.
+    walk = artifact("pc_big42_walk_host")
+    has_index = (art_dir / "pc_big42_entries.json").exists()
+    if has_index and walk:
+        ent = artifact("pc_big42_entries")
+        rows = ent.get("entries", [])
+        for key, want in (("entries_listed", len(rows)),
+                         ("bin_entries", sum(1 for x in rows if x.get("bin"))),
+                         ("wow_named_entries", sum(1 for x in rows if x.get("wow")))):
+            if walk.get(key) != want:
+                fails.append(f"pc_big42_entries.json: the walk report says {key} is {walk.get(key)} and the "
+                             f"index holds {want} such rows, so one of them is not the archive the other walked")
+        manifest = art_dir / "pc_big42_levels.json"
+        if manifest.exists():
+            man = json.loads(manifest.read_text())
+            by_index = {x.get("index"): x for x in rows}
+            for row in list(man.get("levels", [])) + list(man.get("refused", [])):
+                tied = by_index.get(row.get("index"))
+                if not tied or tied.get("name") != row.get("name"):
+                    fails.append(f"the manifest row {row.get('name')!r} is not what the archive calls entry "
+                                 f"{row.get('index')} ({tied and tied.get('name')!r}); the index and the "
+                                 "manifest would then point a device at different resources")
+    elif walk.get("schema", 1) >= 11 and not has_index:
+        fails.append("pc_big42_walk_host.json is schema 11, which emits an ordered entry index, and no "
+                     "pc_big42_entries.json is beside it: without that map a phone report quoting "
+                     "\"Entry 13\" cannot be tied to a resource, which is how a level and an actor got "
+                     "confused for each other once")
 
     # 2. every claim must exist in the doc, and agree with the artifact
     for doc, rx, art_name, expect, what in claims:

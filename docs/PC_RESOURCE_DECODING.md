@@ -572,6 +572,12 @@ this:
     full, not sampled, because a list someone has to cap is a list someone has to trust. Nothing in the app
     reads that file yet; a picker built from it is the next step, and the tie between manifest and report is
     checked in `validate` (skipped, not passed, until the first run that produces it).
+  * `docs/artifacts/pc_big42_entries.json` is the same walk's list of *every* entry in archive order — index,
+    name, and the two flags the gates read (`_wow`, `.bin`) — which exists because the device's dump affordance
+    names a resource by its index and nothing committed tied that number to a name. That missing map is how an
+    actor resource and a `_wow` level were read as each other for a cycle, and the tie is now checked twice: the
+    index's own flags are re-derived from its names, and its counts are compared with the walk report's
+    (`tools/pc_lift_report_check.py`), so an index and a report from different archives cannot both stand.
 
   What is *not* claimed: the app's level-load path does not attach the resolver — and the archive run says
   that is where it stays: re-attempting the 53 refused levels whose geometry key has no record in their own
@@ -641,16 +647,28 @@ this:
   is that actor headers carry a word level headers do not, shifting every field after it; the census
   over all resources is what tells that apart from "these fields really are refused", because under
   the shifted-word reading `group_count` rejections would form a broad population whose `metadata`
-  partners are all 1, while a genuine refusal would show varied values in both. The archive has now
-  answered the first half, and it does not look like BlackGator: 1,531 linked geometry records are refused
-  at the header stage across the archive, and the dominant cause is `colors` at 1,344 — not the
-  `group_count | metadata` pair, which is the minority (32 and 139, and those two are not the same records,
-  since equal populations would be the signature of the shift). And `type_or_revision` fires 0 times: every
+  partners are all 1, while a genuine refusal would show varied values in both. The archive has answered the
+  first half for the resources the walk opens, and none of it looks like BlackGator: 1,531 linked geometry
+  records are refused at the header stage across the 1,709 `.bin` resources, and the dominant cause is
+  `colors` at 1,344 — not the `group_count | metadata` pair, which is the minority (32 and 139, and those two
+  are not the same records, since equal populations would be the signature of the shift). The values put a
+  number on each of those shapes (`geometry_reject_values`, schema 10: sentinel/zero/other for `groupCount`,
+  one/other for `metadata`, flag/other for `hasColors`): those 32 are `groupCount == 0` and none of them is
+  the marker, and the 139 metadata words are neither 0 nor 1 — a header shift would have printed 1 for every
+  one of them. So the level population is an ordinary refusal of two degenerate header shapes, and nothing
+  about it bears on the actor reading. `type_or_revision` fires 0 times over the same population: every
   geometry record any GAO in this archive links is revision 13, so the actor question is *which optional
-  sections these headers declare*, not which version to accept. The value buckets (`geometry_reject_values`,
-  schema 10: sentinel/zero/other for `groupCount`, one/other for `metadata`, flag/other for `hasColors`)
-  come with the next run and settle the shift reading to its last escape; the reader unit test pins the
-  published words (the metadata-7 refusal reports 7, and the captured pair reports sentinel+1).
+  sections these headers declare*, not which version to accept.
+  * What the census above cannot say, said plainly: the walk gates on the `.bin` name, and the resource this
+    question arrived from is named `.gao`, so the 146 skipped resources were never inside it. A zero in a
+    bucket the actors were never sampled into is not a refutation, and reading it as one is how this paragraph
+    nearly finished the question. Schema 11 therefore reads the skipped resources through the same buckets —
+    decode, container, scene pass, into `not_bin_*` totals that cannot move one level-stage number — and the
+    fixture carries an actor-shaped `.gao` whose refused header *is* the captured shape, classifying as one
+    `group_count` and one `metadata` cause with a `sentinel` group word and a `one` metadata word. The reader
+    unit test pins the published words behind those buckets (the metadata-7 refusal reports 7, and the
+    captured pair reports sentinel+1), so the archive's answer, whatever it turns out to be, is a measurement
+    and not a blind spot.
   The fixture walks the end-to-end path (`--self-test` refuses an external
   metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
   the bit classification including the captured pair, and the checker rejects a census whose buckets do
