@@ -13,7 +13,7 @@
 - **Lifted code checked against an emulator.** In the strongest configuration the rig supports (whole-image CRC comparison, local branches, lifted callees, faults compared as part of the state): 49 of 1,818 lifted functions are comparable, **147 tests generated, 147 compared against Unicorn on the guest's own bytes, 0 mismatches, 0 left untested**. The 16 cases that used to be skipped because the lifted code crashed on synthetic pointers are verdicts now: both sides have to fault at the same guest address, and a fault appearing or disappearing on one side is a difference. `sh tools/pc_lift_emu_controls.sh` runs an 11-row control suite in which four deliberate mis-translations are each caught, a semantically equal rewrite is not, disabling memory seeding makes a caught bug pass — the evidence that the test has signal — disabling the synthetic heap costs 11 executed tests without changing any verdict, disabling fault comparison sends the 16 back to untested, and two controls aimed at the fault path itself (move the fault by one page; remove the fault on the host only) are caught. Per-function semantics only: no call graph beyond leaf closures, no API, no Android.
 - **arm64 build portability (compilation only).** 207 of 207 translation units — the 203 generated lift files, the three hand-written host units and the generated dispatch table — compile with 0 errors for `aarch64-linux-gnu`, `x86_64-linux-gnu` and `aarch64-linux-musl`, and link into a shared object per target with 0 unresolved lifted references; aarch64 then needs 96 POSIX/libc symbols and no Win32 or x86 ones (`tools/pc_aarch64_portability.py`). This is evidence that the instruction set is not the blocker; it is not an Android-ABI build, and nothing was executed on arm64.
 - **Body/image anchoring (static).** Of the 1,818 lifted functions, **850 (46.8%) match the reconstructed image instruction for instruction**, 863 match at their entry and drift later (in 830 of those the only disagreement is a bound-import call/jmp immediate), and 105 do not match at their entry at all; counting the import-immediate cases as anchored gives 1,635 (89.93%). Instruction level: 73,374 of 94,937 claimed (77.29%). Every function the emulator differential compares is in the exactly-anchored class, and 801 exactly-anchored functions are still out of its reach. `tools/pc_lift_anchor_audit.py`.
-- **Port readiness / playability.** 0% confirmed. There is no complete Android game executable or runtime and no device launch or gameplay test.
+- **Port readiness / playability.** 0% confirmed. The app installs and launches on one Android device, and the decoded-PC-level viewer has opened there, which is execution evidence and not gameplay evidence; there is no complete Android game executable or runtime.
 
 Do not convert the selected-batch count, either byte-coverage figure, or the candidate-start percentage into a percentage of the port. A defensible "percent of the game recompiled" needs the real function/code denominator plus per-function execution validation, neither of which exists yet.
 
@@ -639,7 +639,7 @@ A native ARM64 implementation still needs, at minimum:
 1. A validated game-code/control-flow and state model, or an independently implemented equivalent.
 2. A complete, bounded inventory of statically imported and dynamically resolved services.
 3. Android replacements for D3D9/D3DX, DirectInput/XInput, DirectSound/EAX, Bink, Win32 lifecycle/configuration, and any required threading/memory behavior.
-4. An Android ABI build, integration with the existing resource/renderer code, and device launch tests.
+4. An Android ABI build, integration with the existing resource/renderer code, and device launch tests. The first two are done for one resource path; the third is partial: the app has been installed and launched on a device and its viewer ran, but no gameplay acceptance has been observed.
 
 No compatibility layer or Android link/run proof for the lifted game exists yet. The asset-reader/static-preview work in the app is a separate real milestone, but it is not evidence that PC game logic has been ported.
 
@@ -648,7 +648,7 @@ document's re-measurement work: `game/pc_scene_collision.cpp` extracts near-hori
 the decoded level mesh, hands them to `CollisionWorld`, and the player starts on the largest floored
 area with a placeholder body. It is host-tested and CI-built, and it is deliberately not evidence
 about the lifted game code — it runs on `TmntPcSceneReader` output, not on any recompiled function,
-and it has never executed on a device or against a real level. Its value to this document is that it
+and it has now executed on a device against three real decoded levels (2026-11-20, preview `android-preview-44690240869`: entries #11, #45 and #29 loaded, the viewer ran at ~120 FPS, two other resources were refused by a block-size bound that has since been measured rather than assumed). No run so far says what was drawn or whether the body stood on the floor. Its value to this document is that it
 exercises the same reader whose geometry counts the anchoring audit quotes, and it produced two
 checked seams in `tests/test_pc_load_sentinel.py` and `tests/test_pc_lift_ci.py` on the way.
 

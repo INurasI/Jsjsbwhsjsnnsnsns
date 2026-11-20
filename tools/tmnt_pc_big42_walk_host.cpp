@@ -1,0 +1,875 @@
+// Run the app's real PC pipeline — its own sources, its own bounds, no JNI and no Android — over every
+// resource of a BIG v42 archive, and report what happened as JSON.
+//
+// Why this exists. Every bound between "an entry exists in the archive" and "there is a floor to walk on"
+// was carried into the app from a 1,702-resource sample: 16 MiB stored per resource, 128 KiB blocks,
+// 450 000 expanded vertices, 250 000 ground triangles. Nothing joined those numbers to the archive the app
+// actually opens, which is how two real levels got refused on a phone for a *block size* while the report
+// said the format was unsupported. So this tool calls the production functions in the production order:
+//
+//   TmntBig42Reader::readPayload -> TmntPcResourceDecoder::decode
+//     -> TmntPcSceneReader::decodeStaticGeometry -> assessPcUpAxis -> buildPcSceneGround
+//
+// and records, per `.bin` entry, which of those five steps refused and with what numbers. The aggregate is
+// the answer to "what has to change for real levels to load", as a committed report rather than an inference
+// from one device log.
+//
+// The archive is read read-only through pread; nothing is extracted, written beside it, or committed. Only
+// the JSON leaves, and it names entries by file name, never by a machine path.
+//
+//   tmnt_pc_big42_walk_host --self-test
+//   tmnt_pc_big42_walk_host <turtles.bf> --out report.json
+//       [--source-sha256 hex] [--source-bytes n] [--only-biggest 40] [--examples 40]
+//
+// `--self-test` needs no game data: it writes a synthetic BIG v42 archive in a temporary directory holding
+// one in-envelope resource, one whose block exceeds the envelope, one whose header is garbage and one
+// non-`.bin` entry, then asserts the report says exactly that. `validate` runs it on every push, so the
+// measurement path cannot rot in the interval between real-data runs.
+
+#include "game/pc_scene_collision.h"
+#include "resources/tmnt_big42_reader.h"
+#include "resources/tmnt_pc_resource_decoder.h"
+#include "resources/tmnt_pc_scene_reader.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+using namespace tmnt::resources;
+namespace game = tmnt::game;
+
+// The bounds the app applies, read from the app. `bounds` in the report is generated from these and from the
+// class constants, so a retune in the app shows up in the next report without anyone editing prose.
+constexpr size_t kAppMaxDecodedBytes = 64u * 1024u * 1024u;   // tmnt_jni.cpp kMaxPcPreviewDecodedBytes
+constexpr size_t kAppGroundMaxTriangles = 250000;             // buildPcSceneGround's default
+constexpr float kAppSpawnClearance = 1.0f;
+// The numbers this run replaces, kept so the report can state what the relaxation bought:
+// "the old bound rejected N resources" is the evidence that N is not a format limit.
+constexpr uint64_t kOldStoredCap = 16ull * 1024ull * 1024ull;
+constexpr uint64_t kOldDecodedCap = 32ull * 1024ull * 1024ull;
+
+std::string jsonEscape(const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof buf, "\\u%04x", unsigned(static_cast<unsigned char>(c)));
+                    out += buf;
+                } else {
+                    out.push_back(c);
+                }
+        }
+    }
+    return out;
+}
+
+std::string fileNameOf(const std::string& path) {
+    const size_t slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+bool endsWithBin(const std::string& name) {
+    return name.size() >= 4 && std::strcmp(name.c_str() + name.size() - 4, ".bin") == 0;
+}
+
+bool hasWowInName(const std::string& name) {
+    std::string lowered;
+    for (const char c : name) lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    return lowered.find("_wow") != std::string::npos;
+}
+
+// `null` rather than a made-up number: a non-finite fraction means the mesh had nothing to measure, and
+// 0.0 would read as "measured zero", which is a different claim.
+std::string numberOrNot(double value, int digits = 5) {
+    if (!std::isfinite(value)) return "null";
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%.*g", digits, value);
+    if (std::strstr(buf, "nan") || std::strstr(buf, "inf")) return "null";
+    return buf;
+}
+
+std::string quoted(const std::string& value) {
+    return "\"" + jsonEscape(value) + "\"";
+}
+
+// A row is one `.bin` entry's outcome. `stage` is how far it got: read, decode, geometry, ground.
+struct Row {
+    uint32_t index = 0;
+    std::string name;
+    uint64_t storedBytes = 0;
+    uint64_t decodedBytes = 0;
+    size_t chunkCount = 0;
+    size_t oversizedBlocks = 0;
+    size_t verbatimChunks = 0;
+    size_t opaqueTailBytes = 0;
+    bool explicitTerminator = false;
+    uint64_t triangles = 0;
+    size_t fileEntries = 0;
+    size_t linkedObjects = 0;
+    size_t rejectedGeometry = 0;
+    size_t groundTriangles = 0;
+    size_t skippedNonWalkable = 0;
+    size_t skippedNonFinite = 0;
+    size_t floorCells = 0;
+    bool groundTruncated = false;
+    bool hasSpawn = false;
+    bool measuredAxis = false;
+    bool ambiguous = false;
+    bool usable = false;
+    int axis = -1;  // 0 = Y-up passed through, 1 = source Z-up remapped
+    double fractionY = 0.0;
+    double fractionZ = 0.0;
+    double spawn[3] = {0.0, 0.0, 0.0};
+    double floorHeight = 0.0;
+    std::string stage = "unreached";
+    std::string error;
+
+    bool byTriangles(const Row& other) const {
+        return triangles != other.triangles ? triangles > other.triangles : index < other.index;
+    }
+    bool byStored(const Row& other) const {
+        return storedBytes != other.storedBytes ? storedBytes > other.storedBytes : index < other.index;
+    }
+};
+
+std::string rowJson(const Row& row) {
+    std::ostringstream o;
+    o << "{\"index\": " << row.index
+      << ", \"name\": " << quoted(row.name)
+      << ", \"stage\": " << quoted(row.stage)
+      << ", \"stored_bytes\": " << row.storedBytes
+      << ", \"decoded_bytes\": " << row.decodedBytes
+      << ", \"chunks\": " << row.chunkCount
+      << ", \"oversized_blocks\": " << row.oversizedBlocks
+      << ", \"verbatim_chunks\": " << row.verbatimChunks
+      << ", \"opaque_tail_bytes\": " << row.opaqueTailBytes
+      << ", \"explicit_terminator\": " << (row.explicitTerminator ? "true" : "false")
+      << ", \"file_entries\": " << row.fileEntries
+      << ", \"linked_objects\": " << row.linkedObjects
+      << ", \"rejected_geometry_records\": " << row.rejectedGeometry
+      << ", \"triangles\": " << row.triangles
+      << ", \"ground_triangles\": " << row.groundTriangles
+      << ", \"skipped_non_walkable\": " << row.skippedNonWalkable
+      << ", \"skipped_non_finite\": " << row.skippedNonFinite
+      << ", \"floor_cells\": " << row.floorCells
+      << ", \"ground_truncated\": " << (row.groundTruncated ? "true" : "false")
+      << ", \"has_spawn\": " << (row.hasSpawn ? "true" : "false")
+      << ", \"axis\": " << (row.axis < 0 ? "null" : quoted(row.axis == 0 ? "y_up" : "z_up_to_y_up"))
+      << ", \"axis_measured\": " << (row.measuredAxis ? "true" : "false")
+      << ", \"axis_ambiguous\": " << (row.ambiguous ? "true" : "false")
+      << ", \"axis_usable\": " << (row.usable ? "true" : "false")
+      << ", \"area_fraction_y\": " << numberOrNot(row.fractionY)
+      << ", \"area_fraction_z\": " << numberOrNot(row.fractionZ)
+      << ", \"spawn\": [" << numberOrNot(row.spawn[0], 6) << ", " << numberOrNot(row.spawn[1], 6) << ", "
+      << numberOrNot(row.spawn[2], 6) << "]"
+      << ", \"floor_height\": " << numberOrNot(row.floorHeight, 6);
+    if (!row.error.empty()) o << ", \"error\": " << quoted(row.error);
+    o << "}";
+    return o.str();
+}
+
+Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry) {
+    Row row;
+    row.index = entry.index;
+    row.name = fileNameOf(entry.name.empty() ? entry.path : entry.name);
+    row.storedBytes = entry.payloadSize;
+    if (!endsWithBin(row.name)) {
+        row.stage = "skipped-not-bin";
+        return row;
+    }
+
+    std::vector<uint8_t> stored;
+    std::string error;
+    if (!reader.readPayload(entry, stored, error)) {
+        row.stage = "read";
+        row.error = error;
+        return row;
+    }
+
+    std::vector<uint8_t> decoded;
+    std::vector<uint8_t> opaqueTail;
+    TmntPcDecodeStats decodeStats;
+    TmntPcResourceDecoder decoder;
+    if (!decoder.decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error,
+                        kAppMaxDecodedBytes)) {
+        row.stage = "decode";
+        row.error = error;
+        // `fail()` zeroes the stats, so a rejected resource contributes 0 to `decodedBytes` and no row here
+        // can say how big it *would* have been. That is accepted rather than guessed at: the store-side
+        // bound is still counted from `entry.payloadSize`, which the index reports independently of the
+        // decode, and the JSON says in as many words that the decoded-side histogram is a floor.
+        return row;
+    }
+    row.decodedBytes = decodeStats.decodedBytes;
+    row.chunkCount = decodeStats.chunkCount;
+    row.oversizedBlocks = decodeStats.oversizedBlockCount;
+    row.verbatimChunks = decodeStats.verbatimChunkCount;
+    row.opaqueTailBytes = opaqueTail.size();
+    row.explicitTerminator = decodeStats.explicitTerminator;
+
+    ObjMesh mesh;
+    TmntPcSceneDiagnostics sceneStats;
+    const bool geometryOk =
+        TmntPcSceneReader().decodeStaticGeometry(decoded.data(), decoded.size(), mesh, sceneStats, error);
+    row.fileEntries = sceneStats.fileEntries;
+    row.linkedObjects = sceneStats.renderedObjects;
+    row.rejectedGeometry = sceneStats.rejectedGeometry;
+    row.triangles = sceneStats.triangles;
+    if (!geometryOk) {
+        row.stage = "geometry";
+        row.error = error;
+        return row;
+    }
+
+    const game::PcUpAxisAssessment axis = game::assessPcUpAxis(mesh);
+    row.measuredAxis = true;
+    row.ambiguous = axis.ambiguous;
+    row.usable = axis.usable;
+    row.axis = axis.chosen == game::PcUpAxis::NativeYUp ? 0 : 1;
+    row.fractionY = axis.upwardAreaFraction[0];
+    row.fractionZ = axis.upwardAreaFraction[1];
+
+    const game::PcGroundBuildResult ground =
+        game::buildPcSceneGround(mesh, axis.chosen, kAppGroundMaxTriangles, kAppSpawnClearance);
+    row.stage = "ground";
+    row.groundTriangles = ground.groundTriangles.size();
+    row.skippedNonWalkable = ground.skippedNonWalkable;
+    row.skippedNonFinite = ground.skippedNonFinite;
+    row.groundTruncated = ground.truncated;
+    row.hasSpawn = ground.hasSpawn;
+    row.floorCells = ground.floorCellsConsidered;
+    row.floorHeight = ground.spawnFloorHeight;
+    for (size_t i = 0; i < 3; ++i) row.spawn[i] = ground.spawn[i];
+    return row;
+}
+
+struct Report {
+    std::string sourceSha256;
+    uint64_t sourceBytes = 0;
+    uint32_t entriesListed = 0;
+    uint32_t entriesValid = 0;
+    uint32_t binEntries = 0;
+    uint32_t wowEntries = 0;
+    std::map<std::string, uint32_t> stages;
+    std::map<std::string, uint32_t> errorKinds;
+    std::vector<Row> rows;  // every .bin row, in archive order
+    uint64_t totalStored = 0;
+    uint64_t totalDecoded = 0;
+    uint64_t totalTriangles = 0;
+    uint64_t totalGround = 0;
+    uint64_t totalOversized = 0;
+    uint64_t maxPayload = 0;
+    uint64_t maxTriangles = 0;
+    uint32_t oldStoredCapBlocked = 0;
+    uint32_t oldDecodedCapBlocked = 0;
+    uint32_t neededOversizedBlocks = 0;
+    // Rows that died in the reader or the decoder: for these the decoded size is unknown, so the
+    // decoded-byte comparison below is a floor rather than a census.
+    uint32_t neverDecoded = 0;
+    uint32_t groundTruncated = 0;
+    uint32_t withSpawn = 0;
+    uint32_t floorless = 0;
+    uint32_t ambiguousAxis = 0;
+    uint32_t unusableAxis = 0;
+    std::map<std::string, uint32_t> axisTally;
+
+    void add(Row&& row) {
+        ++stages[row.stage];
+        if (row.stage == "skipped-not-bin") {
+            rows.push_back(std::move(row));
+            return;
+        }
+        totalStored += row.storedBytes;
+        totalDecoded += row.decodedBytes;
+        totalTriangles += row.triangles;
+        totalGround += row.groundTriangles;
+        totalOversized += row.oversizedBlocks;
+        maxPayload = std::max<uint64_t>(maxPayload, row.storedBytes);
+        maxTriangles = std::max<uint64_t>(maxTriangles, row.triangles);
+        if (row.storedBytes > kOldStoredCap) ++oldStoredCapBlocked;
+        if (row.decodedBytes > kOldDecodedCap) ++oldDecodedCapBlocked;
+        if (row.oversizedBlocks > 0) ++neededOversizedBlocks;
+        if (row.stage == "read" || row.stage == "decode") ++neverDecoded;
+        if (row.measuredAxis) {
+            ++axisTally[row.axis == 0 ? "y_up" : "z_up_to_y_up"];
+            if (row.ambiguous) ++ambiguousAxis;
+            if (!row.usable) ++unusableAxis;
+        }
+        if (row.stage == "ground") {
+            if (row.groundTruncated) ++groundTruncated;
+            if (row.hasSpawn) ++withSpawn;
+            if (row.groundTriangles == 0) ++floorless;
+        }
+        if (!row.error.empty()) {
+            // Cut at the first digit: the clause before it names which bound fired, which is the only
+            // grouping that answers "is the format the problem or are the numbers the problem".
+            std::string kind = row.error;
+            const size_t cut = kind.find_first_of("0123456789");
+            if (cut != std::string::npos && cut > 8) kind.resize(cut);
+            if (kind.size() > 88) kind.resize(88);
+            ++errorKinds[row.stage + ": " + kind];
+        }
+        rows.push_back(std::move(row));
+    }
+
+    std::string toJson(size_t detailRows, size_t exampleRows) const {
+        std::vector<Row> levels;
+        levels.reserve(rows.size());
+        for (const auto& row : rows) {
+            if (row.stage == "ground") levels.push_back(row);
+        }
+        std::sort(levels.begin(), levels.end(), [](const Row& a, const Row& b) { return a.byTriangles(b); });
+
+        std::vector<Row> blocked;
+        blocked.reserve(rows.size());
+        for (const auto& row : rows) {
+            if (row.stage == "ground" || row.stage == "skipped-not-bin") continue;
+            blocked.push_back(row);
+        }
+        std::sort(blocked.begin(), blocked.end(), [](const Row& a, const Row& b) { return a.byStored(b); });
+
+        std::ostringstream o;
+        o << "{\n";
+        o << "  \"tool\": \"pc_big42_walk_host\",\n";
+        o << "  \"source\": \"tools/tmnt_pc_big42_walk_host.cpp\",\n";
+        o << "  \"source_sha256\": " << (sourceSha256.empty() ? "null" : quoted(sourceSha256)) << ",\n";
+        o << "  \"source_bytes\": " << sourceBytes << ",\n";
+        o << "  \"bounds\": {\n";
+        o << "    \"reader_max_resource_bytes\": " << TmntBig42Reader::kMaxResourceBytes << ",\n";
+        o << "    \"decoder_max_stored_bytes\": " << TmntPcResourceDecoder::kMaxStoredBytes << ",\n";
+        o << "    \"decoder_chunk_bytes\": " << TmntPcResourceDecoder::kChunkBytes << ",\n";
+        o << "    \"decoder_max_oversized_block_bytes\": " << TmntPcResourceDecoder::kMaxOversizedBlockBytes << ",\n";
+        o << "    \"decoder_max_chunks\": " << TmntPcResourceDecoder::kMaxChunks << ",\n";
+        o << "    \"app_max_decoded_bytes\": " << kAppMaxDecodedBytes << ",\n";
+        o << "    \"scene_max_expanded_vertices\": " << TmntPcSceneReader::kMaxExpandedVertices << ",\n";
+        o << "    \"scene_max_instances\": " << TmntPcSceneReader::kMaxInstances << ",\n";
+        o << "    \"ground_max_triangles\": " << kAppGroundMaxTriangles << ",\n";
+        o << "    \"spawn_clearance\": " << numberOrNot(kAppSpawnClearance, 4) << "\n";
+        o << "  },\n";
+        o << "  \"entries_listed\": " << entriesListed << ",\n";
+        o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
+        o << "  \"bin_entries\": " << binEntries << ",\n";
+        o << "  \"wow_named_entries\": " << wowEntries << ",\n";
+        o << "  \"stages\": {";
+        bool first = true;
+        for (const auto& [stage, count] : stages) {
+            o << (first ? " " : ", ") << quoted(stage) << ": " << count;
+            first = false;
+        }
+        o << (first ? "},\n" : "},\n");
+        o << "  \"rejections\": {";
+        first = true;
+        for (const auto& [kind, count] : errorKinds) {
+            o << (first ? " " : ", ") << quoted(kind) << ": " << count;
+            first = false;
+        }
+        o << (first ? "},\n" : "},\n");
+        o << "  \"totals\": {\n";
+        o << "    \"stored_bytes\": " << totalStored << ",\n";
+        o << "    \"decoded_bytes\": " << totalDecoded << ",\n";
+        o << "    \"triangles\": " << totalTriangles << ",\n";
+        o << "    \"ground_triangles\": " << totalGround << ",\n";
+        o << "    \"oversized_blocks\": " << totalOversized << ",\n";
+        o << "    \"largest_payload_bytes\": " << maxPayload << ",\n";
+        o << "    \"largest_level_triangles\": " << maxTriangles << "\n";
+        o << "  },\n";
+        o << "  \"previous_bounds_would_have_rejected\": {\n";
+        o << "    \"stored_over_16_mib\": " << oldStoredCapBlocked << ",\n";
+        o << "    \"decoded_over_32_mib\": " << oldDecodedCapBlocked << ",\n";
+        o << "    \"needed_blocks_above_128_kib\": " << neededOversizedBlocks << ",\n";
+        o << "    \"rows_rejected_before_a_decode\": " << neverDecoded
+          << ", \"decoded_side_is_a_floor\": " << (neverDecoded ? "true" : "false") << "\n";
+        o << "  },\n";
+        o << "  \"axis_choices\": {";
+        first = true;
+        for (const auto& [name, count] : axisTally) {
+            o << (first ? " " : ", ") << quoted(name) << ": " << count;
+            first = false;
+        }
+        o << (first ? "},\n" : "},\n");
+        o << "  \"axis\": {\"ambiguous_levels\": " << ambiguousAxis << ", \"unmeasurable_levels\": " << unusableAxis
+          << "},\n";
+        o << "  \"ground\": {\"budget_truncated_levels\": " << groundTruncated << ", \"levels_with_spawn\": "
+          << withSpawn << ", \"levels_with_no_floor\": " << floorless << "},\n";
+        o << "  \"levels\": [";
+        size_t emitted = 0;
+        for (const auto& row : levels) {
+            if (emitted++ >= detailRows) break;
+            o << (emitted == 1 ? "\n    " : ",\n    ") << rowJson(row);
+        }
+        o << (emitted ? "\n  ],\n" : "],\n");
+        o << "  \"levels_total\": " << levels.size() << ",\n";
+        o << "  \"blocked_examples\": [";
+        emitted = 0;
+        for (const auto& row : blocked) {
+            if (emitted++ >= exampleRows) break;
+            o << (emitted == 1 ? "\n    " : ",\n    ") << rowJson(row);
+        }
+        o << (emitted ? "\n  ]\n" : "]\n");
+        o << "}\n";
+        return o.str();
+    }
+};
+
+// ------------------------------------------------------------------ synthetic archive, for --self-test
+void put32(std::vector<uint8_t>& b, size_t at, uint32_t value) {
+    b.at(at) = static_cast<uint8_t>(value);
+    b.at(at + 1) = static_cast<uint8_t>(value >> 8);
+    b.at(at + 2) = static_cast<uint8_t>(value >> 16);
+    b.at(at + 3) = static_cast<uint8_t>(value >> 24);
+}
+
+void putName(std::vector<uint8_t>& b, size_t at, const std::string& value) {
+    assert(value.size() < 64);
+    std::memcpy(b.data() + at, value.data(), value.size());
+}
+
+// One `.bin` resource stream: a block header pair followed by the stored bytes, which is what the decoder
+// consumes. `verbatim` writes stored == decoded so the bytes are the data, no LZO involved.
+std::vector<uint8_t> makeResource(uint32_t decodedBytes, bool terminatorPair) {
+    std::vector<uint8_t> out;
+    out.resize(8 + decodedBytes, 0);
+    put32(out, 0, decodedBytes);
+    put32(out, 4, decodedBytes);
+    for (uint32_t i = 0; i < decodedBytes; ++i) out[8 + i] = static_cast<uint8_t>(i * 37u);
+    if (terminatorPair) {
+        const size_t at = out.size();
+        out.resize(at + 8, 0);
+        put32(out, at, 0);
+        put32(out, at + 4, 0);
+    }
+    return out;
+}
+
+// Walk the generated text as a JSON reader would: balanced containers, no bare control byte outside a
+// string, no unterminated string, nothing after the top-level value. The report is written by hand-built
+// `<<` calls rather than by a serializer, so this is the only thing between "the writer looked right" and
+// "the artifact a checker reads is parseable" — and a report that cannot be parsed cannot be checked.
+// A JSON reader for the one thing this file needs to know: that the text it just generated is parseable by
+// something else. The report is built by hand with `<<`, so the alternative to a real grammar here is a
+// check that waves through `{"a": tru}`, a trailing comma, or `2: "geometry"` — the exact defect this
+// function was written for, which character-level brace counting accepted. Recursive descent over the JSON
+// grammar, no exceptions, and a `why` that names a line.
+class JsonReader {
+  public:
+    explicit JsonReader(const std::string& text) : text_(text) {}
+
+    bool parseValue(std::string& why) {
+        skipSpace();
+        if (pos_ >= text_.size()) return note(why, "value expected but the text ended");
+        const char c = text_[pos_];
+        if (c == '{') return parseObject(why);
+        if (c == '[') return parseArray(why);
+        if (c == '"') return parseString(why);
+        if (c == 't') return parseLiteral("true", why);
+        if (c == 'f') return parseLiteral("false", why);
+        if (c == 'n') return parseLiteral("null", why);
+        if (c == '-' || (c >= '0' && c <= '9')) return parseNumber(why);
+        return note(why, "value expected at offset " + std::to_string(pos_));
+    }
+
+    bool parseDocument(std::string& why) {
+        if (!parseValue(why)) return false;
+        skipSpace();
+        if (pos_ != text_.size()) return note(why, "trailing text after the top-level value");
+        return true;
+    }
+
+  private:
+    static bool note(std::string& why, const std::string& message) {
+        why = message;
+        return false;
+    }
+
+    void skipSpace() {
+        while (pos_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[pos_]))) ++pos_;
+    }
+
+    bool consume(char c) {
+        skipSpace();
+        if (pos_ < text_.size() && text_[pos_] == c) { ++pos_; return true; }
+        return false;
+    }
+
+    bool parseObject(std::string& why) {
+        ++pos_;  // '{'
+        skipSpace();
+        if (consume('}')) return true;
+        for (;;) {
+            skipSpace();
+            if (pos_ >= text_.size() || text_[pos_] != '"') return note(why, "object key must be a quoted string");
+            if (!parseString(why)) return false;
+            skipSpace();
+            if (!consume(':')) return note(why, "object key is not followed by a colon");
+            if (!parseValue(why)) return false;
+            skipSpace();
+            if (consume(',')) continue;
+            if (consume('}')) return true;
+            return note(why, "object member list is not closed by , or }");
+        }
+    }
+
+    bool parseArray(std::string& why) {
+        ++pos_;  // '['
+        skipSpace();
+        if (consume(']')) return true;
+        for (;;) {
+            if (!parseValue(why)) return false;
+            skipSpace();
+            if (consume(',')) continue;
+            if (consume(']')) return true;
+            return note(why, "array is not closed by , or ]");
+        }
+    }
+
+    bool parseString(std::string& why) {
+        ++pos_;  // opening quote
+        for (;;) {
+            if (pos_ >= text_.size()) return note(why, "unterminated string");
+            const char c = text_[pos_++];
+            if (c == '"') return true;
+            if (static_cast<unsigned char>(c) < 0x20) return note(why, "raw control byte inside a string");
+            if (c != '\\') continue;
+            if (pos_ >= text_.size()) return note(why, "string ends on an escape");
+            const char e = text_[pos_++];
+            if (std::strchr("\"\\/bfnrt", e) != nullptr) continue;
+            if (e != 'u') return note(why, "invalid escape in a string");
+            for (int i = 0; i < 4; ++i) {
+                if (pos_ >= text_.size() || std::isxdigit(static_cast<unsigned char>(text_[pos_])) == 0) {
+                    return note(why, "\\u escape needs four hex digits");
+                }
+                ++pos_;
+            }
+        }
+    }
+
+    bool parseNumber(std::string& why) {
+        const size_t begin = pos_;
+        consume('-');
+        const size_t firstDigit = pos_;
+        while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) ++pos_;
+        if (pos_ == firstDigit) return note(why, "number with no digits");
+        // `01` is not a JSON number. Worth rejecting because a hand-built writer that prints an unsigned
+        // value with a leading zero in some edge case would otherwise produce a report nothing parses.
+        if (text_.compare(firstDigit, 1, "0") == 0 && pos_ - firstDigit > 1) {
+            return note(why, "number with a leading zero at offset " + std::to_string(firstDigit));
+        }
+        (void)begin;
+        if (pos_ < text_.size() && text_[pos_] == '.') {
+            ++pos_;
+            const size_t digits = pos_;
+            while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) ++pos_;
+            if (pos_ == digits) return note(why, "decimal point with no fraction digits");
+        }
+        if (pos_ < text_.size() && (text_[pos_] == 'e' || text_[pos_] == 'E')) {
+            ++pos_;
+            if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) ++pos_;
+            const size_t digits = pos_;
+            while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) ++pos_;
+            if (pos_ == digits) return note(why, "exponent with no digits");
+        }
+        return true;
+    }
+
+    bool parseLiteral(const char* word, std::string& why) {
+        const size_t length = std::strlen(word);
+        if (text_.compare(pos_, length, word) != 0) return note(why, std::string("expected ") + word);
+        pos_ += length;
+        return true;
+    }
+
+    const std::string& text_;
+    size_t pos_ = 0;
+};
+
+bool jsonWellFormed(const std::string& text, std::string& why) {
+    JsonReader reader(text);
+    return reader.parseDocument(why);
+}
+
+// A BIG v42 header, file-index list, N file records, one folder record and N payload blocks, in the same
+// layout tests/test_tmnt_big42_reader.cpp builds. Names decide the extension filter, sizes must match the
+// stored-size prefix in front of each payload or the reader calls the range invalid.
+std::filesystem::path writeSyntheticArchive(const std::filesystem::path& directory,
+                                            const std::vector<std::pair<std::string, std::vector<uint8_t>>>& entries) {
+    constexpr uint32_t listOffset = 68, recordSize = 0x7c;
+    const uint32_t files = static_cast<uint32_t>(entries.size());
+    const uint32_t skipCount = files + 2;
+    const uint64_t fileTable = uint64_t(listOffset) + uint64_t(skipCount) * 8;
+    const uint64_t dirTable = fileTable + uint64_t(files) * recordSize;
+    uint64_t total = dirTable + recordSize + 32;
+    std::vector<uint64_t> dataOffsets;
+    for (const auto& [name, payload] : entries) {
+        // Each payload sits at its entry's dataOffset, prefixed by its own stored size; the slack after it
+        // is what a real archive leaves between resources, and the reader's range validation is what proves
+        // the fixture is shaped like the container rather than like my memory of it.
+        dataOffsets.push_back(total);
+        total += 4 + payload.size() + 12;
+    }
+    std::vector<uint8_t> b(static_cast<size_t>(total), 0);
+    b[0] = 'B'; b[1] = 'I'; b[2] = 'G';
+    put32(b, 4, 42);
+    put32(b, 8, files);
+    put32(b, 12, 1);
+    put32(b, 32, skipCount);
+    put32(b, 36, 1);
+    put32(b, 40, 0xcc00008e);
+    put32(b, 44, files);   // the repeated count the reader cross-checks
+    put32(b, 48, 1);
+    put32(b, 52, listOffset);
+    put32(b, 56, 0xffffffff);
+    for (uint32_t i = 0; i < files; ++i) {
+        put32(b, listOffset + i * 8, static_cast<uint32_t>(dataOffsets[i]));
+        put32(b, listOffset + i * 8 + 4, 0x1000u + i);
+        const uint64_t record = fileTable + uint64_t(i) * recordSize;
+        put32(b, record, static_cast<uint32_t>(entries[i].second.size()));
+        put32(b, record + 12, 0);
+        putName(b, record + 20, entries[i].first);
+        const size_t at = static_cast<size_t>(dataOffsets[i]);
+        put32(b, at, static_cast<uint32_t>(entries[i].second.size()));
+        std::memcpy(b.data() + at + 4, entries[i].second.data(), entries[i].second.size());
+    }
+    put32(b, dirTable + 16, 0xffffffff);
+    putName(b, dirTable + 20, "Levels");
+    const std::filesystem::path path = directory / "synthetic.bf";
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+    assert(f.good());
+    return path;
+}
+
+// `assert` disappears under -DNDEBUG, and a check that silently stops existing is the failure this repo has
+// already been bitten by twice, so the self-test carries its own fatal macro.
+#define REQUIRE(condition)                                        \
+    do {                                                          \
+        if (!(condition)) {                                       \
+            std::cerr << "self-test failed at line " << __LINE__   \
+                      << ": " #condition "\n";                     \
+            return 1;                                             \
+        }                                                         \
+    } while (0)
+
+int runSelfTest() {
+    const std::filesystem::path directory =
+        std::filesystem::temp_directory_path() / "tmnt_pc_big42_walk_host_selftest";
+    std::filesystem::create_directories(directory);
+
+    // Four entries, chosen so each of the four exits this tool can report is hit exactly once.
+    const uint32_t oversized = static_cast<uint32_t>(TmntPcResourceDecoder::kChunkBytes) * 8u;  // 1 MiB
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> entries;
+    entries.emplace_back("level_in_envelope.bin", makeResource(4, true));
+    entries.emplace_back("level_over_envelope.bin", makeResource(oversized, false));
+    std::vector<uint8_t> garbage(12, 0);
+    put32(garbage, 0, 1u << 30);        // a declared 1 GiB block: past the ceiling, and the message must say so
+    put32(garbage, 4, 4);
+    garbage[8] = 1; garbage[9] = 2; garbage[10] = 3; garbage[11] = 4;
+    entries.emplace_back("level_garbage.bin", garbage);
+    entries.emplace_back("model.geo", makeResource(4, true));
+    const std::filesystem::path archive = writeSyntheticArchive(directory, entries);
+
+    Report report;
+    report.sourceBytes = static_cast<uint64_t>(std::filesystem::file_size(archive));
+    report.sourceSha256 = std::string("self-test, not a real archive");
+    const int fd = ::open(archive.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { std::cerr << "self-test could not open its own fixture\n"; return 1; }
+    REQUIRE(fd >= 0);
+    TmntBig42Reader reader;
+    std::string error;
+    bool ok = reader.openFd(fd, UINT64_MAX, error);
+    ::close(fd);
+    REQUIRE(ok && error.empty());
+    TmntBig42Index index;
+    REQUIRE(reader.readIndex(index, error));
+    report.entriesListed = static_cast<uint32_t>(index.entries.size());
+    report.entriesValid = index.validDataRanges;
+    for (const auto& entry : index.entries) {
+        const std::string name = fileNameOf(entry.name.empty() ? entry.path : entry.name);
+        if (endsWithBin(name)) ++report.binEntries;
+        if (hasWowInName(name)) ++report.wowEntries;
+        report.add(measureOne(reader, entry));
+    }
+
+    // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
+    // extension filter kept three of four, and each of the three landed where its bytes said it should.
+    REQUIRE(report.entriesListed == 4);
+    REQUIRE(report.entriesValid == 4);
+    REQUIRE(report.binEntries == 3);
+    REQUIRE(report.stages["skipped-not-bin"] == 1);
+    REQUIRE(report.stages["geometry"] == 2);
+    REQUIRE(report.stages["decode"] == 1);
+    // …and the rejected row stops there. A rejected resource has no decoded bytes to hand on, so it must
+    // not appear in a later stage's counts; this line is what catches a missing `return row;` in that branch.
+    REQUIRE(report.neverDecoded == 1);
+    // the two accepted blocks and nothing else: a rejected row contributes no decoded bytes, and the
+    // expected total is read off the fixture's own sizes rather than typed out
+    REQUIRE(report.totalDecoded == static_cast<uint64_t>(oversized) + 4u);
+    REQUIRE(report.totalOversized == 1);
+    REQUIRE(report.neededOversizedBlocks == 1);
+    // 4 bytes in envelope, then the 1 MiB one. Both decode; neither is a scene, which is the honest
+    // outcome for a synthetic stream and the reason `geometry` is a stage rather than an error.
+    // The expected byte counts are summed from the fixture rather than written out: the first draft of this
+    // line hand-computed the payload lengths, forgot the 8-byte terminator pair one of them carries, and
+    // the self-test failed on its own arithmetic — which is the argument for deriving it.
+    uint64_t expectedStored = 0;
+    for (const auto& [name, payload] : entries) {
+        if (endsWithBin(name)) expectedStored += payload.size();
+    }
+    REQUIRE(report.totalDecoded == 4 + oversized);
+    REQUIRE(report.totalStored == expectedStored);
+    REQUIRE(report.binEntries == 3 && report.wowEntries == 0);
+    REQUIRE(report.oldStoredCapBlocked == 0);
+    const Row* over = nullptr;
+    const Row* bad = nullptr;
+    for (const auto& row : report.rows) {
+        if (row.name == "level_over_envelope.bin") over = &row;
+        if (row.name == "level_garbage.bin") bad = &row;
+    }
+    REQUIRE(over != nullptr && bad != nullptr);
+    REQUIRE(over->oversizedBlocks == 1 && over->chunkCount == 1 && over->triangles == 0);
+    REQUIRE(bad->stage == "decode" && bad->error.find("ceiling") != std::string::npos);
+    REQUIRE(bad->error.find(std::to_string(TmntPcResourceDecoder::kMaxOversizedBlockBytes)) != std::string::npos);
+    REQUIRE(bad->error.find("block 0") != std::string::npos);
+
+    const std::string json = report.toJson(40, 40);
+    // A committed report must be diffable on another machine, so no build path may appear in it; and the
+    // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
+    REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
+    REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
+    REQUIRE(json.find("\"levels\": []") != std::string::npos);
+    REQUIRE(json.find("blocked_examples") != std::string::npos);
+    size_t opens = 0, closes = 0;
+    for (const char c : json) {
+        if (c == '{') ++opens;
+        if (c == '}') ++closes;
+    }
+    REQUIRE(opens == closes);
+    // The validator is checked too, in both directions: accepting the report is worthless unless the two
+    // shapes the hand-built writer can actually produce are rejected by it.
+    std::string why;
+    {
+        // The validator is tested in both directions, and the rejects are the shapes this file's own
+        // writer can produce: a value where a key belongs, a member with no colon, a trailing comma, a
+        // second top-level value. A checker that only ever says "yes" is the thing being guarded against.
+        const char* valid[] = {"{}", "[]", "{\"a\": 1}", "{\"a\": -1.5e3}", "{\"levels\": []}",
+                               "{\"a\": [1, 2]}", "{\"a\": {\"b\": {\"c\": true}}}",
+                               "{\"l\": [{\"n\": 1}, {\"n\": 2}]}", "{\"a\": 0.5, \"b\": [null, false]}"};
+        const char* invalid[] = {"{\"a\" 1}", "{2: \"g\"}", "{\"a\": 1,", "{\"a\": 1}}", "{\"a\": [1, 2}",
+                                 "{\"a\": {\"b\" 1}}", "{\"a\": 1 \"b\": 2}", "{\"a\": tru}",
+                                 "{\"a\": 1, }", "{\"a\": \"unterminated}", "{\"a\": [1] [2]}",
+                                 "{\"a\": 01}", "{\"a\": .5}", "{\"a\": 1e}", ""};
+        std::string ignored;
+        for (const char* sample : valid) REQUIRE(jsonWellFormed(sample, ignored));
+        for (const char* sample : invalid) REQUIRE(!jsonWellFormed(sample, ignored));
+    }
+    if (!jsonWellFormed(json, why)) {
+        std::cerr << "self-test: the generated report is not valid JSON: " << why << "\n";
+        return 1;
+    }
+    std::cerr << "pc_big42_walk_host self-test: " << report.rows.size() << " rows, "
+              << "stages geometry=" << report.stages["geometry"] << " decode=" << report.stages["decode"]
+              << " skipped=" << report.stages["skipped-not-bin"] << ", oversized blocks "
+              << report.totalOversized << ", JSON validated by the writer's own reader\n";
+    std::cout << json;
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::string archivePath, outPath = "-", sourceSha, sourceBytesText;
+    size_t detailRows = 40, exampleRows = 40;
+    bool selfTest = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (argument == "--self-test") selfTest = true;
+        else if (argument == "--out" && i + 1 < argc) outPath = argv[++i];
+        else if (argument == "--source-sha256" && i + 1 < argc) sourceSha = argv[++i];
+        else if (argument == "--source-bytes" && i + 1 < argc) sourceBytesText = argv[++i];
+        else if (argument == "--only-biggest" && i + 1 < argc) detailRows = std::stoul(argv[++i]);
+        else if (argument == "--examples" && i + 1 < argc) exampleRows = std::stoul(argv[++i]);
+        else if (argument == "-h" || argument == "--help") {
+            std::cout << "usage: tmnt_pc_big42_walk_host <turtles.bf> [--out report.json] [--source-sha256 h]\n"
+                         "       [--source-bytes n] [--only-biggest 40] [--examples 40]\n"
+                         "       tmnt_pc_big42_walk_host --self-test   (no game data needed)\n";
+            return 0;
+        } else if (!argument.empty() && argument[0] == '-') {
+            std::cerr << "unknown argument: " << argument << "\n";
+            return 2;
+        } else {
+            archivePath = argument;
+        }
+    }
+    if (selfTest) return runSelfTest();
+    if (archivePath.empty()) {
+        std::cerr << "give an archive to measure, or --self-test, or --help\n";
+        return 2;
+    }
+
+    const int fd = ::open(archivePath.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        std::cerr << "cannot open the archive read-only\n";
+        return 2;
+    }
+    TmntBig42Reader reader;
+    std::string error;
+    if (!reader.openFd(fd, UINT64_MAX, error)) {
+        ::close(fd);
+        std::cerr << "open failed: " << error << "\n";
+        return 1;
+    }
+    ::close(fd);
+    TmntBig42Index index;
+    if (!reader.readIndex(index, error)) {
+        std::cerr << "index failed: " << error << "\n";
+        return 1;
+    }
+
+    Report report;
+    report.sourceSha256 = sourceSha;
+    if (!sourceBytesText.empty()) report.sourceBytes = std::stoull(sourceBytesText);
+    report.entriesListed = static_cast<uint32_t>(index.entries.size());
+    report.entriesValid = index.validDataRanges;
+    for (const auto& entry : index.entries) {
+        const std::string name = fileNameOf(entry.name.empty() ? entry.path : entry.name);
+        if (endsWithBin(name)) ++report.binEntries;
+        if (hasWowInName(name)) ++report.wowEntries;
+        Row row = measureOne(reader, entry);
+        report.add(std::move(row));
+    }
+    const std::string json = report.toJson(detailRows, exampleRows);
+    if (outPath == "-") {
+        std::cout << json;
+    } else {
+        std::ofstream out(outPath, std::ios::binary);
+        out << json;
+        if (!out.good()) {
+            std::cerr << "cannot write " << outPath << "\n";
+            return 1;
+        }
+        std::cerr << "wrote " << json.size() << " bytes of report\n";
+    }
+    // Exit code is a statement about the *archive*, not about the pipeline: 0 when every listed entry has a
+    // validated data range, 3 otherwise, which is the same contract tmnt_pc_big42_probe keeps.
+    return index.entriesComplete && index.validDataRanges == index.entries.size() ? 0 : 3;
+}

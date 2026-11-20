@@ -203,10 +203,53 @@ def check_portability(r, fail):
                 fail(f"{t}: {len(names)} units named but {per[t]['failed']} failed")
 
 
+def check_walk_host(r, fail):
+    """Shape of a `tools/tmnt_pc_big42_walk_host.py` measurement over a real BIG v42 archive.
+
+    This report is the first one whose subject is the *app's* bounds rather than the lift, so the invariants
+    are about the accounting the bounds have to satisfy: every entry the archive lists lands in exactly one
+    stage, no stage can contain more than the `.bin` population that reached it, the ground extracted cannot
+    exceed the triangles it was drawn from, and the ceiling that decides whether an out-of-envelope block is
+    accepted cannot be smaller than the envelope itself. A report that fails these did not measure what the
+    app would have done, which is the only reason to run it on a runner instead of locally.
+    """
+    stages = r.get("stages", {})
+    listed = r.get("entries_listed", 0)
+    bins = r.get("bin_entries", 0)
+    skipped = stages.get("skipped-not-bin", 0)
+    if sum(stages.values()) != listed:
+        fail(f"stages sum to {sum(stages.values())} but the archive listed {listed} entries; every entry "
+             "gets exactly one row, so a difference is an entry that was counted twice or dropped")
+    if bins != listed - skipped:
+        fail(f"{bins} `.bin` entries + {skipped} skipped should account for all {listed} listed entries")
+    if r.get("entries_with_valid_ranges", 0) > listed:
+        fail("more validated data ranges than listed entries")
+    totals = r.get("totals", {})
+    if totals.get("ground_triangles", 0) > totals.get("triangles", 0):
+        fail("the ground set is larger than the geometry it was extracted from")
+    if totals.get("largest_payload_bytes", 0) > totals.get("stored_bytes", 0) and totals.get("stored_bytes", 0):
+        fail("one payload exceeds the sum of all payloads")
+    if len(r.get("levels", [])) > r.get("levels_total", 0):
+        fail(f"{len(r.get('levels', []))} detail rows for {r.get('levels_total', 0)} levels: the detail cap "
+             "is lying about the population it is a sample of")
+    if sum(r.get("rejections", {}).values()) > bins:
+        fail("more rejections than `.bin` entries to reject")
+    bounds = r.get("bounds", {})
+    if bounds and bounds.get("decoder_max_oversized_block_bytes", 0) < bounds.get("decoder_chunk_bytes", 0):
+        fail("the ceiling for an out-of-envelope block is below the envelope, which rejects every block the "
+             "counter exists to report")
+    sha = r.get("source_sha256")
+    if sha and (len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha)):
+        fail(f"source_sha256 is not a lowercase sha256 hex digest ({sha[:12]}…); the report must name the "
+             "bytes it measured or say nothing")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
-                ("units_selected", "per_target", "units_clean_on_every_target"))]
+                ("units_selected", "per_target", "units_clean_on_every_target")),
+               ("pc_big42_walk_host", check_walk_host,
+                ("entries_listed", "stages", "previous_bounds_would_have_rejected"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a

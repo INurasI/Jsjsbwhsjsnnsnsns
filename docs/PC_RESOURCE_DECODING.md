@@ -303,7 +303,79 @@ whether its floor is authored as separate triangles, and whether the accepted
 face set matches the intended walkable surface are all still open, and
 `docs/DEVICE_ACCEPTANCE.md` remains a legacy PS2 record. Walls, ceilings, ramps
 beyond the slope limit, visibility, scripted collision, characters and combat
-are not loaded, and there is no device run of the walk path.
+are not loaded.
+
+### The first device run (2026-11-20), and what it changed
+
+Preview `android-preview-44690240869` (`e564aee`, arm64 debug, 16 092 076 bytes, sha256
+`60957e4b5e509e97b4750a76d33b9915ebee0d496cfe63eaff6fa2dc0c97e17b`) was installed on a TECNO KL4 running
+API 34, and the app's own diagnostics reported this for the walk path:
+
+```text
+PC BIG v42 index inspected: 1855 entries
+PC walkable level: PC walkable level failed: no supported linked PC static geometry was found …
+PC walkable level: Loaded PC walkable level preview from BIG v42 #11: 168 linked objects, 3114 triangles
+                   (784 FileEntries). Up axis read from the level: source Y (passed through)
+                   (44% of face area is horizontal for Y-up, 41% for Z-up; …)
+Native GLES viewer opened / Touch controls hidden / Native viewer closed; last render FPS=120.13821
+PC walkable level: PC walkable level failed: bounded resource decode: PC resource block exceeds the
+                   observed 128 KiB output limit                      (twice)
+PC walkable level: Loaded … #45: 91 linked objects, 10997 triangles (916 FileEntries). Up axis: source
+                   Z-up -> native Y-up (29% for Y-up, 70% for Z-up; …)
+PC walkable level: Loaded … #29: 106 linked objects, 7709 triangles (856 FileEntries). Up axis: source
+                   Z-up -> native Y-up (33% for Y-up, 60% for Z-up; …)
+```
+
+Three things were learned and each changed code in the same round, because a document cannot argue with a
+number:
+
+* **The path executes on hardware.** Three real PC levels were indexed, decoded, assembled into meshes,
+  given a ground set and drawn, with the app reporting ~120 FPS and a clean viewer close. That is the first
+  time any of this ran outside `validate`. It says nothing about whether what was drawn was the level, or
+  whether the body was on the floor — those need pixels, which the log does not contain.
+* **The up-axis measurement picked Z-up on two of three levels with a clear margin** (70 % against 29 %,
+  60 % against 33 %), the third was 44 % against 41 %, which is the ambiguous branch by construction. So
+  the source-Z-up convention the PS2 path already uses is *supported by* real PC geometry, without this
+  document claiming it is established: two clear cases and one tie is not a convention.
+* **A bound was doing the rejecting, not the format.** Two resources died on `decodedBytes > 128 KiB`, a
+  number carried in from a 1,702-resource sample and never compared against the archive. The ceiling is now
+  8 MiB per block, the block is counted and named in the success message
+  (`oversizedBlockCount`), and both materialization budgets moved 16 MiB → 64 MiB so the UI, the reader and
+  the decoder agree. `tools/tmnt_pc_big42_walk_host.cpp` then measures the whole archive with the app's own
+  functions, and the `pc_real_archive` CI job commits the answer as `docs/artifacts/pc_big42_walk_host.json`
+  — including how many of the 1,855 entries still exceed the *new* numbers, which is the measurement that
+  decides whether the budgets are right or whether the resource reader has to stream block by block.
+
+Nothing in this section is gameplay evidence. There is no character, no material assignment proof, no
+walls, ceilings, animation, audio or scripted gameplay, and the body remains a labelled box.
+
+## Trying it on a phone
+
+The first build that contains this path is prerelease `android-preview-44690240869`
+("TMNT Android debug preview 288"), published by run `44690240869` from `e564aee`: an
+arm64 debug APK of 16,092,076 bytes, SHA-256
+`60957e4b5e509e97b4750a76d33b9915ebee0d496cfe63eaff6fa2dc0c97e17b`, with that digest also in
+the release's `tmnt2007-debug-arm64.sha256`. It has been installed on nothing yet, which is
+the gap this section exists to close.
+
+1. Download `app-debug.apk` from that release and install it (`adb install -r app-debug.apk`,
+   or open it in a browser that is allowed to install unknown apps; it is a debug-signed build).
+2. Main menu → **PC BIG v42: выбрать turtles.bf** → the PC game's `turtles.bf`. No folder scan
+   needs to run first, and picking the archive in the OBJ importer will not reach this path.
+3. Tap a `*.bin` row, then **Пройтись по уровню** in the dialog. The report area prints the
+   loader's own verdict and the viewer opens only if it begins
+   `Loaded PC walkable level preview from BIG v42 #`.
+4. In the viewer: the left stick walks, the right stick or a drag orbits the camera, the round
+   button jumps. A gamepad works as well.
+
+The readings, decided before the run rather than after it: a floor you can stand on and walk
+across is the first evidence that the face filter picks the walkable surface of a real level.
+Standing on nothing, or falling immediately, means the measured up axis or the per-cell spawn is
+wrong for that resource, and the two horizontal-area percentages in the printed message are the
+numbers to report. A dialog titled `По полу пройти не удалось` means the decode or the sentinel
+check failed, and its text is the whole report. No outcome here makes this a playable port: the
+body is a labelled box, and materials, walls, ceilings, characters and scripted gameplay are
+not loaded.
 
 ## What this does not prove / next gate
 

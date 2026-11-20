@@ -17,6 +17,11 @@ on:
         required: true
         type: boolean
         default: false
+      pc_pipeline:
+        description: "Run the PC asset pipeline over the real BIG v42 archive on the runner (downloads 757 MB; the archive is never committed)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,7 +66,12 @@ jobs:
       - name: Build arm64-v8a debug APK
         run: |
           set +e
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace > /tmp/build.log 2>&1
+          # The stamp the app shows on its diagnostics screen, so one capture names the exact build.
+          # versionCode tracks the run number: monotonic across previews, which is what `adb install -r`
+          # requires, and it costs nothing because no installed build of this app is upgrade-compatible.
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
+            -Ptmnt.versionCode="${GITHUB_RUN_NUMBER}" > /tmp/build.log 2>&1
           status=$?
           tail -n 160 /tmp/build.log
           if [ "$status" -ne 0 ]; then
@@ -110,7 +120,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
-            --notes "ARM64 Android package. A user-selected PC BIG v42 .bin resource can be decoded in memory for a bounded, untextured static-geometry preview, and the same decode can be walked on: near-horizontal faces become the collision floor, the player spawns on the largest floored area, and the body is a placeholder box. That walk path is host-tested only — it has never been run against a decoded level on a device. No proprietary game assets are exported, embedded, or written elsewhere. World membership, materials/textures, animation, walls, ceilings and scripted gameplay remain unsupported, so this is not a playable port." 2>/tmp/gh-release.err; then
+            --notes "ARM64 Android package. A user-selected PC BIG v42 .bin resource can be decoded in memory for a bounded, untextured static-geometry preview, and the same decode can be walked on: near-horizontal faces become the collision floor, the player spawns on the largest floored area, and the body is a placeholder box. That walk path is host-tested only — it has never been run against a decoded level on a device. No proprietary game assets are exported, embedded, or written elsewhere. World membership, materials/textures, animation, walls, ceilings and scripted gameplay remain unsupported, so this is not a playable port. The app's diagnostics screen reports ${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID} in its version line, which identifies this exact build." 2>/tmp/gh-release.err; then
             msg="$(tr '\n' '|' < /tmp/gh-release.err | tr -d '\r' | sed 's/%/%25/g' | cut -c1-700)"
             echo "::error::gh release create $TAG failed: ${msg:-(gh wrote nothing to stderr; see the asset-count check below)}"
             exit 1
@@ -157,6 +167,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Report whether the artifacts landed
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # `continue-on-error` is why both upload steps above can read as successes while `actions/artifacts`
+          # returns zero rows: the quota error is real and the step conclusion is not. Say the count out loud,
+          # because a missing build log is what forces every later diagnosis to be inferred from annotations.
+          # The release is a different store and is checked by the step that publishes it, not by this one.
+          n="$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.total_count' 2>/dev/null || echo '?')"
+          if [ "$n" = "0" ]; then
+            echo "::warning::this run holds 0 artifacts, so neither /tmp/build.log nor the APK is downloadable from the run page (Actions storage quota). Use the release assets for the APK and treat the absence of a build log as expected, not as a clean build."
+          else
+            echo "artifacts for this run: $n"
+          fi
+
   analyze_drive_archive:
     # Read the user-authorized public link on an ephemeral runner. Only the
     # metadata/prefix report is committed; the 757 MB source is never committed.
@@ -202,6 +228,99 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
+  pc_real_archive:
+    # Measure the shipped pipeline against the user-authorized archive on an ephemeral runner. The 757 MB
+    # source is downloaded, read through pread, and thrown away with the runner; what stays is a JSON report
+    # of *counts*, because every bound in the app so far came from a 1,702-resource sample rather than from
+    # the archive the app actually opens, and that is what turned two real levels into a rejection on a phone.
+    if: (github.event_name == 'workflow_dispatch' && inputs.pc_pipeline) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[pc-pipeline]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # 60 rather than the 30 the other data job uses: this walks every one of the archive's 1,855 index
+    # entries through the real decoder and geometry reader, and no local run has ever timed that, because
+    # no local run has ever had the archive. A timeout that truncates the measurement is worse than a slow job.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the harness from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_walk_host.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/tmnt_pc_big42_walk_host"
+          # The synthetic fixture first: if the measurement path is broken, say so here rather than after a
+          # 757 MB download and an hour of minutes on a report nobody can trust.
+          "$RUNNER_TEMP/tmnt_pc_big42_walk_host" --self-test > /dev/null
+      - name: Measure every resource in the archive
+        run: |
+          set +e
+          "$RUNNER_TEMP/tmnt_pc_big42_walk_host" "$RUNNER_TEMP/turtles.bf" \
+            --out docs/artifacts/pc_big42_walk_host.json \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" \
+            --only-biggest 60 --examples 60
+          status=$?
+          set -e
+          echo "tool exit status: $status (3 means some index entries lack a validated data range)" \
+            >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("docs/artifacts/pc_big42_walk_host.json"))
+          print("### PC asset pipeline over the real archive\n")
+          for key in ("entries_listed", "entries_with_valid_ranges", "bin_entries", "wow_named_entries"):
+              print(f"- {key}: {d[key]}")
+          print(f"- stages: {d['stages']}")
+          print(f"- totals: {d['totals']}")
+          print(f"- previous bounds would have rejected: {d['previous_bounds_would_have_rejected']}")
+          print(f"- axis: {d['axis_choices']} {d['axis']}")
+          print(f"- ground: {d['ground']}")
+          print("- rejections:")
+          for kind, count in sorted(d["rejections"].items(), key=lambda kv: -kv[1])[:12]:
+              print(f"  - {count} x `{kind}`")
+          print(f"- levels with detail rows: {d['levels_total']}")
+          PY
+          # 3 is a statement about the archive's index, not a failure of this job: the report is still the
+          # measurement of what the app can do with it. Anything else stops the commit.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
+            echo "::error::the pipeline harness exited $status; no report was committed"
+            exit 1
+          fi
+      - name: Commit the measurement report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_walk_host.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Measure the shipped PC pipeline against the real BIG v42 archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "committed docs/artifacts/pc_big42_walk_host.json"
+          else
+            echo "the report is unchanged; nothing to commit"
+          fi
+
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -239,6 +358,28 @@ jobs:
             app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
             app/src/main/cpp/vendor/lzokay/lzokay.cpp -o /tmp/tmnt_pc_material_probe
           /tmp/tmnt_pc_material_probe --help
+
+      - name: Build and self-test the PC asset pipeline harness
+        # No archive is available here, so this checks the measurement path end to end on a synthetic BIG
+        # v42 fixture the tool writes itself: index parse, payload read, decoder bounds, geometry assembly,
+        # up-axis assessment and ground extraction, then the JSON it would commit. The real-archive run is the
+        # `pc_real_archive` job; this step is what keeps that job from being the only thing exercising it.
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_walk_host.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o /tmp/tmnt_pc_big42_walk_host
+          /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 2, d['stages']; assert d['totals']['oversized_blocks'] == 1, d['totals']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
 
       - name: Run Python archive reader tests
         run: |

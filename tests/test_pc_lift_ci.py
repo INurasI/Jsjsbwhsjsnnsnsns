@@ -179,6 +179,28 @@ class WorkflowCoverageTests(unittest.TestCase):
             self.assertTrue((TESTS / "host_stubs" / header).exists(),
                             f"tests/host_stubs/{header} is what makes that check compile; it is gone")
 
+    def test_the_real_archive_harness_is_built_and_its_measurement_job_exists(self):
+        if not self.CI.exists():
+            self.skipTest("no workflow in this checkout")
+        workflow = self.CI.read_text()
+        # Two guarantees, and the first is deliberately about `validate` rather than "somewhere in CI": the
+        # harness is the only thing that measures the app's own bounds against the real archive, the archive
+        # is not in the repository, and a tool that no push builds rots until the one job that needs it
+        # spends fifteen minutes of runner time discovering the compile error after downloading 757 MB.
+        # So the rule is the same pair used for the native tests — build it, then run that exact binary:
+        # a `-c` compile with no run line, or a run line for a path nothing built, both fail here.
+        pair = re.search(r"-o (/tmp/\S*walk_host)\b[\s\S]{0,240}?\1 --self-test", workflow)
+        self.assertIsNotNone(pair, "validate does not build and run tools/tmnt_pc_big42_walk_host.cpp; the "
+                                   "harness that measures the archive has to be exercised by a push that "
+                                   "needs no archive at all")
+        # and the pair has to name the file that is actually in the tree, or a rename on one side only is
+        # caught by CI's compiler and not by anything here
+        source = REPO / "tools" / "tmnt_pc_big42_walk_host.cpp"
+        self.assertTrue(source.exists(), "the harness source this check is written against is gone")
+        self.assertIn(source.name, workflow, "the workflow no longer builds the harness source by name")
+        self.assertIn("--out docs/artifacts/pc_big42_walk_host.json", workflow,
+                      "the pc_real_archive job no longer writes the report the documents would quote, so "
+                      "the bounds in PC_RESOURCE_DECODING.md have no committed measurement behind them")
     def test_the_apk_publish_step_reports_its_own_failure(self):
         if not self.CI.exists():
             self.skipTest("no workflow in this checkout")

@@ -12,8 +12,19 @@ android {
         applicationId = "com.tmnt2007.port"
         minSdk = 29 // Android 10+ like reSOT baseline — Vulkan 1.0
         targetSdk = 34
-        versionCode = 19
-        versionName = "0.10.0-pc-static-geometry-preview"
+        // Build identity a screenshot can carry. `versionCode` stays the app's own counter — it must only
+        // ever increase for `adb install -r` — while `versionName` gains the commit and run id when Gradle
+        // is invoked with them. Three published previews all reported
+        // `0.10.0-pc-static-geometry-preview (19)`, so the honest answer to "is the APK in my hand the one
+        // you meant?" was "go compare release pages"; the diagnostics screen now prints the label itself.
+        // Floored at the checked-in counter, so a runner whose id happens to be smaller than what a device
+        // already has cannot produce an APK that `adb install -r` refuses; the label carries the identity
+        // either way, and only the counter has to increase.
+        versionCode = maxOf(19, (findProperty("tmnt.versionCode") as? String)?.toIntOrNull() ?: 19)
+        versionName = (findProperty("tmnt.buildLabel") as? String)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "0.10.0-pc-static-geometry-preview+$it" }
+            ?: "0.10.0-pc-static-geometry-preview"
         ndk {
             // Task талабы: arm64-v8a native
             abiFilters += "arm64-v8a"
