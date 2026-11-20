@@ -422,6 +422,22 @@ def check_walk_host(r, fail):
                 fail(f"`{shape}` is listed with {detail.get('levels')} levels")
             if detail.get("gao_records_version13", 0) > detail.get("gao_records", 0):
                 fail(f"`{shape}` reports more version-13 GAO records than GAO records")
+    # Schema 9: the reject-cause census. Each row carries its per-cause counts and the parse-failure count
+    # they belong to; the report aggregates both over the same rows. The rule is what keeps the census from
+    # becoming decoration: causes fire only for parse-stage rejections, so they cannot exceed
+    # 7 per parse failure, and parse failures cannot exceed the rejections they are a part of.
+    census = r.get("geometry_reject_causes")
+    if census:
+        causes = census.get("causes", {})
+        if len(causes) != 7:
+            fail(f"geometry_reject_causes lists {len(causes)} causes; the reader has seven, and an empty or "
+                 "partial bucket list is how a census hides the class that should have been printed")
+        pf = census.get("parse_failures", 0)
+        if not (0 <= sum(causes.values()) <= 7 * pf):
+            fail(f"{sum(causes.values())} cause counts against {pf} parse failures: each failure sets one to "
+                 "seven bits, nothing more")
+        if pf > census.get("rejected_geometry_records_total", 0):
+            fail("parse failures exceed the rejections they are a stage of")
     # The grounded baseline and the palette measurement, both added so the refused-population finding has
     # something to be compared against and the texture claim has bytes behind it.
     grounded = r.get("grounded_record_types", {})
@@ -450,6 +466,23 @@ def check_walk_host(r, fail):
 
 
 def check_levels_manifest(m, fail):
+    # Each refused or grounded row carries the cause census it measured. A row may have lost `rows - k`
+    # records to other stages, so the invariant per row is: causes between one and seven per parse failure,
+    # none without one, and parse failures never exceeding the row's total rejections.
+    for section in ("levels", "refused"):
+        for row in m.get(section, []):
+            causes = row.get("geometry_reject_causes")
+            if causes is None:
+                continue
+            if len(causes) != 7:
+                fail(f"row {row.get('name')}: {len(causes)} cause counts, not seven")
+                continue
+            pf = row.get("geometry_parse_failures", 0)
+            if not (0 <= sum(causes) <= 7 * pf):
+                fail(f"row {row.get('name')}: {sum(causes)} causes against {pf} parse failures")
+            if pf > row.get("rejected_geometry_records", 0):
+                fail(f"row {row.get('name')}: {pf} parse failures exceed the {row.get('rejected_geometry_records', 0)} "
+                     "rejections they are a stage of")
     """Shape of the level manifest the app's picker is generated from.
 
     The same walk writes the manifest and the report, so the manifest can only be wrong by disagreeing with

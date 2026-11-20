@@ -12,6 +12,20 @@ struct TmntPcGeometryDiagnostics {
     uint32_t sourceVertexCount = 0;
     uint32_t sourceTriangleCount = 0;
     size_t opaqueTailBytes = 0;
+    // Which header condition refused the parse, as a bitmask, set before the failure and preserved through
+    // the zeroing that `fail` otherwise performs on these diagnostics. This exists so "the reader refused
+    // this record" decomposes into "which of the static-subset conditions fired" without the caller
+    // re-deriving the format from copies of the reader's comparisons: the bits below are the reader's own
+    // checks, and a relaxed condition must drop its bit here in the same breath as it relaxes the parse.
+    uint32_t headerRejectCauses = 0;
+    static constexpr uint32_t kCauseHeaderTooShort = 1u << 0;
+    static constexpr uint32_t kCauseTypeOrRevision = 1u << 1;
+    static constexpr uint32_t kCauseVertexCount = 1u << 2;
+    static constexpr uint32_t kCauseColors = 1u << 3;
+    static constexpr uint32_t kCauseUvCount = 1u << 4;
+    static constexpr uint32_t kCauseGroupCount = 1u << 5;
+    static constexpr uint32_t kCauseMetadata = 1u << 6;
+    static constexpr uint32_t kCauseCount = 7;
 };
 
 /**

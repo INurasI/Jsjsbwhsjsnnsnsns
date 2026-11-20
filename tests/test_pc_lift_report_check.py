@@ -439,7 +439,7 @@ class InvariantTests(unittest.TestCase):
 
     def test_a_consistent_naming_block_is_accepted(self):
         def m(d):
-            d["schema"] = 8
+            d["schema"] = 9
             d["geometry_naming"] = {"levels_refused": 3, "levels_with_unnamed_geometry_records": 1,
                                     "refused_levels_geometry_records_here": 9,
                                     "refused_levels_geometry_records_named": 2}
@@ -477,7 +477,7 @@ class InvariantTests(unittest.TestCase):
         just loud.
         """
         def m(d):
-            d["schema"] = 8
+            d["schema"] = 9
             d["geometry_naming"] = {"levels_refused": 5, "levels_with_unnamed_geometry_records": 2,
                                     "refused_levels_geometry_records_here": 9,
                                     "refused_levels_geometry_records_named": 4}
@@ -522,7 +522,7 @@ class InvariantTests(unittest.TestCase):
     def palette_block(self, mutate=None):
         """A grounded baseline and a palette measurement that add up; the control asserts that first."""
         def m(d):
-            d["schema"] = 8
+            d["schema"] = 9
             ground = d.get("stages", {}).get("ground", 0)   # the report's own count: stages must keep summing
             d["grounded_record_types"] = {"record_types_are_top_eight_samples": True, "levels": ground,
                                          "gao_records": 12, "record_types": {"1": 9}, "gao_versions": {"13": 12}}
@@ -541,6 +541,40 @@ class InvariantTests(unittest.TestCase):
     def test_a_consistent_palette_block_is_accepted(self):
         _, seen = self.palette_block()
         self.assertEqual(seen, [], seen)
+
+    def census_block(self, mutate=None):
+        """A schema-9 walk report with a consistent cause census; the control asserts the checker passes it."""
+        def m(d):
+            d["schema"] = 9
+            d["geometry_reject_causes"] = {"parse_failures": 4, "rejected_geometry_records_total": 5,
+                                          "causes": {k: 1 for k in ("header_too_short", "type_or_revision",
+                                                                    "vertex_count", "colors", "uv_count",
+                                                                    "group_count", "metadata")}}
+            if mutate:
+                mutate(d)
+        self.mutate("pc_big42_walk_host.json", m)
+        d = json.loads((self.td / "artifacts/pc_big42_walk_host.json").read_text())
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        return d, seen
+
+    def test_a_consistent_cause_census_is_accepted(self):
+        _, seen = self.census_block()
+        self.assertEqual(seen, [], seen)
+
+    def test_causes_cannot_fire_without_a_parse_failure_behind_them(self):
+        _, seen = self.census_block(lambda d: d["geometry_reject_causes"].update({"parse_failures": 0}))
+        self.assertTrue(any("parse failures" in s for s in seen), seen)
+
+    def test_a_census_with_six_buckets_is_incomplete_not_concise(self):
+        _, seen = self.census_block(lambda d: d["geometry_reject_causes"]["causes"].pop("metadata"))
+        self.assertTrue(any("seven" in s for s in seen), seen)
+
+    def test_the_denominator_of_a_stage_is_the_stage(self):
+        _, seen = self.census_block(
+            lambda d: d["geometry_reject_causes"].update({"parse_failures": 9,
+                                                          "rejected_geometry_records_total": 2}))
+        self.assertTrue(any("stage" in s for s in seen), seen)
 
     def test_a_baseline_must_cover_every_grounded_level(self):
         _, seen = self.palette_block(

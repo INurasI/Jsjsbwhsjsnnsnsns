@@ -108,6 +108,42 @@ static void testGeometry() {
     bytes[4] = 12;
     assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
     assert(mesh.vertices.empty());
+    // The refusal decomposes into the reader's own header conditions: revision 12 sets exactly the bit
+    // this reader calls type-or-revision, because the census the walk reports is only as honest as this
+    // classification.
+    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseTypeOrRevision);
+
+    bytes = geometryPayload();
+    set32(bytes, 36, 7u);  // metadata: not zero
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseMetadata);
+
+    bytes = geometryPayload();
+    set32(bytes, 24, 1u);  // hasColors
+    set32(bytes, 32, 0u);  // groupCount: zero
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses ==
+           (TmntPcGeometryDiagnostics::kCauseColors | TmntPcGeometryDiagnostics::kCauseGroupCount));
+
+    // The shape the device-captured actor geometry shows: a 0xF0CEFACE word exactly where the reader
+    // reads groupCount, and 1 exactly where it reads metadata. Pinning the pair here is what lets the
+    // archive-wide census speak about actors without anyone re-reading the capture.
+    bytes = geometryPayload();
+    set32(bytes, 32, 0xF0CEFACEu);
+    set32(bytes, 36, 1u);
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses ==
+           (TmntPcGeometryDiagnostics::kCauseGroupCount | TmntPcGeometryDiagnostics::kCauseMetadata));
+
+    // A refusal after the header stage carries no cause bits — the census measures its own stage only —
+    // and a success after a refusal must not inherit the refusal's bits.
+    bytes = geometryPayload();
+    bytes.resize(127);
+    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses == 0);
+    bytes = geometryPayload();
+    assert(reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
+    assert(diagnostics.headerRejectCauses == 0);
 
     bytes = geometryPayload();
     bytes[112] = 3; // first position index equals vertexCount

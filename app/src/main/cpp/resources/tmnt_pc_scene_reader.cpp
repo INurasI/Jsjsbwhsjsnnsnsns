@@ -369,6 +369,11 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             if (!geometryReader.parse(geometryBytes, geometryBytesCount,
                                       sourceMesh, geometryDiagnostics, geometryError)) {
                 ++diagnostics.rejectedGeometry;
+                ++diagnostics.geometryParseFailures;
+                for (uint32_t bit = 0; bit < 8; ++bit) {
+                    if (geometryDiagnostics.headerRejectCauses & (1u << bit))
+                        ++diagnostics.rejectedGeometryCauses[bit];
+                }
                 continue;
             }
             if (materialEntry &&

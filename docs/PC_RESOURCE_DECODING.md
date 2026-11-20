@@ -626,6 +626,28 @@ this:
     failed because the walk job `cp`'d the manifest into `app/src/main/assets/` but staged only `docs/artifacts`
     for commit, so the tree carried an asset one generation behind the artifact it claims to copy. The asset
     path is staged now, and the test is what makes the two stay together.
+* **Why the actor layer is a census question now, not a dump question** (schema 9). The one real actor
+  resource ever captured byte-for-byte (`ACT_Enemy_BlackGator`, from a device dump) carries 79 `".gao"`
+  records of its own, 77 of them version 13, and 73 of its 75 type-1 records are linked by those GAOs —
+  the actor is assembled by the same mechanism a level is, and what refuses it is the geometry reader's
+  header stage, not the absence of a format. The reader's combined refusal is now decomposed: every header
+  condition is a named bit in `TmntPcGeometryDiagnostics` (surviving the diagnostic reset that `fail`
+  performs), the scene reader counts per-bit and counts parse-stage rejections separately from the later
+  stages that also raise `rejectedGeometry`, and the walk carries the seven buckets per row and in two
+  archive-wide totals (main pass, link pass). of the 75 type-1 records, 70 fire exactly `group_count | metadata`, 3 add `colors` to those two, and
+  2 carry foreign revisions (331 and 445) — and what fires the first pair is that the word `0xF0CEFACE`
+  sits exactly where the reader reads `groupCount` and a 1 exactly where it reads `metadata`. One reading
+  is that actor headers carry a word level headers do not, shifting every field after it; the census
+  over all resources is what tells that apart from "these fields really are refused", because under
+  the shifted-word reading `group_count` rejections would form a broad population whose `metadata`
+  partners are all 1, while a genuine refusal would show varied values in both.
+  The fixture walks the end-to-end path (`--self-test` refuses an external
+  metadata-7 geometry and pins the exact emitted block), `tests/test_tmnt_pc_geometry_reader.cpp` pins
+  the bit classification including the captured pair, and the checker rejects a census whose buckets do
+  not add up to its denominator or whose report total is not the sum of the rows it aggregates.
+  No reader rule changed: the relaxation the census might justify is a decision, and this turn commits
+  only the instrument.
+
 * **The refused levels are judged on their records, not their names** (introduced at schema 7 of the walk). The
   tool's own pass over each FileEntry stream now emits `record_types` — the eight commonest payload types in
   that resource — and `gao_versions`, the version word of every `".gao"` record it holds, whether or not the

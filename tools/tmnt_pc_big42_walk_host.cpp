@@ -160,6 +160,13 @@ struct Row {
     // row copied `sceneStats.renderedObjects` (expansion accepted). The 0-sum and "linked objects, no
     // triangle inside the bounds" were both true, about different things.
     size_t renderedObjects = 0;
+    // Rejections at the geometry stage, decomposed by the reader's own header conditions (index =
+    // TmntPcGeometryDiagnostics' kCause* order). In the actor capture the 0xF0CEFACE word sits exactly where
+    // the reader reads groupCount and the word after it exactly where it reads metadata; whether that means
+    // "the actor header carries one more word" or "these fields really are refused" is decided by which
+    // cause bits dominate across the archive, and that census is what these counters carry.
+    uint64_t geometryParseFailures = 0;
+    uint64_t geometryRejectCauses[7] = {0, 0, 0, 0, 0, 0, 0};
     size_t rejectedGeometry = 0;
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
@@ -257,6 +264,11 @@ std::string rowJson(const Row& row) {
       << ", \"linked_objects\": " << row.linkedObjects
       << ", \"rendered_objects\": " << row.renderedObjects
       << ", \"rejected_geometry_records\": " << row.rejectedGeometry
+      << ", \"geometry_parse_failures\": " << row.geometryParseFailures
+      << ", \"geometry_reject_causes\": [" << row.geometryRejectCauses[0] << ", " << row.geometryRejectCauses[1]
+      << ", " << row.geometryRejectCauses[2] << ", " << row.geometryRejectCauses[3] << ", "
+      << row.geometryRejectCauses[4] << ", " << row.geometryRejectCauses[5] << ", "
+      << row.geometryRejectCauses[6] << "]"
       << ", \"triangles\": " << row.triangles
       << ", \"ground_triangles\": " << row.groundTriangles
       << ", \"skipped_non_walkable\": " << row.skippedNonWalkable
@@ -458,6 +470,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryRecordsHere = sceneStats.geometryRecordsHere;
     row.geometryRecordsNamedHere = sceneStats.geometryRecordsNamedHere;
     row.rejectedGeometry = sceneStats.rejectedGeometry;
+    row.geometryParseFailures = sceneStats.geometryParseFailures;
+    for (uint32_t i = 0; i < 7; ++i) row.geometryRejectCauses[i] = sceneStats.rejectedGeometryCauses[i];
     measurePalette(mesh, row.palette);
     row.triangles = sceneStats.triangles;
     if (!geometryOk) {
@@ -531,6 +545,11 @@ struct Report {
     uint64_t groundedGaoRecords = 0;
     uint64_t groundedLevels = 0;
     Row::PaletteStats paletteTotals;
+    uint64_t causeTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t causeParseFailures = 0;
+    uint64_t causeRejectedTotal = 0;
+    uint64_t linkCauseTotals[7] = {0, 0, 0, 0, 0, 0, 0};
+    uint64_t linkCauseParseFailures = 0;
     uint32_t refusedLevelRows = 0;
     uint32_t levelsWithUnnamedGeometry = 0;
     uint64_t refusedLevelGeometryRecordsHere = 0;
@@ -592,6 +611,8 @@ struct Report {
     // the archive, an ambiguous one means the archive does not choose, an unusable resource means the read is
     // what failed.
     void addLinkSample(const Row& row, const TmntPcCrossResourceLinker::Stats& stats) {
+        for (uint32_t i = 0; i < 7; ++i) linkCauseTotals[i] += row.geometryRejectCauses[i];
+        linkCauseParseFailures += row.geometryParseFailures;
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
@@ -635,6 +656,9 @@ struct Report {
         maxGround = std::max<uint64_t>(maxGround, row.groundTriangles);
         maxBlockBytes = std::max<uint64_t>(maxBlockBytes, row.largestBlockBytes);
         maxStoredBlockBytes = std::max<uint64_t>(maxStoredBlockBytes, row.largestStoredBlockBytes);
+        for (uint32_t i = 0; i < 7; ++i) causeTotals[i] += row.geometryRejectCauses[i];
+        causeParseFailures += row.geometryParseFailures;
+        causeRejectedTotal += row.rejectedGeometry;
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -771,7 +795,7 @@ struct Report {
         // Schema 4 counted the two shapes of cross-resource refusal separately, 5 added the recovery
         // candidate and the determinacy test that refuted it, and 6 added `geometry_naming` plus the
         // per-row record counts, which is the evidence the naming question still lacked.
-        o << "  \"schema\": 8,\n";
+        o << "  \"schema\": 9,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -847,6 +871,20 @@ struct Report {
           << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
           << refusedLevelRowsWithDuplicateGeometryKeys << ", \"max_duplicate_geometry_keys_in_one_resource\": "
           << maxDuplicateTypedKeys << "},\n";
+        {
+            static const char* const causeNames[7] = {"header_too_short", "type_or_revision", "vertex_count",
+                                                      "colors", "uv_count", "group_count", "metadata"};
+            o << "  \"geometry_reject_causes\": { \"parse_failures\": " << causeParseFailures
+              << ", \"rejected_geometry_records_total\": " << causeRejectedTotal << ", \"causes\": { ";
+            for (uint32_t i = 0; i < 7; ++i)
+                o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << causeTotals[i];
+            o << " } },\n";
+            o << "  \"link_pass_reject_causes\": { \"parse_failures\": " << linkCauseParseFailures
+              << ", \"causes\": { ";
+            for (uint32_t i = 0; i < 7; ++i)
+                o << (i ? ", " : "") << '"' << causeNames[i] << "\": " << linkCauseTotals[i];
+            o << " } },\n";
+        }
         o << "  \"grounded_record_types\": { \"record_types_are_top_eight_samples\": true, "
                    "\"levels\": " << groundedLevels << ", \"gao_records\": " << groundedGaoRecords
           << ", \"record_types\": { ";
@@ -1053,6 +1091,11 @@ struct Report {
               << ", \"linked_objects\": " << row.linkedObjects
       << ", \"rendered_objects\": " << row.renderedObjects
               << ", \"rejected_geometry_records\": " << row.rejectedGeometry
+              << ", \"geometry_parse_failures\": " << row.geometryParseFailures
+              << ", \"geometry_reject_causes\": [" << row.geometryRejectCauses[0] << ", " << row.geometryRejectCauses[1]
+              << ", " << row.geometryRejectCauses[2] << ", " << row.geometryRejectCauses[3] << ", "
+              << row.geometryRejectCauses[4] << ", " << row.geometryRejectCauses[5] << ", "
+              << row.geometryRejectCauses[6] << "]"
               << ", \"stored_bytes\": " << row.storedBytes
               << "}";
         }
@@ -1322,7 +1365,7 @@ std::filesystem::path writeSyntheticArchive(const std::filesystem::path& directo
 
 // Copied from the scene reader's own test, because the fixture has to hand the real readers bytes they
 // genuinely parse: a self-test that recovers a level from a payload no reader would accept proves nothing.
-std::vector<uint8_t> selfTestGeometryPayload() {
+std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0) {
     std::vector<uint8_t> out;
     auto put = [&out](uint32_t value) {
         for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
@@ -1336,7 +1379,7 @@ std::vector<uint8_t> selfTestGeometryPayload() {
         std::memcpy(&bits, &value, sizeof bits);
         put(bits);
     };
-    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, 1, 0};
+    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, 1, metadata};
     for (uint32_t value : header) put(value);
     put(0);  // no serialized normals
     const float positions[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
@@ -1430,6 +1473,10 @@ int runSelfTest() {
         // unresolvable, which is what lets it reach the resolver at all — a GAO whose material link is zero is
         // skipped before any lookup, and the self-test found that by failing.
         appendEntry(0x1000u, selfTestGaoPayload(0x1003u, 0x2000u));
+        // A second GAO in the same resource, asking for a geometry that exists elsewhere in the archive
+        // under a key whose record the reader refuses at the header stage for exactly one cause bit
+        // (metadata). Without this the cause census would be a data path no --self-test walks.
+        appendEntry(0x1009u, selfTestGaoPayload(0x1005u, 0x2000u));
         std::vector<uint8_t> geometryRecord(16, 0);
         geometryRecord[0] = 1;  // TmntPcGeometryReader::kPayloadType
         appendEntry(0x1001u, geometryRecord);
@@ -1469,8 +1516,25 @@ int runSelfTest() {
         put(0xeeffc099u);
         put(0x1004u);
         linkTargetChain.insert(linkTargetChain.end(), otherTypeRecord.begin(), otherTypeRecord.end());
+
     }
     entries.emplace_back("link_target.bin", wrapResource(linkTargetChain));
+    // The key the second GAO asks for: a real geometry record whose metadata word is not zero, so the retried
+    // level resolves it, reaches the reader's parse and is refused for exactly one named cause. It lives in
+    // its own file so `link_target.bin` keeps the "exactly one geometry record per holder" property the
+    // candidate-rule counts below pin.
+    std::vector<uint8_t> refusedTargetChain;
+    {
+        auto put = [&refusedTargetChain](uint32_t v) {
+            for (int i = 0; i < 4; ++i) refusedTargetChain.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        const std::vector<uint8_t> refusedPayload = selfTestGeometryPayload(7);
+        put(static_cast<uint32_t>(refusedPayload.size()));
+        put(0xeeffc099u);
+        put(0x1005u);
+        refusedTargetChain.insert(refusedTargetChain.end(), refusedPayload.begin(), refusedPayload.end());
+    }
+    entries.emplace_back("refused_target.bin", wrapResource(refusedTargetChain));
     // A second refused level, asking for 0x1004. Its own stream has the GAO and nothing else, so the only
     // answer the archive gives is "one resource holds that key, and it keeps its geometry under another key".
     std::vector<uint8_t> fileLinkChain;
@@ -1512,17 +1576,18 @@ int runSelfTest() {
     runLinkPass(reader, index, report);
 
     // What the fixture guarantees, in the order a reader would ask: the archive was parsed at all, the
-    // extension filter kept six of seven, and each of them landed where its bytes said it should.
-    REQUIRE(report.entriesListed == 8);
-    REQUIRE(report.entriesValid == 8);
-    REQUIRE(report.binEntries == 7);
+    // extension filter dropped exactly the one non-.bin entry, and each survivor landed where its bytes
+    // said it should.
+    REQUIRE(report.entriesListed == 9);
+    REQUIRE(report.entriesValid == 9);
+    REQUIRE(report.binEntries == 8);
     REQUIRE(report.stages["skipped-not-bin"] == 1);
-    REQUIRE(report.stages["geometry"] == 6);
+    REQUIRE(report.stages["geometry"] == 7);
     REQUIRE(report.stages["decode"] == 1);
     // `_wow` naming is what separates a level the reader cannot assemble from a resource that was never a
     // level, so the per-stage split has to be measured here rather than inferred by whoever reads the report
     REQUIRE(report.stageWow["geometry"] == 4);
-    REQUIRE(report.stageOther["geometry"] == 2);
+    REQUIRE(report.stageOther["geometry"] == 3);
     // the multiplicity tally is the point of the new entry: two records under one key and the geometry type
     REQUIRE(report.rowsWithDuplicateGeometryKeys == 1);
     REQUIRE(report.maxDuplicateTypedKeys == 1);
@@ -1534,7 +1599,7 @@ int runSelfTest() {
     // The shared-key level no longer refuses for want of a GAO: it has one now, and what it lacks is the
     // geometry record the GAO names, which is the 284-row bucket's shape.
     REQUIRE(report.refusalShapes["level: version-13 GAOs whose geometry key has no single geometry record here"] == 2);
-    REQUIRE(report.refusalShapes["not a level: FileEntry chain without a version-13 GAO"] == 1);
+    REQUIRE(report.refusalShapes["not a level: FileEntry chain without a version-13 GAO"] == 2);
     REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.refusalShapes["not a level: no FileEntry chain in the decoded stream"] == 1);
     // The pass itself: the refused level is walked again against the whole archive, its link resolves out of
@@ -1543,15 +1608,15 @@ int runSelfTest() {
     REQUIRE(report.linkLevelsAttempted == 2);
     REQUIRE(report.linkLevelsAssembled == 1);
     REQUIRE(report.linkLevelsGrounded == 1);
-    REQUIRE(report.linkRecordsResolved == 1);
+    REQUIRE(report.linkRecordsResolved == 2);
     REQUIRE(report.linkRecordsRefused == 1);
-    REQUIRE(report.linkBytes == static_cast<uint64_t>(selfTestGeometryPayload().size()));
+    REQUIRE(report.linkBytes == 2ull * selfTestGeometryPayload().size());
     REQUIRE(report.linkHolderLacksType == 1);
     REQUIRE(report.linkTypeUnderAnotherKey == 1);
     // the fixture's holder keeps exactly one geometry record, which is the case a rule could take without
     // choosing; a real archive where this is smaller than the count above would need a selection rule first
     REQUIRE(report.linkTypeUniqueInHolder == 1);
-    REQUIRE(report.linkResourcesRead == 2);
+    REQUIRE(report.linkResourcesRead == 3);
     REQUIRE(report.linkKeysAbsent == 0);
     REQUIRE(report.linkKeysAmbiguous == 0);
     // neither of the resolver's two per-level caps bound anything on the fixture, which is the property the
@@ -1564,7 +1629,7 @@ int runSelfTest() {
     // the file-link candidate, measured per level: the first level recovers on the spot, the second is the
     // shape a rule that follows a link to a file rather than to a record would take
     REQUIRE(report.linkLevelsRecoverableByFileLink == 1);
-    REQUIRE(report.linkMapKeys == 6);
+    REQUIRE(report.linkMapKeys == 8); // 0x1009: the second GAO's own key joins the map too
     REQUIRE(report.linkMapAmbiguousKeys == 0);
     REQUIRE(report.linkMapRefusedResources == 4);
     REQUIRE(report.linkRows.size() == 2);
@@ -1577,7 +1642,7 @@ int runSelfTest() {
     // expected total is read off the fixture's own sizes rather than typed out
     REQUIRE(report.totalDecoded == static_cast<uint64_t>(nineMebibytes) + oversized + 4u +
                                        sharedKeyChain.size() + linkTargetChain.size() +
-                                       fileLinkChain.size());
+                                       fileLinkChain.size() + refusedTargetChain.size());
     REQUIRE(report.refusalShapes["level: no FileEntry chain in the decoded stream"] == 2);
     REQUIRE(report.totalOversized == 2);
     REQUIRE(report.neededOversizedBlocks == 2);
@@ -1594,7 +1659,7 @@ int runSelfTest() {
     }
     // the decoded sum is asserted above, next to `maxDecoded`; the stored sum is derived from the fixture
     REQUIRE(report.totalStored == expectedStored);
-    REQUIRE(report.binEntries == 7 && report.wowEntries == 4);
+    REQUIRE(report.binEntries == 8 && report.wowEntries == 4);
     REQUIRE(report.oldStoredCapBlocked == 0);
     const Row* over = nullptr;
     const Row* nine = nullptr;
@@ -1625,7 +1690,20 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 8") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 9") != std::string::npos);
+    // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
+    // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
+    REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")
+            != std::string::npos);
+    REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0, "
+                       "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
+                       "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 0 } }")
+            != std::string::npos);
+    // The link pass is where the corrupt external record is refused: one parse failure, one named cause.
+    REQUIRE(json.find("\"link_pass_reject_causes\": { \"parse_failures\": 1, "
+                       "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
+                       "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 1 } }")
+            != std::string::npos);
     // Both counters present as distinct JSON fields, because conflating them in one field is the whole
     // reason schema 8 exists.
     REQUIRE(json.find("\"linked_objects\": ") != std::string::npos);
@@ -1634,7 +1712,7 @@ int runSelfTest() {
     // against the fixture the assembler itself reads: two GAO records, both version 13, three geometry
     // records, and one bucket whose members hold nothing at all — present rather than absent.
     REQUIRE(json.find("\"refused_record_types\"") != std::string::npos);
-    REQUIRE(json.find("\"levels\": 2, \"gao_records\": 2, \"gao_records_version13\": 2") != std::string::npos);
+    REQUIRE(json.find("\"levels\": 2, \"gao_records\": 3, \"gao_records_version13\": 3") != std::string::npos);
     REQUIRE(json.find("\"levels\": 2, \"gao_records\": 0, \"gao_records_version13\": 0, \"record_types\": {}")
             != std::string::npos);
     REQUIRE(report.refusedLevelsByShape["no FileEntry chain in the decoded stream"] == 2);

@@ -63,16 +63,23 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     error.clear();
     const auto fail = [&](const char* message) {
         out = ObjMesh{};
+        const uint32_t causes = diagnostics.headerRejectCauses;  // the refusal's cause survives the reset
         diagnostics = TmntPcGeometryDiagnostics{};
+        diagnostics.headerRejectCauses = causes;
         error = message;
         return false;
     };
-    if (!data || size < 44) return fail("PC geometry is shorter than its revision-13 header");
+    if (!data || size < 44) {
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseHeaderTooShort;
+        return fail("PC geometry is shorter than its revision-13 header");
+    }
 
     const uint32_t payloadType = readLe32(data);
     const uint32_t revision = readLe32(data + 4);
-    if (payloadType != kPayloadType || revision != kRevision)
+    if (payloadType != kPayloadType || revision != kRevision) {
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseTypeOrRevision;
         return fail("unsupported PC geometry payload type or revision");
+    }
 
     const uint32_t vertexCount = readLe32(data + 16);
     const uint32_t colorCount = readLe32(data + 20);
@@ -80,9 +87,17 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
     const uint32_t uvCount = readLe32(data + 28);
     const uint32_t groupCount = readLe32(data + 32);
     const uint32_t metadata = readLe32(data + 36);
-    if (vertexCount == 0 || vertexCount > kMaxVertices ||
-        colorCount > vertexCount || hasColors != 0 || uvCount > kMaxVertices ||
-        groupCount == 0 || groupCount > kMaxGroups || metadata != 0)
+    if (vertexCount == 0 || vertexCount > kMaxVertices)
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseVertexCount;
+    if (colorCount > vertexCount || hasColors != 0)
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseColors;
+    if (uvCount > kMaxVertices)
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseUvCount;
+    if (groupCount == 0 || groupCount > kMaxGroups)
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseGroupCount;
+    if (metadata != 0)
+        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseMetadata;
+    if (diagnostics.headerRejectCauses != 0)
         return fail("PC geometry counts or optional sections are outside the supported static subset");
 
     size_t offset = 40;

@@ -45,6 +45,16 @@ struct TmntPcSceneDiagnostics {
     uint64_t retainedTextureIndexBytes = 0;
     size_t renderedObjects = 0;
     size_t rejectedGeometry = 0;
+    // `rejectedGeometry` by the geometry reader's own header conditions (index into
+    // TmntPcGeometryDiagnostics' cause bits), so a level whose links all die at one check is distinguishable
+    // from one whose links die at many — and the reader keeps a single source of truth for what refuses.
+    // Records refused before the header stage (no parse failure, empty or oversized expansion) are counted
+    // in rejectedGeometry but not here; the difference between the two totals is that stage, not a loss.
+    size_t rejectedGeometryCauses[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    // Rejections at the geometry-read stage of the pipeline, as opposed to the two later stages that also
+    // raise `rejectedGeometry` (empty vertex stream, expansion refusal). Cause bits exist only for this
+    // stage, so this is the denominator they belong to.
+    size_t geometryParseFailures = 0;
     uint64_t triangles = 0;
     uint64_t geometryOpaqueTailBytes = 0;
     /// Links resolved through the external source rather than the resource's own stream, and the refusals
