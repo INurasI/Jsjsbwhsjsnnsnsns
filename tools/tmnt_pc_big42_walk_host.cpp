@@ -446,8 +446,11 @@ struct Report {
         o << "  },\n";
         // Bumped whenever the report's shape changes, so a checker can require the invariants of the version
         // it is reading without failing the artifact a previous run committed. Schema 2 added `stage_kinds`
-        // covering every stage (1 left the skipped rows out) and `refusal_shapes`.
-        o << "  \"schema\": 2,\n";
+        // covering every stage (1 left the skipped rows out) and `refusal_shapes`. Schema 3 marks the fix in
+        // `TmntPcSceneReader` that stopped zeroing its diagnostics on refusal: in a schema-2 report every
+        // count on a refused row, and therefore every `refusal_shapes` bucket, is an artifact of that reset
+        // rather than a measurement, and must not be quoted as one.
+        o << "  \"schema\": 3,\n";
         o << "  \"entries_listed\": " << entriesListed << ",\n";
         o << "  \"entries_with_valid_ranges\": " << entriesValid << ",\n";
         o << "  \"bin_entries\": " << binEntries << ",\n";
@@ -896,7 +899,7 @@ int runSelfTest() {
     // JSON has to stay parseable if an entry name ever contains a quote or a control byte.
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
-    REQUIRE(json.find("\"schema\": 2") != std::string::npos);
+    REQUIRE(json.find("\"schema\": 3") != std::string::npos);
     REQUIRE(report.stageOther["skipped-not-bin"] == 1);
     REQUIRE(json.find("\"levels\": []") != std::string::npos);
     REQUIRE(json.find("blocked_examples") != std::string::npos);

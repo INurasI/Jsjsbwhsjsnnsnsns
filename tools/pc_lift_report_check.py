@@ -254,7 +254,10 @@ def check_walk_host(r, fail):
             fail(f"a `decode_failures` row has stage {row.get('stage')!r}; the section exists to name the "
                  "resources that never produced bytes, so it must not collect anything else")
     shapes = r.get("refusal_shapes", {})
-    if shapes:
+    # Schema 2 emitted `refusal_shapes` from diagnostics the scene reader zeroed on every refusal, so every
+    # bucket in that report said "no FileEntry chain" whatever the bytes were. Classifying those numbers as
+    # wrong about the archive would be as misleading as ignoring them; they are simply from before the fix.
+    if shapes and r.get("schema", 1) >= 3:
         level_shapes = sum(c for k, c in shapes.items() if k.startswith("level: "))
         other_shapes = sum(c for k, c in shapes.items() if k.startswith("not a level: "))
         if level_shapes + other_shapes > bins:

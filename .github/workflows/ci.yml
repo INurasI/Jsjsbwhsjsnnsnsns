@@ -87,6 +87,32 @@ jobs:
           fi
           exit "$status"
 
+      - name: Verify the build identity reached the APK
+        # The claim this branch makes about the stamp is that a screenshot of the diagnostics screen names the
+        # build. Gradle accepting `-Ptmnt.buildLabel` proves nothing about the bytes in the APK, so check the
+        # binary: versionName lives in AndroidManifest.xml as a length-prefixed pool string, and `strings`
+        # finds it in whichever encoding aapt2 chose. Failing here means the app would print an unlabelled
+        # version line again, which is the ambiguity that made three published previews indistinguishable.
+        run: |
+          set -e
+          label="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          { unzip -p "$apk" AndroidManifest.xml | strings -el; unzip -p "$apk" AndroidManifest.xml | strings; } \
+            > /tmp/manifest-strings.txt
+          if ! grep -qF "0.10.0-pc-static-geometry-preview+${label}" /tmp/manifest-strings.txt; then
+            echo "::error title=Build stamp::AndroidManifest.xml carries no versionName with ${label}; the" \
+                 "diagnostics screen would show an unlabelled build"
+            grep -i "0\.10\.0" /tmp/manifest-strings.txt | head -3 || echo "(no 0.10.0 string in the manifest)"
+            exit 1
+          fi
+          {
+            echo "### APK build identity"
+            echo
+            echo "The published ``app-debug.apk`` has versionName ``0.10.0-pc-static-geometry-preview+${label}``,"
+            echo "which the app prints on its diagnostics screen and in its first log line."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run Kotlin SAF scanner tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
@@ -379,7 +405,7 @@ jobs:
             app/src/main/cpp/vendor/lzokay/lzokay.cpp \
             -o /tmp/tmnt_pc_big42_walk_host
           /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
-          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 3, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 2, 'other': 1}, d['stage_kinds']; assert d['schema'] == 2, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 3, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 2, 'other': 1}, d['stage_kinds']; assert d['schema'] == 3, d['schema']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
 
       - name: Run Python archive reader tests
         run: |

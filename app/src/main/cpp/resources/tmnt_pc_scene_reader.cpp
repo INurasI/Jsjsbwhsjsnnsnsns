@@ -167,9 +167,13 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
     combinedMesh = ObjMesh{};
     diagnostics = TmntPcSceneDiagnostics{};
     error.clear();
+    // The mesh is always dropped: a caller must never draw a scene this reader does not understand. The
+    // diagnostics are deliberately kept, because they are the only record of where the scan stopped, and a
+    // caller that reports a refusal needs to say which of its requirements went unmet. Zeroing them made
+    // every refusal in the committed whole-archive walk read as "no FileEntry chain", which was a fact about
+    // this lambda rather than about the game data — the same class of error as a bound nobody measured.
     const auto fail = [&](const char* message) {
         combinedMesh = ObjMesh{};
-        diagnostics = TmntPcSceneDiagnostics{};
         error = message;
         return false;
     };

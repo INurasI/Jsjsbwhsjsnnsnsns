@@ -409,6 +409,16 @@ this:
   unblocked a level: what the app cannot load today, it cannot load because of what its bytes mean, not
   because of how big they are. The ~4.5× headroom over the archive's worst decoded case is the number to
   retune against if a future resource is refused for size, and it is in the artifact, not in this sentence.
+* **Reading a number off this report found a bug in the reader.** The schema-2 run classified all 1,433
+  assembly refusals as "no FileEntry chain in the decoded stream", which cannot be true of a corpus where
+  748 resources pass that very framing check: `TmntPcSceneReader`'s failure lambda was resetting
+  `TmntPcSceneDiagnostics` along with the mesh, so every count on a refused row was the reset, not the
+  scan. The mesh is still dropped — a caller must not draw a scene the reader does not understand — but the
+  counts survive now, and `tests/test_tmnt_pc_geometry_reader.cpp` asserts that a refusal with seven
+  FileEntry records still reports seven of them. Report schema 3 marks that boundary: in a schema-2 artifact,
+  `refusal_shapes` and every count on a refused row must not be quoted as a fact about the game data, and no
+  document here does. What the classification will say once a schema-3 walk lands is the next real question
+  about the 479.
 * **269 walkable levels is the real coverage, and the 479 gap is named.** Of 748 `_wow`-named resources, 269
   assemble into a static mesh with a floor and 479 do not; the other 954 `.bin` resources never produced
   linked geometry because they are not levels. The next report splits every stage by name

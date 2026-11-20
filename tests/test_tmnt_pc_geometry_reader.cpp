@@ -202,8 +202,16 @@ static void testScene() {
 
     // An unresolved key must not be reinterpreted as geometry.
     set32(stream, 12 + (13 + 122), 0xdeadbeef);
+    mesh = ObjMesh{};
+    diagnostics = TmntPcSceneDiagnostics{};
     assert(!reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
     assert(mesh.vertices.empty());
+    // …while the refusal still reports what it walked past: seven FileEntry records and the objects they
+    // linked, because "no supported linked PC static geometry" has to be distinguishable from "this is not a
+    // scene at all". The mesh is empty on purpose; the counts are not.
+    assert(diagnostics.fileEntries == 7);
+    assert(diagnostics.version13Objects >= 1);
+    assert(diagnostics.renderedObjects == 0);
 
     // Material keys can be global and absent from this one FileEntry stream;
     // they must not prevent a directly resolved geometry preview.
