@@ -20,7 +20,7 @@
     "ground_max_triangles": 250000,
     "spawn_clearance": 1
   },
-  "schema": 4,
+  "schema": 5,
   "entries_listed": 1855,
   "entries_with_valid_ranges": 1855,
   "bin_entries": 1709,
@@ -54,6 +54,8 @@
     "external_resources_read": 228,
     "keys_absent_from_archive": 0,
     "keys_ambiguous": 123,
+    "refusals_from_cache": 128,
+    "empty_records": 0,
     "unique_holder_without_that_record_type": 225,
     "that_type_held_under_another_key": 111,
     "resources_unusable": 0,
