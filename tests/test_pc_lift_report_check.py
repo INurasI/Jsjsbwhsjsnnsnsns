@@ -732,6 +732,9 @@ class InvariantTests(unittest.TestCase):
 
         def m(d):
             d["schema"] = 17
+            # the block is built on the committed artifact, whose sweep counts 1300 records; this fixture has one
+            d.pop("color_refusal_sweep", None)
+            d.pop("color_refusal_headers", None)
             # the one level record is the 12-byte tint record: 3 vertices, 3 UVs, 1 group, no normals
             d["color_refusal_shape"] = shape(1, {"12": 1}, {"per_vertex": 1}, {"1": 1}, {"1": 1}, {"0": 1})
             d["not_bin_color_refusal_shape"] = shape()
@@ -821,6 +824,27 @@ class InvariantTests(unittest.TestCase):
             d["color_refusal_sweep"] = {"group_bytes_8": {"uv_bytes_8": {"12": 2}}}
         _, seen = self.schema15_block(bad)
         self.assertTrue(any("fits 2 at width 12, more than the 1 records" in x for x in seen), seen)
+
+    def test_the_recount_of_the_tint_record_fits_the_twelve_byte_width_at_eight_byte_entries(self):
+        # the tint record: 164 bytes, 3 vertices, 3 UVs, 1 group, no normals; words 4, 7, 8, 10 and the size.
+        # Other cells also fit this one record (a single record fits some cell by chance), so the cell the
+        # native fixture pins is the claim here, not the whole table.
+        words = [0] * 11
+        words[4], words[7], words[8], words[10] = 3, 3, 1, 0
+        counts = rc.recount_refusal_sweep([words + [164]])
+        self.assertEqual(counts.get((8, 8, 12)), 1)
+        self.assertEqual(counts.get((8, 8, 0), 0), 0)
+
+    def test_a_recount_that_disagrees_with_the_emitted_sweep_fails(self):
+        words = [0] * 11
+        words[4], words[7], words[8], words[10] = 3, 3, 1, 0
+        d = self.schema15_block()[0]
+        d["color_refusal_headers"] = [words + [164]]
+        d["color_refusal_sweep"] = {f"group_bytes_{g}": {f"uv_bytes_{u}": {str(w): 0 for w in (0, 4, 8, 12, 16, 20, 24)}
+                                                       for u in (0, 4, 8, 12, 16)} for g in (0, 4, 8, 12, 16)}
+        seen = []
+        rc.check_walk_host(d, seen.append)
+        self.assertTrue(any("group 8 uv 8 width 12 is 0, but the 1 headers recount to 1" in x for x in seen), seen)
 
     def test_a_schema_17_report_with_no_shape_block_fails(self):
         _, seen = self.schema15_block(lambda d: d.pop("color_refusal_shape"))

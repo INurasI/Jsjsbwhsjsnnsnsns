@@ -217,6 +217,8 @@ struct Row {
     uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorCensus[kCensusSlots] = {};
     uint64_t geometryColorShape[213] = {};   // the refusal shape and its sweep, see copyColorShape
+    bool geometryRefusedKnown = false;       // the record's eleven header words and its size, for the recount
+    uint64_t geometryRefusedHeader[12] = {};
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -650,6 +652,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryColorSection[12] = sceneStats.colorAwareSourceVertices;
     copyColorCensus(sceneStats, row.geometryColorCensus);
     copyColorShape(sceneStats, row.geometryColorShape);
+    row.geometryRefusedKnown = sceneStats.colorRefusalKnown;
+    for (uint32_t i = 0; i < 12; ++i) row.geometryRefusedHeader[i] = sceneStats.colorRefusalHeader[i];
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -752,6 +756,8 @@ struct Report {
     uint64_t linkColorCensus[kCensusSlots] = {};
     uint64_t notBinColorCensus[kCensusSlots] = {};
     uint64_t colorShapeTotals[213] = {};
+    // The header words of every refused geometry record, one row each, for the checker's recount of the sweep.
+    std::vector<std::vector<uint64_t>> refusedHeaders;
     uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
@@ -903,6 +909,8 @@ struct Report {
         for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
         for (uint32_t i = 0; i < kCensusSlots; ++i) colorCensusTotals[i] += row.geometryColorCensus[i];
         for (uint32_t i = 0; i < 213; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
+        if (row.geometryRefusedKnown)
+            refusedHeaders.emplace_back(row.geometryRefusedHeader, row.geometryRefusedHeader + 12);
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1261,6 +1269,13 @@ struct Report {
                     o << " }" << (g + 1 < 5 ? "," : "") << "\n";
                 }
                 o << "  },\n";
+                o << "  \"color_refusal_headers\": [";
+                for (size_t r = 0; r < refusedHeaders.size(); ++r) {
+                    o << (r ? "," : "") << "\n    [";
+                    for (size_t j = 0; j < 12; ++j) o << (j ? ", " : "") << refusedHeaders[r][j];
+                    o << "]";
+                }
+                o << "\n  ],\n";
             }
             colorSections("color_sections", colorSectionTotals);
             colorSections("link_pass_color_sections", linkColorSection);

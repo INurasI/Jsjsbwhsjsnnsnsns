@@ -256,6 +256,34 @@ def check_entries_index(e, fail):
                  "different runs")
 
 
+WIDTH_BYTES = (0, 4, 8, 12, 16, 20, 24)
+SWEEP_BYTES = (0, 4, 8, 12, 16)
+
+
+def recount_refusal_sweep(headers):
+    """The sweep of the refusal shape, recounted from the header words the walk host emits for each record.
+
+    Words 4, 7, 8 and 10 are the vertex, UV and group counts and the normal-section flag; word 11 is the byte size.
+    Each record is measured the way the reader measures it: positions are three floats per vertex, twice that when
+    the normal section is present, and the sweep takes a UV entry size and a group entry size from the swept lists.
+    A record whose flag is above one, or whose size is under the 44 header bytes, is not measured, as in the reader.
+    """
+    counts = {}
+    for h in headers:
+        vc, uvc, gc, normal, size = h[4], h[7], h[8], h[10], h[11]
+        if size < 44 or normal > 1:
+            continue
+        fixed = 44 + vc * 12 * (1 + normal)
+        for g in SWEEP_BYTES:
+            for u in SWEEP_BYTES:
+                base = fixed + uvc * u + gc * g
+                for w in WIDTH_BYTES:
+                    spent = base + w * vc
+                    if size >= spent and (size - spent) % 16 == 0:
+                        counts[(g, u, w)] = counts.get((g, u, w), 0) + 1
+    return counts
+
+
 def check_walk_host(r, fail):
     """Shape of a `tools/tmnt_pc_big42_walk_host.py` measurement over a real BIG v42 archive.
 
@@ -689,6 +717,23 @@ def check_walk_host(r, fail):
                 # The sweep over group and UV entry sizes (schema 17, geometry population): each count is a number of the
                 # same records, so none can exceed the records measured.
                 sweep = r.get("color_refusal_sweep") if prefix == "geometry_" else None
+                headers = r.get("color_refusal_headers") if prefix == "geometry_" else None
+                if headers is not None:
+                    records = r.get("color_refusal_shape", {}).get("records", -1)
+                    if len(headers) > records:
+                        fail(f"color_refusal_headers lists {len(headers)} records against {records} measured")
+                    if sweep is None:
+                        fail("color_refusal_headers is present without the sweep it is recounted against")
+                    else:
+                        recount = recount_refusal_sweep(headers)
+                        for g in SWEEP_BYTES:
+                            for u in SWEEP_BYTES:
+                                for w in WIDTH_BYTES:
+                                    got = sweep.get(f"group_bytes_{g}", {}).get(f"uv_bytes_{u}", {}).get(str(w))
+                                    want = recount.get((g, u, w), 0)
+                                    if got != want:
+                                        fail(f"color_refusal_sweep group {g} uv {u} width {w} is {got}, but the "
+                                             f"{len(headers)} headers recount to {want}")
                 if sweep is not None and r.get("color_refusal_shape"):
                     n = r["color_refusal_shape"].get("records", -1)
                     for group_key, uvs in sweep.items():

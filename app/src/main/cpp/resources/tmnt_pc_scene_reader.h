@@ -90,6 +90,10 @@ struct TmntPcSceneDiagnostics {
     // The refusal shape of the same records (see TmntPcColorRefusalShape), flattened: records, the fits per width,
     // then the uv, vertex, group and normal buckets, in that order.
     size_t colorRefusalShape[213] = {};   // TmntPcColorRefusalShape::kFlatSlots, checked where it is filled
+    // The header words of the refused record (words 0 to 10, then its byte size), so the sweep can be recounted
+    // from the artifact by the checker, without the reader. Known only when the record has its eleven words.
+    size_t colorRefusalHeader[12] = {};
+    bool colorRefusalKnown = false;
     // What the colour-aware entry point of the same reader would have made of the records the probe located:
     // a count, and the triangles and source vertices in them. This is a measurement of an unread path, not a
     // change to the level — the recovered meshes are thrown away — and it exists because "the array is in the
