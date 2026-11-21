@@ -248,6 +248,8 @@ struct Row {
     ColourHeaderTally colourHeaders;
     std::map<int64_t, uint64_t> colourMinusVertices;  // every record with a colour count: colours - vertices
     uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
+    uint64_t colourPlacementAccepted[3] = {0, 0, 0};  // 4-byte block removed before positions / between / before groups
+    uint64_t colourAnyPlacementAccepted = 0;
     std::vector<std::string> colourSamples;        // hex of the first accepted blocks, for reading by eye
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
@@ -455,6 +457,23 @@ uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const T
 }
 
 constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
+
+/* Remove `cutBytes` bytes at `cutAt`, zero the colour count and colour flag, and ask the plain parser. The three
+ * places a colour block can sit are measured with this one function, so they are compared on one code path. */
+uint32_t plainAfterRemovingBlock(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader,
+                                 size_t cutAt, size_t cutBytes) {
+    if (cutAt + cutBytes > payload.size()) return 0;
+    std::vector<uint8_t> plain;
+    plain.reserve(payload.size() - cutBytes);
+    plain.insert(plain.end(), payload.begin(), payload.begin() + long(cutAt));
+    plain.insert(plain.end(), payload.begin() + long(cutAt + cutBytes), payload.end());
+    for (size_t word : {size_t(5), size_t(6)})
+        for (int i = 0; i < 4; ++i) plain[word * 4 + size_t(i)] = 0;
+    ObjMesh mesh;
+    TmntPcGeometryDiagnostics diag;
+    std::string error;
+    return reader.parse(plain.data(), plain.size(), mesh, diag, error) ? 1u : 0u;
+}
 
 /* Classify the 4-byte blocks of one accepted record. A packed ARGB colour has the alpha byte in its top position
  * (index 3 of each little-endian word) and that byte is 0xFF for an opaque colour. A float32 in [-2, 2] has an
@@ -692,6 +711,25 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
                 if (colourCount > 0) {
+                    // The three places a 4-byte-per-vertex block can sit: before the positions (after the normal
+                    // flag), between the normals and the UVs, and before the groups (after the UVs).
+                    const uint32_t vertexHere = le32At(record.data() + 16);
+                    const uint32_t uvHere = le32At(record.data() + 28);
+                    const uint32_t normalHere = le32At(record.data() + 40);
+                    const size_t blockBytes = size_t(colourCount) * 4;
+                    const size_t positionsEnd = 44 + size_t(vertexHere) * 12;
+                    const size_t normalsEnd = positionsEnd + (normalHere ? size_t(vertexHere) * 12 : 0);
+                    const size_t placements[3] = {44, normalsEnd, normalsEnd + size_t(uvHere) * 8};
+                    bool any = false;
+                    for (size_t k = 0; k < 3; ++k) {
+                        if (plainAfterRemovingBlock(record, plainReader, placements[k], blockBytes)) {
+                            ++row.colourPlacementAccepted[k];
+                            any = true;
+                        }
+                    }
+                    if (any) ++row.colourAnyPlacementAccepted;
+                }
+                if (colourCount > 0) {
                     const int64_t difference = int64_t(colourCount) - int64_t(le32At(record.data() + 16));
                     ++row.colourMinusVertices[difference];
                 }
@@ -912,6 +950,8 @@ struct Report {
     ColourBlockClass colourClassTotal;
     ColourHeaderTally colourHeadersTotal;
     std::map<int64_t, uint64_t> colourMinusVerticesTotal;
+    uint64_t colourPlacementAcceptedTotal[3] = {0, 0, 0};
+    uint64_t colourAnyPlacementAcceptedTotal = 0;
     uint64_t colourCountEqualsVerticesTotal = 0;
     std::vector<std::string> colourSamplesTotal;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
@@ -1096,6 +1136,8 @@ struct Report {
                 colourHeadersTotal.flagAndMetadata[cls][key] += n;
         colourCountEqualsVerticesTotal += row.colourCountEqualsVertices;
         for (const auto& [difference, n] : row.colourMinusVertices) colourMinusVerticesTotal[difference] += n;
+        for (size_t k = 0; k < 3; ++k) colourPlacementAcceptedTotal[k] += row.colourPlacementAccepted[k];
+        colourAnyPlacementAcceptedTotal += row.colourAnyPlacementAccepted;
         for (const auto& sample : row.colourSamples)
             if (colourSamplesTotal.size() < 8) colourSamplesTotal.push_back(sample);
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
@@ -1515,7 +1557,11 @@ struct Report {
                         o << (i ? ", " : "") << "[" << order[i].second << ", " << order[i].first << "]";
                     o << "] },\n";
                 }
-                o << "  \"colour_alpha_top\": { \"stride_4\": " << topJson(colourAlphaHist4Total)
+                o << "  \"colour_placements\": { \"before_positions\": " << colourPlacementAcceptedTotal[0]
+                  << ", \"between_normals_and_uvs\": " << colourPlacementAcceptedTotal[1]
+                  << ", \"before_groups\": " << colourPlacementAcceptedTotal[2]
+                  << ", \"any\": " << colourAnyPlacementAcceptedTotal << " },\n"
+                  << "  \"colour_alpha_top\": { \"stride_4\": " << topJson(colourAlphaHist4Total)
                   << ", \"stride_8_control\": " << topJson(colourAlphaHist8Total) << " },\n";
                 o << "  \"color_refusal_headers\": [";
                 for (size_t r = 0; r < refusedHeaders.size(); ++r) {
