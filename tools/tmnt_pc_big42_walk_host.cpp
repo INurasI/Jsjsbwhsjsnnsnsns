@@ -246,6 +246,7 @@ struct Row {
     std::array<uint64_t, 256> colourAlphaHist8{};  // the same byte read in 8-byte-accepted records: the control
     ColourBlockClass colourClass;                  // 4-byte-accepted records by what their blocks look like
     ColourHeaderTally colourHeaders;
+    std::map<int64_t, uint64_t> colourMinusVertices;  // every record with a colour count: colours - vertices
     uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
     std::vector<std::string> colourSamples;        // hex of the first accepted blocks, for reading by eye
     uint64_t probeColorShape[213] = {};
@@ -690,6 +691,10 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     }
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
+                if (colourCount > 0) {
+                    const int64_t difference = int64_t(colourCount) - int64_t(le32At(record.data() + 16));
+                    ++row.colourMinusVertices[difference];
+                }
                 if (colourCount > 0 && plainAfterCuttingColourAtNormals(record, plainReader, 4)) {
                     const uint32_t vertexHere = le32At(record.data() + 16);
                     const uint32_t normalHere = le32At(record.data() + 40);
@@ -906,6 +911,7 @@ struct Report {
     std::array<uint64_t, 256> colourAlphaHist8Total{};
     ColourBlockClass colourClassTotal;
     ColourHeaderTally colourHeadersTotal;
+    std::map<int64_t, uint64_t> colourMinusVerticesTotal;
     uint64_t colourCountEqualsVerticesTotal = 0;
     std::vector<std::string> colourSamplesTotal;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
@@ -1089,6 +1095,7 @@ struct Report {
             for (const auto& [key, n] : row.colourHeaders.flagAndMetadata[cls])
                 colourHeadersTotal.flagAndMetadata[cls][key] += n;
         colourCountEqualsVerticesTotal += row.colourCountEqualsVertices;
+        for (const auto& [difference, n] : row.colourMinusVertices) colourMinusVerticesTotal[difference] += n;
         for (const auto& sample : row.colourSamples)
             if (colourSamplesTotal.size() < 8) colourSamplesTotal.push_back(sample);
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
@@ -1499,6 +1506,15 @@ struct Report {
                     }
                 }
                 o << " } },\n";
+                {
+                    std::vector<std::pair<uint64_t, int64_t>> order;
+                    for (const auto& [difference, n] : colourMinusVerticesTotal) order.emplace_back(n, difference);
+                    std::sort(order.rbegin(), order.rend());
+                    o << "  \"colour_minus_vertices\": { \"records\": [";
+                    for (size_t i = 0; i < order.size() && i < 8; ++i)
+                        o << (i ? ", " : "") << "[" << order[i].second << ", " << order[i].first << "]";
+                    o << "] },\n";
+                }
                 o << "  \"colour_alpha_top\": { \"stride_4\": " << topJson(colourAlphaHist4Total)
                   << ", \"stride_8_control\": " << topJson(colourAlphaHist8Total) << " },\n";
                 o << "  \"color_refusal_headers\": [";
