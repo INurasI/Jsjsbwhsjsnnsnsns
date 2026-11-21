@@ -89,6 +89,7 @@
   "colour_minus_vertices": { "records": [[0, 6967], [-5562, 3]] },
   "skinned": { "records": 139, "unskinned": 139, "plain_accepted_after_unskinning": 126, "colour_cut_4_accepted_after_unskinning": 16 },
   "colour_record_code_words": [["0", 6915], ["c0de2002", 55]],
+  "ray1map_tail": { "variants": {"fit_endcode4": 450, "no_fit_endcode0": 11571}, "fit_elements_match": 355, "fit_point_size": [[20, 448], [32, 2]], "fit_buffer_type": [[0, 448], [2, 2]] },
   "ray1map_trailing": { "leftover_bytes": [[124, 464], [912, 167], [1736, 137], [156, 108], [2064, 74], [584, 72], [592, 63], [492, 48]], "sprites_count": [[0, 9448]] },
   "ray1map_layout": { "all_geometry_records": { "exact": 2573, "short": 0, "ponderation": 0, "normal_flag": 0, "vertices": 229, "normals": 0, "colours": 0, "uvs": 0, "element_headers": 0, "triangles": 0, "strip_flag": 0, "strips": 0, "sprites_count": 0, "trailing": 9448 }, "colour_records": { "exact": 73, "short": 0, "ponderation": 0, "normal_flag": 0, "vertices": 3, "normals": 0, "colours": 0, "uvs": 0, "element_headers": 0, "triangles": 0, "strip_flag": 0, "strips": 0, "sprites_count": 0, "trailing": 6894 }, "exact_with_colour_flag": 72 },
   "colour_placements": { "before_positions": 632, "between_normals_and_uvs": 1125, "before_groups": 637, "any": 1125 },
