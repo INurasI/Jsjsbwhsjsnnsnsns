@@ -261,6 +261,8 @@ struct Row {
     uint64_t ray1Stage[static_cast<size_t>(Ray1MapStage::Count)] = {};        // every geometry record
     uint64_t ray1StageColour[static_cast<size_t>(Ray1MapStage::Count)] = {};  // records with a colour count
     uint64_t ray1ExactWithColourFlag = 0;
+    std::map<uint64_t, uint64_t> ray1TrailingLeftover;   // bytes after the sprites count, trailing records only
+    std::map<uint32_t, uint64_t> ray1TrailingSprites;    // sprites count word, trailing records only
     uint64_t skinnedRecords = 0;              // geometry records whose code word carries the 0xC0DE2002 bits
     uint64_t skinnedUnskinned = 0;            // of those, rebuilt into the plain layout
     uint64_t skinnedPlainAccepted = 0;        // rebuilt records the plain parser accepts
@@ -513,7 +515,7 @@ bool unskinnedRecord(const std::vector<uint8_t>& payload, std::vector<uint8_t>& 
  * the sprites count. A record is a measurement of this layout only when the walk ends exactly at its end, so the
  * stage a walk stops at is the answer, not a pass. The strip layout's vertex-count bits (31 low or high) are not
  * settled here; the strip cases are counted apart so they cannot pass for anything else. */
-Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p) {
+Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p, size_t* leftover = nullptr, uint32_t* sprites = nullptr) {
     if (p.size() < 40) return Ray1MapStage::Short;
     const size_t size = p.size();
     auto word = [&p](size_t off) { return le32At(p.data() + off); };
@@ -577,7 +579,9 @@ Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p) {
         }
     }
     if (at + 4 > size) return Ray1MapStage::SpritesCount;
+    if (sprites) *sprites = word(at);
     at += 4;
+    if (leftover) *leftover = size - at;
     return at == size ? Ray1MapStage::Exact : Ray1MapStage::Trailing;
 }
 
@@ -834,7 +838,13 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
                 {
-                    const Ray1MapStage stage = walkRay1MapLayout(record);
+                    size_t leftoverHere = 0;
+                    uint32_t spritesHere = 0;
+                    const Ray1MapStage stage = walkRay1MapLayout(record, &leftoverHere, &spritesHere);
+                    if (stage == Ray1MapStage::Trailing) {
+                        ++row.ray1TrailingLeftover[uint64_t(leftoverHere)];
+                        ++row.ray1TrailingSprites[spritesHere];
+                    }
                     ++row.ray1Stage[static_cast<size_t>(stage)];
                     if (colourCount > 0) ++row.ray1StageColour[static_cast<size_t>(stage)];
                     if (stage == Ray1MapStage::Exact && colourFlagOf(record) != 0) ++row.ray1ExactWithColourFlag;
@@ -1096,6 +1106,8 @@ struct Report {
     uint64_t ray1StageTotal[static_cast<size_t>(Ray1MapStage::Count)] = {};
     uint64_t ray1StageColourTotal[static_cast<size_t>(Ray1MapStage::Count)] = {};
     uint64_t ray1ExactWithColourFlagTotal = 0;
+    std::map<uint64_t, uint64_t> ray1TrailingLeftoverTotal;
+    std::map<uint32_t, uint64_t> ray1TrailingSpritesTotal;
     uint64_t skinnedRecordsTotal = 0;
     uint64_t skinnedUnskinnedTotal = 0;
     uint64_t skinnedPlainAcceptedTotal = 0;
@@ -1292,6 +1304,8 @@ struct Report {
             ray1StageColourTotal[k] += row.ray1StageColour[k];
         }
         ray1ExactWithColourFlagTotal += row.ray1ExactWithColourFlag;
+        for (const auto& [n, c] : row.ray1TrailingLeftover) ray1TrailingLeftoverTotal[n] += c;
+        for (const auto& [n, c] : row.ray1TrailingSprites) ray1TrailingSpritesTotal[n] += c;
         skinnedRecordsTotal += row.skinnedRecords;
         skinnedUnskinnedTotal += row.skinnedUnskinned;
         skinnedPlainAcceptedTotal += row.skinnedPlainAccepted;
@@ -1738,6 +1752,19 @@ struct Report {
                         t << " }";
                         return t.str();
                     };
+                    const auto topPairs = [](const auto& m) {
+                        std::vector<std::pair<uint64_t, uint64_t>> order;
+                        for (const auto& [k, n] : m) order.emplace_back(n, uint64_t(k));
+                        std::sort(order.rbegin(), order.rend());
+                        std::ostringstream t;
+                        t << "[";
+                        for (size_t i = 0; i < order.size() && i < 8; ++i)
+                            t << (i ? ", " : "") << "[" << order[i].second << ", " << order[i].first << "]";
+                        t << "]";
+                        return t.str();
+                    };
+                    o << "  \"ray1map_trailing\": { \"leftover_bytes\": " << topPairs(ray1TrailingLeftoverTotal)
+                      << ", \"sprites_count\": " << topPairs(ray1TrailingSpritesTotal) << " },\n";
                     o << "  \"ray1map_layout\": { \"all_geometry_records\": " << stageJson(ray1StageTotal)
                       << ", \"colour_records\": " << stageJson(ray1StageColourTotal)
                       << ", \"exact_with_colour_flag\": " << ray1ExactWithColourFlagTotal << " },\n";
