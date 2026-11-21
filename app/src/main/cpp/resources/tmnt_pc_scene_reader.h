@@ -3,9 +3,11 @@
 #include "tmnt_pc_file_entry_reader.h"
 #include "wavefront_obj_reader.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace tmnt::resources {
 
@@ -92,8 +94,8 @@ struct TmntPcSceneDiagnostics {
     size_t colorRefusalShape[213] = {};   // TmntPcColorRefusalShape::kFlatSlots, checked where it is filled
     // The header words of the refused record (words 0 to 10, then its byte size), so the sweep can be recounted
     // from the artifact by the checker, without the reader. Known only when the record has its eleven words.
-    size_t colorRefusalHeader[12] = {};
-    bool colorRefusalKnown = false;
+    // One entry per refused record, in the order the probe met them: a level can hold more than one geometry record.
+    std::vector<std::array<size_t, 12>> colorRefusalHeaders;
     // What the colour-aware entry point of the same reader would have made of the records the probe located:
     // a count, and the triangles and source vertices in them. This is a measurement of an unread path, not a
     // change to the level — the recovered meshes are thrown away — and it exists because "the array is in the

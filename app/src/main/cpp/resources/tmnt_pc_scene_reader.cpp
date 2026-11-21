@@ -444,15 +444,15 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                             for (uint32_t r = 0; r < 7; ++r)
                                 for (uint32_t i = 0; i < 12; ++i)
                                     diagnostics.colorSectionStages[r][i] += census.stages[r][i];
-                            diagnostics.colorRefusalKnown = geometryBytes && geometryBytesCount >= 44;
-                            if (diagnostics.colorRefusalKnown) {
+                            if (geometryBytes && geometryBytesCount >= 44) {
+                                std::array<size_t, 12> header{};
                                 for (uint32_t w = 0; w < 11; ++w) {
                                     const uint8_t* p = geometryBytes + 4 * w;
-                                    diagnostics.colorRefusalHeader[w] = static_cast<size_t>(
-                                        uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) |
-                                        (uint32_t(p[3]) << 24));
+                                    header[w] = static_cast<size_t>(uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+                                                                    (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24));
                                 }
-                                diagnostics.colorRefusalHeader[11] = geometryBytesCount;
+                                header[11] = geometryBytesCount;
+                                diagnostics.colorRefusalHeaders.push_back(header);
                             }
                             TmntPcColorRefusalShape shape{};
                             measureTmntPcColorRefusalShape(geometryBytes, geometryBytesCount,

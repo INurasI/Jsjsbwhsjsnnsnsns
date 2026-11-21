@@ -217,8 +217,7 @@ struct Row {
     uint64_t probeColorSection[13] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     uint64_t probeColorCensus[kCensusSlots] = {};
     uint64_t geometryColorShape[213] = {};   // the refusal shape and its sweep, see copyColorShape
-    bool geometryRefusedKnown = false;       // the record's eleven header words and its size, for the recount
-    uint64_t geometryRefusedHeader[12] = {};
+    std::vector<std::vector<uint64_t>> geometryRefusedHeaders;   // each refused record's header words and size
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -652,8 +651,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.geometryColorSection[12] = sceneStats.colorAwareSourceVertices;
     copyColorCensus(sceneStats, row.geometryColorCensus);
     copyColorShape(sceneStats, row.geometryColorShape);
-    row.geometryRefusedKnown = sceneStats.colorRefusalKnown;
-    for (uint32_t i = 0; i < 12; ++i) row.geometryRefusedHeader[i] = sceneStats.colorRefusalHeader[i];
+    row.geometryRefusedHeaders.clear();
+    for (const auto& h : sceneStats.colorRefusalHeaders) row.geometryRefusedHeaders.emplace_back(h.begin(), h.end());
     for (uint32_t i = 0; i < TmntPcSceneDiagnostics::kCauseSignatureCount; ++i)
         if (sceneStats.rejectedGeometrySignatures[i])
             row.geometryRejectSignatures[i] = sceneStats.rejectedGeometrySignatures[i];
@@ -909,8 +908,8 @@ struct Report {
         for (uint32_t i = 0; i < 13; ++i) colorSectionTotals[i] += row.geometryColorSection[i];
         for (uint32_t i = 0; i < kCensusSlots; ++i) colorCensusTotals[i] += row.geometryColorCensus[i];
         for (uint32_t i = 0; i < 213; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
-        if (row.geometryRefusedKnown)
-            refusedHeaders.emplace_back(row.geometryRefusedHeader, row.geometryRefusedHeader + 12);
+        refusedHeaders.insert(refusedHeaders.end(), row.geometryRefusedHeaders.begin(),
+                              row.geometryRefusedHeaders.end());
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
