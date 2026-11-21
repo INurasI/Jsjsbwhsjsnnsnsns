@@ -597,6 +597,7 @@ Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p, size_t* leftover =
  * against the record's end; the object fits only when it ends exactly there. */
 struct OptimizedTailFit {
     bool fits = false;
+    size_t headerSize = 0;        // bytes per element header tried: 8 (material and triangle count) or 4
     bool withEndCode = false;
     bool elementsMatch = false;   // the object's element count equals the record's element count
     uint32_t bufferType = 0;
@@ -604,44 +605,59 @@ struct OptimizedTailFit {
     uint32_t pointCount = 0;
 };
 
-OptimizedTailFit optimizedTailFit(const std::vector<uint8_t>& p, size_t tailAt, uint32_t elements) {
-    OptimizedTailFit best;
+/* One variant of the object: element header size and whether the end code precedes it. */
+bool fitOptimizedTail(const std::vector<uint8_t>& p, size_t tailAt, uint32_t elements, size_t headerSize, bool endCode,
+                      OptimizedTailFit& out) {
     const size_t size = p.size();
     auto word = [&p](size_t off) { return le32At(p.data() + off); };
-    for (size_t skip : {size_t(0), size_t(4)}) {
+    size_t q = tailAt + (endCode ? 4 : 0);
+    if (q + 4 > size) return false;
+    const uint32_t elementCount = word(q);
+    q += 4;
+    if (uint64_t(elementCount) * headerSize > size - q) return false;
+    q += size_t(elementCount) * headerSize;
+    if (q + 4 > size) return false;
+    const uint32_t bufferSize = word(q);
+    q += 4;
+    out.bufferType = 0;
+    out.pointCount = 0;
+    out.pointSize = 0;
+    if (bufferSize != 0) {
+        if (q + 4 > size) return false;
+        out.bufferType = word(q);
+        q += 4;
+        const size_t bufferStart = q;
+        if (q + 8 > size) return false;
+        out.pointCount = word(q);
+        out.pointSize = word(q + 4);
+        q += 8;
+        if (uint64_t(out.pointCount) * out.pointSize > size - q) return false;
+        q += size_t(out.pointCount) * out.pointSize;
+        if (q - bufferStart != bufferSize) return false;
+        if (q + 4 > size) return false;
+        const uint32_t elementBufferSize = word(q);
+        q += 4;
+        if (uint64_t(elementBufferSize) > size - q) return false;
+        q += elementBufferSize;
+    }
+    if (q != size) return false;
+    out.headerSize = headerSize;
+    out.withEndCode = endCode;
+    out.elementsMatch = elementCount == elements;
+    out.fits = true;
+    return true;
+}
+
+/* Ray1Map's tree puts TMNT under PoP_SoT, so its element header is material plus triangle count (8 bytes). The
+ * 4-byte header and the no-end-code variants are measured beside it as controls, so a fit that only appears under
+ * one variant is visible as such. The first variant that fits, in this order, is the answer. */
+OptimizedTailFit optimizedTailFit(const std::vector<uint8_t>& p, size_t tailAt, uint32_t elements) {
+    OptimizedTailFit best;
+    const std::pair<size_t, bool> order[4] = {{8, true}, {8, false}, {4, true}, {4, false}};
+    for (const auto& [headerSize, endCode] : order) {
         OptimizedTailFit t;
-        t.withEndCode = skip == 4;
-        size_t q = tailAt + skip;
-        if (q + 4 > size) continue;
-        const uint32_t elementCount = word(q);
-        q += 4;
-        if (uint64_t(elementCount) * 4 > size - q) continue;
-        q += size_t(elementCount) * 4;
-        if (q + 8 > size) continue;
-        const uint32_t bufferSize = word(q);
-        q += 4;
-        if (bufferSize != 0) {
-            if (q + 4 > size) continue;
-            t.bufferType = word(q);
-            q += 4;
-            const size_t bufferStart = q;
-            if (q + 8 > size) continue;
-            t.pointCount = word(q);
-            t.pointSize = word(q + 4);
-            q += 8;
-            if (uint64_t(t.pointCount) * t.pointSize > size - q) continue;
-            q += size_t(t.pointCount) * t.pointSize;
-            if (q - bufferStart != bufferSize) continue;
-            if (q + 4 > size) continue;
-            const uint32_t elementBufferSize = word(q);
-            q += 4;
-            if (uint64_t(elementBufferSize) > size - q) continue;
-            q += elementBufferSize;
-        }
-        if (q != size) continue;
-        t.fits = true;
-        t.elementsMatch = elementCount == elements;
-        if (!best.fits) best = t;
+        if (fitOptimizedTail(p, tailAt, elements, headerSize, endCode, t)) return t;
+        if (!best.headerSize) { best.headerSize = headerSize; best.withEndCode = endCode; }
     }
     return best;
 }
@@ -908,7 +924,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     }
                     if (stage == Ray1MapStage::Trailing || stage == Ray1MapStage::Exact) {
                         const OptimizedTailFit fit = optimizedTailFit(record, record.size() - leftoverHere, le32At(record.data() + 32));
-                        ++row.ray1Tail[std::string(fit.fits ? "fit" : "no_fit") + (fit.withEndCode ? "_endcode4" : "_endcode0")];
+                        ++row.ray1Tail[fit.fits ? "fit_header" + std::to_string(fit.headerSize) + (fit.withEndCode ? "_endcode4" : "_endcode0") : std::string("no_fit")];
                         if (fit.fits) {
                             ++row.ray1TailPointSize[fit.pointSize];
                             ++row.ray1TailBufferType[fit.bufferType];
@@ -3059,6 +3075,7 @@ int runSelfTest() {
                 t32(0xC0DE2002u);            // end code
                 t32(1);                      // element count
                 t32(0);                      // element header: material id
+                t32(3);                      // element header: triangle count (TMNT is under PoP_SoT)
                 t32(20);                     // vertex buffer size
                 t32(0);                      // vertex buffer type
                 t32(1);                      // point count
