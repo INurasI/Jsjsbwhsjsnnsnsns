@@ -250,6 +250,11 @@ struct Row {
     uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
     uint64_t colourPlacementAccepted[3] = {0, 0, 0};  // 4-byte block removed before positions / between / before groups
     uint64_t colourAnyPlacementAccepted = 0;
+    uint64_t skinnedRecords = 0;              // geometry records whose code word carries the 0xC0DE2002 bits
+    uint64_t skinnedUnskinned = 0;            // of those, rebuilt into the plain layout
+    uint64_t skinnedPlainAccepted = 0;        // rebuilt records the plain parser accepts
+    uint64_t skinnedColourCut4Accepted = 0;   // rebuilt records with colours that the 4-byte cut accepts
+    std::map<uint32_t, uint64_t> codeWords;   // code word of every record with a colour count
     std::vector<std::string> colourSamples;        // hex of the first accepted blocks, for reading by eye
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
@@ -457,6 +462,37 @@ uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const T
 }
 
 constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
+
+/* Ray1Map's Montreal header: after the code word (header word 9), a code with the 0xC0DE2002 bits set is followed
+ * by the skinned object's ponderation (a 4-byte header, then per bone a 4-byte header, a 64-byte matrix, a 4-byte
+ * type and 4 bytes per weight), and only then by the normal flag, which this reader reads at byte 40. This rebuilds
+ * the record in the plain layout: word 9 zeroed, the normal flag moved to byte 40, everything else unchanged. The
+ * bind-pose geometry is what the walk reads, so the weights are not needed and are not kept. Returns false when the
+ * record is not skinned or the ponderation runs past its end. */
+bool unskinnedRecord(const std::vector<uint8_t>& payload, std::vector<uint8_t>& out) {
+    constexpr uint32_t kCode2002 = 0xC0DE2002u;
+    if (payload.size() < 44) return false;
+    const uint32_t code = le32At(payload.data() + 36);
+    if ((code & kCode2002) != kCode2002) return false;
+    size_t at = 40;
+    if (at + 4 > payload.size()) return false;
+    const uint16_t lists = uint16_t(payload[at + 2] | (payload[at + 3] << 8));
+    at += 4;
+    for (uint16_t i = 0; i < lists; ++i) {
+        if (at + 4 + 68 > payload.size()) return false;
+        const uint16_t weights = uint16_t(payload[at + 2] | (payload[at + 3] << 8));
+        at += 4 + 68;
+        if (at + size_t(weights) * 4 > payload.size()) return false;
+        at += size_t(weights) * 4;
+    }
+    if (at + 4 > payload.size()) return false;
+    out.clear();
+    out.insert(out.end(), payload.begin(), payload.begin() + 36);
+    out.insert(out.end(), {0, 0, 0, 0});
+    out.insert(out.end(), payload.begin() + long(at), payload.begin() + long(at + 4));
+    out.insert(out.end(), payload.begin() + long(at + 4), payload.end());
+    return true;
+}
 
 /* Remove `cutBytes` bytes at `cutAt`, zero the colour count and colour flag, and ask the plain parser. The three
  * places a colour block can sit are measured with this one function, so they are compared on one code path. */
@@ -710,6 +746,18 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     }
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
+                if (colourCount > 0) ++row.codeWords[le32At(record.data() + 36)];
+                if ((le32At(record.data() + 36) & 0xC0DE2002u) == 0xC0DE2002u) {
+                    ++row.skinnedRecords;
+                    std::vector<uint8_t> plainSkin;
+                    if (unskinnedRecord(record, plainSkin)) {
+                        ++row.skinnedUnskinned;
+                        if (plainReader.parse(plainSkin.data(), plainSkin.size(), plainMesh, plainDiag, plainError))
+                            ++row.skinnedPlainAccepted;
+                        if (colourCount > 0 && plainAfterCuttingColourAtNormals(plainSkin, plainReader, 4))
+                            ++row.skinnedColourCut4Accepted;
+                    }
+                }
                 if (colourCount > 0) {
                     // The three places a 4-byte-per-vertex block can sit: before the positions (after the normal
                     // flag), between the normals and the UVs, and before the groups (after the UVs).
@@ -952,6 +1000,11 @@ struct Report {
     std::map<int64_t, uint64_t> colourMinusVerticesTotal;
     uint64_t colourPlacementAcceptedTotal[3] = {0, 0, 0};
     uint64_t colourAnyPlacementAcceptedTotal = 0;
+    uint64_t skinnedRecordsTotal = 0;
+    uint64_t skinnedUnskinnedTotal = 0;
+    uint64_t skinnedPlainAcceptedTotal = 0;
+    uint64_t skinnedColourCut4AcceptedTotal = 0;
+    std::map<uint32_t, uint64_t> codeWordsTotal;
     uint64_t colourCountEqualsVerticesTotal = 0;
     std::vector<std::string> colourSamplesTotal;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
@@ -1138,6 +1191,11 @@ struct Report {
         for (const auto& [difference, n] : row.colourMinusVertices) colourMinusVerticesTotal[difference] += n;
         for (size_t k = 0; k < 3; ++k) colourPlacementAcceptedTotal[k] += row.colourPlacementAccepted[k];
         colourAnyPlacementAcceptedTotal += row.colourAnyPlacementAccepted;
+        skinnedRecordsTotal += row.skinnedRecords;
+        skinnedUnskinnedTotal += row.skinnedUnskinned;
+        skinnedPlainAcceptedTotal += row.skinnedPlainAccepted;
+        skinnedColourCut4AcceptedTotal += row.skinnedColourCut4Accepted;
+        for (const auto& [word, n] : row.codeWords) codeWordsTotal[word] += n;
         for (const auto& sample : row.colourSamples)
             if (colourSamplesTotal.size() < 8) colourSamplesTotal.push_back(sample);
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
@@ -1556,6 +1614,19 @@ struct Report {
                     for (size_t i = 0; i < order.size() && i < 8; ++i)
                         o << (i ? ", " : "") << "[" << order[i].second << ", " << order[i].first << "]";
                     o << "] },\n";
+                }
+                {
+                    std::vector<std::pair<uint64_t, uint32_t>> order;
+                    for (const auto& [word, n] : codeWordsTotal) order.emplace_back(n, word);
+                    std::sort(order.rbegin(), order.rend());
+                    o << "  \"skinned\": { \"records\": " << skinnedRecordsTotal
+                      << ", \"unskinned\": " << skinnedUnskinnedTotal
+                      << ", \"plain_accepted_after_unskinning\": " << skinnedPlainAcceptedTotal
+                      << ", \"colour_cut_4_accepted_after_unskinning\": " << skinnedColourCut4AcceptedTotal << " },\n";
+                    o << "  \"colour_record_code_words\": [";
+                    for (size_t i = 0; i < order.size() && i < 6; ++i)
+                        o << (i ? ", " : "") << "[\"" << std::hex << order[i].second << std::dec << "\", " << order[i].first << "]";
+                    o << "],\n";
                 }
                 o << "  \"colour_placements\": { \"before_positions\": " << colourPlacementAcceptedTotal[0]
                   << ", \"between_normals_and_uvs\": " << colourPlacementAcceptedTotal[1]
@@ -2704,6 +2775,34 @@ int runSelfTest() {
         for (int i = 0; i < 4; ++i) {
             coloured[20 + size_t(i)] = uint8_t(three >> (8 * i));
             coloured[24 + size_t(i)] = uint8_t(one >> (8 * i));
+        }
+        {
+            // Ray1Map's skinned layout: a code word with the 0xC0DE2002 bits, then the ponderation, then the normal flag.
+            // Unskinning must return the plain record exactly, the plain parser must accept that, and it must refuse
+            // the skinned bytes as they stand, or the rebuild would be measuring nothing.
+            const std::vector<uint8_t> plain = selfTestGeometryPayload();
+            std::vector<uint8_t> skinned(plain.begin(), plain.begin() + 36);
+            auto put32 = [&skinned](uint32_t v) { for (int i = 0; i < 4; ++i) skinned.push_back(uint8_t(v >> (8 * i))); };
+            auto put16 = [&skinned](uint16_t v) { skinned.push_back(uint8_t(v)); skinned.push_back(uint8_t(v >> 8)); };
+            put32(0xC0DE2002u);
+            put16(0);
+            put16(1);
+            put16(0);
+            put16(1);
+            for (int i = 0; i < 17; ++i) put32(0);  // Jade_Matrix: 16 floats and the type flags
+            put32(0);                               // one weight
+            skinned.insert(skinned.end(), plain.begin() + 40, plain.end());
+            std::vector<uint8_t> unskinned;
+            REQUIRE(unskinnedRecord(skinned, unskinned));
+            REQUIRE(unskinned == plain);
+            ObjMesh rebuilt;
+            TmntPcGeometryDiagnostics rebuiltDiag;
+            std::string rebuiltError;
+            REQUIRE(geometryReader.parse(unskinned.data(), unskinned.size(), rebuilt, rebuiltDiag, rebuiltError));
+            ObjMesh asSkinned;
+            TmntPcGeometryDiagnostics asSkinnedDiag;
+            std::string asSkinnedError;
+            REQUIRE(!geometryReader.parse(skinned.data(), skinned.size(), asSkinned, asSkinnedDiag, asSkinnedError));
         }
         REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader) == 1);
         REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader, 8) == 0);
