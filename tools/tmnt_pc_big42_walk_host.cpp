@@ -47,6 +47,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -2303,6 +2304,7 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
     };
     // Pass 1: how many geometry records carry each key, over the whole archive.
     std::map<uint32_t, uint32_t> geometryKeyCount;
+    std::map<uint32_t, std::vector<size_t>> geometryHolders;  // key -> resources holding a geometry record with it
     std::map<uint32_t, uint32_t> anyKeyCount;  // every record of any type with the key, for the comparison below
     for (const auto& entry : index.entries) {
         std::vector<uint8_t> decoded;
@@ -2311,7 +2313,11 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
         for (const auto& record : records) {
             if (record.key == 0) continue;
             ++anyKeyCount[record.key];
-            if (record.type == TmntPcGeometryReader::kPayloadType) ++geometryKeyCount[record.key];
+            if (record.type == TmntPcGeometryReader::kPayloadType) {
+                ++geometryKeyCount[record.key];
+                auto& holders = geometryHolders[record.key];
+                if (holders.empty() || holders.back() != entry.index) holders.push_back(entry.index);
+            }
         }
     }
     // Pass 2: every version-13 named GAO, every 4-byte position.
@@ -2319,6 +2325,10 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
         std::vector<uint8_t> decoded;
         std::vector<TmntPcFileEntry> records;
         if (!decodeRecords(entry, decoded, records)) continue;
+        std::set<uint32_t> ownGeometryKeys;  // geometry keys of this resource, for the local-first question
+        for (const auto& record : records) {
+            if (record.type == TmntPcGeometryReader::kPayloadType) ownGeometryKeys.insert(record.key);
+        }
         for (const auto& record : records) {
             if (record.type != kGaoTag || record.payloadSize < 20 ||
                 uint64_t(record.payloadOffset) + record.payloadSize > decoded.size())
@@ -2341,9 +2351,11 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                     const uint32_t geo = hit == geometryKeyCount.end() ? 0 : hit->second;
                     const uint32_t all = any == anyKeyCount.end() ? 0 : any->second;
                     std::string kind;
+                    const bool own = ownGeometryKeys.count(linkKey) != 0;
                     if (all == 0) kind = "absent_from_archive";
                     else if (geo == 0) kind = std::string("no_geometry_record_any_type_") + (all == 1 ? "1" : "many");
-                    else kind = std::string("geometry_") + (geo == 1 ? "1" : "many") + "_any_" + (all == geo ? "same" : "other");
+                    else if (geo == 1) kind = std::string("geometry_1_") + (own ? "in_own_resource" : "elsewhere");
+                    else kind = std::string("geometry_many_") + (own ? "own_resource_has_it" : "own_resource_lacks_it");
                     ++report.gaoLinkKeyTypes[kind];
                 }
             }
