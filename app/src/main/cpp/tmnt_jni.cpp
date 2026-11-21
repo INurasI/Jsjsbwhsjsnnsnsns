@@ -353,20 +353,11 @@ static void lookAt4(const float eye[3], const float target[3], float out[16]) {
 }
 #endif
 
-extern "C" {
-
-JNIEXPORT void JNICALL
-Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
-    {
-        std::lock_guard<std::mutex> lock(g_gameMutex);
-        g_gameClock.reset();
-        g_gameClockStarted = false;
-        g_paletteChannelMode = 0;
-#ifdef __ANDROID__
-        clearSceneGpuBuffers();
-        clearIndexedTextureGpu();
-#endif
-    }
+// The game program and its GL state belong to the current EGL context. They are created here under
+// g_gameMutex, both when a surface is created and lazily from the frame when the program is missing: a
+// destroy callback can arrive after the new surface has created its program (the views swap), and the
+// frame must not then draw with program 0 and show a black screen until the process restarts.
+static void createGameProgram() {
 #ifdef __ANDROID__
     // Palette modes are diagnostic byte reorderings only: raw RGBA, BGRA, ARGB,
     // and ABGR. The user can cycle them; none is asserted as the game's format.
@@ -403,6 +394,23 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
     glFrontFace(GL_CCW);
     LOGI("Original-mesh GLES renderer ready");
 #endif
+}
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
+    {
+        std::lock_guard<std::mutex> lock(g_gameMutex);
+        g_gameClock.reset();
+        g_gameClockStarted = false;
+        g_paletteChannelMode = 0;
+#ifdef __ANDROID__
+        clearSceneGpuBuffers();
+        clearIndexedTextureGpu();
+#endif
+        createGameProgram();
+    }
 }
 
 JNIEXPORT jint JNICALL
@@ -795,6 +803,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         }
     }
 #ifdef __ANDROID__
+    if (!g_gameProgram) createGameProgram();
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!g_levelSceneLoaded && g_sceneGpuGeneration != 0) clearSceneGpuBuffers();
