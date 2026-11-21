@@ -218,6 +218,11 @@ struct Row {
     uint64_t probeColorCensus[kCensusSlots] = {};
     uint64_t geometryColorShape[213] = {};   // the refusal shape and its sweep, see copyColorShape
     std::vector<std::vector<uint64_t>> geometryRefusedHeaders;   // each refused record's header words and size
+    // Colour-at-normals measurement, over every geometry record in this resource: records the plain reader
+    // accepts as they are, and records it accepts once 4 bytes per colour are cut out of the normals/UV gap.
+    uint64_t colourNormalsRecords = 0;      // geometry records carrying a colour count
+    uint64_t colourNormalsPlainAsIs = 0;    // accepted by the plain reader without any cut (no colour count)
+    uint64_t colourNormalsCutAccepted = 0;  // accepted once the 4-byte colour block is cut from the gap
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -423,6 +428,38 @@ uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const T
     return recovered;
 }
 
+/* The colour slot the probe never tries. Ray1Map's Jade reader stores one packed 4-byte colour per entry of the
+ * header's colour count, between the normals and the UVs; the probe tries the places before positions, before
+ * groups, and at the tail, with 12- or 16-byte strides. This measures that one slot directly: cut
+ * `colorCount * 4` bytes out of the gap just before the UV block, zero the colour count and colour flag header
+ * words, and ask the real parser whether what remains is a plain geometry record. Returns 1 when the plain record
+ * is accepted, 0 otherwise. The positive control in the self-test is what makes a 0 mean something. */
+uint32_t plainAfterCuttingColourAtNormals(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader) {
+    if (payload.size() < 44) return 0;
+    const uint32_t vertexCount = le32At(payload.data() + 16);
+    const uint32_t colorCount = le32At(payload.data() + 20);
+    const uint32_t uvCount = le32At(payload.data() + 28);
+    if (vertexCount == 0 || vertexCount > 1u << 20 || colorCount == 0) return 0;
+    const uint32_t normalFlag = le32At(payload.data() + 40);
+    if (normalFlag > 1) return 0;
+    const size_t positionsAt = 44;
+    const size_t normalsAt = positionsAt + size_t(vertexCount) * 12;
+    const size_t uvAt = normalsAt + (normalFlag ? size_t(vertexCount) * 12 : 0);
+    const size_t cutBytes = size_t(colorCount) * 4;
+    if (uvAt + cutBytes + size_t(uvCount) * 8 > payload.size()) return 0;
+
+    std::vector<uint8_t> plain;
+    plain.reserve(payload.size() - cutBytes);
+    plain.insert(plain.end(), payload.begin(), payload.begin() + long(uvAt));
+    plain.insert(plain.end(), payload.begin() + long(uvAt + cutBytes), payload.end());
+    for (size_t word : {size_t(5), size_t(6)})
+        for (int i = 0; i < 4; ++i) plain[word * 4 + size_t(i)] = 0;
+    ObjMesh mesh;
+    TmntPcGeometryDiagnostics diag;
+    std::string error;
+    return reader.parse(plain.data(), plain.size(), mesh, diag, error) ? 1u : 0u;
+}
+
 /* Decode a resource the assembler skips and read its record stream, without touching the level-stage
  * numbers. The actor question arrived from exactly such a resource — the BlackGator capture is not a `_wow`
  * level and not a `.bin`, so the census over the archive's levels could neither confirm nor refute it — and
@@ -560,6 +597,27 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
             // reader (which keeps its constant file-local), and the self-test asserts the two agree, so a
             // rename on either side fails a test instead of quietly emptying this histogram.
             constexpr uint32_t kGaoRecordType = 0x6f61672eu;  // ".gao" in little-endian bytes
+            // Colour-at-normals: every geometry record in this resource, read with the plain parser as-is and
+            // again after the 4-byte-per-colour gap is cut. Only records that carry a colour count are counted
+            // in the first column, so the cut is never tried on a record that never claimed colours.
+            for (const auto& e : entryRows) {
+                if (e.type != TmntPcGeometryReader::kPayloadType || e.payloadSize < 44 ||
+                    e.payloadOffset + e.payloadSize > decoded.size())
+                    continue;
+                const std::vector<uint8_t> record(decoded.begin() + long(e.payloadOffset),
+                                                  decoded.begin() + long(e.payloadOffset + e.payloadSize));
+                const TmntPcGeometryReader plainReader;
+                ObjMesh plainMesh;
+                TmntPcGeometryDiagnostics plainDiag;
+                std::string plainError;
+                const bool asIs = plainReader.parse(record.data(), record.size(), plainMesh, plainDiag, plainError);
+                const uint32_t colourCount = le32At(record.data() + 20);
+                if (colourCount > 0) {
+                    ++row.colourNormalsRecords;
+                    if (plainAfterCuttingColourAtNormals(record, plainReader)) ++row.colourNormalsCutAccepted;
+                }
+                if (asIs) ++row.colourNormalsPlainAsIs;
+            }
             std::map<uint32_t, uint32_t> typeTally;
             std::map<uint32_t, uint32_t> gaoVersionTally;
             for (const auto& e : entryRows) {
@@ -757,6 +815,9 @@ struct Report {
     uint64_t colorShapeTotals[213] = {};
     // The header words of every refused geometry record, one row each, for the checker's recount of the sweep.
     std::vector<std::vector<uint64_t>> refusedHeaders;
+    uint64_t colourNormalsRecords = 0;
+    uint64_t colourNormalsPlainAsIs = 0;
+    uint64_t colourNormalsCutAccepted = 0;
     uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
@@ -923,6 +984,9 @@ struct Report {
         for (uint32_t i = 0; i < 213; ++i) colorShapeTotals[i] += row.geometryColorShape[i];
         refusedHeaders.insert(refusedHeaders.end(), row.geometryRefusedHeaders.begin(),
                               row.geometryRefusedHeaders.end());
+        colourNormalsRecords += row.colourNormalsRecords;
+        colourNormalsPlainAsIs += row.colourNormalsPlainAsIs;
+        colourNormalsCutAccepted += row.colourNormalsCutAccepted;
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1291,6 +1355,9 @@ struct Report {
                     o << " }" << (g + 1 < 5 ? "," : "") << "\n";
                 }
                 o << "  },\n";
+                o << "  \"colour_at_normals\": { \"geometry_records_with_colour_count\": " << colourNormalsRecords
+                  << ", \"accepted_plain_as_is\": " << colourNormalsPlainAsIs
+                  << ", \"accepted_after_cutting_4_bytes_per_colour\": " << colourNormalsCutAccepted << " },\n";
                 o << "  \"color_refusal_headers\": [";
                 for (size_t r = 0; r < refusedHeaders.size(); ++r) {
                     o << (r ? "," : "") << "\n    [";
@@ -2421,6 +2488,23 @@ int runSelfTest() {
         std::string beforeError;
         REQUIRE(!geometryReader.parse(inserted.data(), inserted.size(), beforeShift, beforeDiag, beforeError));
         REQUIRE(recoveredByDeletingOneWord(inserted, geometryReader) == 1);
+        // Positive control for the colour-at-normals cut: a plain record with 4 colour bytes per vertex put where
+        // the cut expects them (between normals and UVs, with the colour count and flag set) is accepted by the cut
+        // and refused as-is. Without this, a cut that always returned 0 would look like a measurement.
+        std::vector<uint8_t> coloured = selfTestGeometryPayload();
+        const size_t uvStart = 44 + 3 * 3 * 4;  // header, normal flag, 3 positions of 3 floats
+        const uint8_t colourBytes[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        coloured.insert(coloured.begin() + long(uvStart), colourBytes, colourBytes + 12);
+        const uint32_t three = 3, one = 1;
+        for (int i = 0; i < 4; ++i) {
+            coloured[20 + size_t(i)] = uint8_t(three >> (8 * i));
+            coloured[24 + size_t(i)] = uint8_t(one >> (8 * i));
+        }
+        REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader) == 1);
+        ObjMesh asIs;
+        TmntPcGeometryDiagnostics asIsDiag;
+        std::string asIsError;
+        REQUIRE(!geometryReader.parse(coloured.data(), coloured.size(), asIs, asIsDiag, asIsError));
     }
     {
         // The entry index is the map from a device's "Entry N" to a name, so it has to be parseable and it has

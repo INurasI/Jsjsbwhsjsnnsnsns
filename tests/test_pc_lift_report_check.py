@@ -291,6 +291,10 @@ class InvariantTests(unittest.TestCase):
             d["schema"] = 5
             d.setdefault("bounds", {})["cross_resource_max_resources_per_level"] = 64
             d["bounds"]["cross_resource_max_decoded_bytes_per_level"] = 64 * 1024 * 1024
+            # The copied artifact carries the real file-key census (53 levels). It has to be dropped here: the
+            # census check ties its level count to this block, and a test that edits only this block would
+            # otherwise compare a fixture's 3 against the archive's 53. A test that wants a census sets its own.
+            d.pop("cross_resource_by_file_key", None)
             d["cross_resource"] = {
                 "levels_attempted": 3, "levels_assembled": 1, "levels_grounded": 1,
                 "records_resolved": 4, "records_refused": 1, "external_decoded_bytes": 1024,
@@ -313,6 +317,23 @@ class InvariantTests(unittest.TestCase):
         # nothing about the measurement it is attached to
         _, seen = self.cross_resource()
         self.assertEqual(seen, [], seen)
+
+    def colour_at_normals(self, mutate=None):
+        def edit(d):
+            d["colour_at_normals"] = {"geometry_records_with_colour_count": 10, "accepted_plain_as_is": 4,
+                                      "accepted_after_cutting_4_bytes_per_colour": 7}
+            if mutate:
+                mutate(d["colour_at_normals"])
+        return self.cross_resource(edit)
+
+    def test_a_consistent_colour_at_normals_block_is_accepted(self):
+        # the control: a cut count inside its population is silent
+        _, seen = self.colour_at_normals()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_cut_count_above_its_population_is_refused(self):
+        _, seen = self.colour_at_normals(lambda c: c.update(accepted_after_cutting_4_bytes_per_colour=11))
+        self.assertTrue(any("outside its population" in m for m in seen), seen)
 
     def file_key_census(self, mutate=None):
         def edit(d):

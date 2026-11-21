@@ -284,6 +284,20 @@ def recount_refusal_sweep(headers):
     return counts
 
 
+def check_colour_at_normals(c, fail):
+    """The colour-at-normals measurement (`colour_at_normals`), over every geometry record of every `.bin` resource.
+
+    `geometry_records_with_colour_count` is the population the cut is tried on. A record that is accepted once its
+    colour block is cut can only come from that population, so the cut count cannot exceed it. A cut count that
+    equals the population on a real archive would be a claim worth a second look, not a success to report.
+    """
+    records = c.get("geometry_records_with_colour_count", 0)
+    cut = c.get("accepted_after_cutting_4_bytes_per_colour", 0)
+    if cut > records:
+        fail(f"{cut} records accepted after the colour cut against {records} records that carry a colour count: "
+             "the cut was counted on a record outside its population")
+
+
 def check_file_key_census(c, attempted, fail):
     """The FILE-key census (`cross_resource_by_file_key`), an optional block a schema-17+ walk writes.
 
@@ -431,6 +445,8 @@ def check_walk_host(r, fail):
             fail("the key map reports more ambiguous keys than keys")
         if "cross_resource_by_file_key" in r:
             check_file_key_census(r["cross_resource_by_file_key"], attempted, fail)
+        if "colour_at_normals" in r:
+            check_colour_at_normals(r["colour_at_normals"], fail)
         link_bounds = r.get("bounds", {})
         for field, cap, unit in (
             ("external_resources_read", bounds_cap(link_bounds, "cross_resource_max_resources_per_level"),
