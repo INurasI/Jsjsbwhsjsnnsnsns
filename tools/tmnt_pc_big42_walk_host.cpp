@@ -1264,6 +1264,7 @@ struct Report {
     uint64_t gaoScanWithMatch = 0;          // objects with at least one 4-byte value naming exactly one listed file
     uint64_t gaoScanExistingListed = 0;     // objects whose scene-reader link (name + 122, + 24 if flagged) names a listed file
     std::map<std::pair<int64_t, bool>, uint64_t> gaoScanHistogram;  // (offset - name length, extended flag) -> matches
+    std::map<std::string, uint64_t> gaoLinkKeyTypes;  // the current link's key: geometry count against any-type count
     uint64_t fileKeyLevels = 0;
     uint64_t fileKeyNamed = 0;
     uint64_t fileKeyIndexKeys = 0;
@@ -1630,6 +1631,13 @@ struct Report {
                 o << (i ? ", " : "") << "[" << order[i].second.first << ", " << (order[i].second.second ? 1 : 0)
                   << ", " << order[i].first << "]";
             o << "]},\n";
+            o << "  \"gao_link_key_types\": {";
+            bool firstKind = true;
+            for (const auto& [kind, n] : gaoLinkKeyTypes) {
+                o << (firstKind ? "" : ", ") << "\"" << kind << "\": " << n;
+                firstKind = false;
+            }
+            o << "},\n";
         }
         o << "  \"cross_resource_by_file_key\": {\"levels_attempted\": " << fileKeyLevels
           << ", \"geometry_keys_named\": " << fileKeyNamed
@@ -2295,12 +2303,15 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
     };
     // Pass 1: how many geometry records carry each key, over the whole archive.
     std::map<uint32_t, uint32_t> geometryKeyCount;
+    std::map<uint32_t, uint32_t> anyKeyCount;  // every record of any type with the key, for the comparison below
     for (const auto& entry : index.entries) {
         std::vector<uint8_t> decoded;
         std::vector<TmntPcFileEntry> records;
         if (!decodeRecords(entry, decoded, records)) continue;
         for (const auto& record : records) {
-            if (record.type == TmntPcGeometryReader::kPayloadType && record.key != 0) ++geometryKeyCount[record.key];
+            if (record.key == 0) continue;
+            ++anyKeyCount[record.key];
+            if (record.type == TmntPcGeometryReader::kPayloadType) ++geometryKeyCount[record.key];
         }
     }
     // Pass 2: every version-13 named GAO, every 4-byte position.
@@ -2322,8 +2333,19 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
             ++report.gaoScanObjects;
             const size_t existing = size_t(nameBytes) + 122 + (extended ? 24 : 0);
             if (existing + 4 <= size) {
-                const auto hit = geometryKeyCount.find(le32At(object + existing));
+                const uint32_t linkKey = le32At(object + existing);
+                const auto hit = geometryKeyCount.find(linkKey);
                 if (hit != geometryKeyCount.end() && hit->second == 1) ++report.gaoScanExistingListed;
+                if (linkKey != 0xffffffffu) {
+                    const auto any = anyKeyCount.find(linkKey);
+                    const uint32_t geo = hit == geometryKeyCount.end() ? 0 : hit->second;
+                    const uint32_t all = any == anyKeyCount.end() ? 0 : any->second;
+                    std::string kind;
+                    if (all == 0) kind = "absent_from_archive";
+                    else if (geo == 0) kind = std::string("no_geometry_record_any_type_") + (all == 1 ? "1" : "many");
+                    else kind = std::string("geometry_") + (geo == 1 ? "1" : "many") + "_any_" + (all == geo ? "same" : "other");
+                    ++report.gaoLinkKeyTypes[kind];
+                }
             }
             bool matched = false;
             for (size_t o = 0; o + 4 <= size; o += 4) {
