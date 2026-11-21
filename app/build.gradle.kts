@@ -42,6 +42,8 @@ android {
             isDebuggable = true
         }
         getByName("release") {
+            // Signed with the debug key until a release keystore exists: installable on a device, not a store build.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

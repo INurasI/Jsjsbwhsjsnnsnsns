@@ -113,6 +113,41 @@ jobs:
             echo "which the app prints on its diagnostics screen and in its first log line."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build arm64-v8a release APK (debug-key signed until a release keystore exists)
+        run: |
+          set -e
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
+            -Ptmnt.versionCode="${GITHUB_RUN_NUMBER}" > /tmp/release.log 2>&1 || {
+              tail -n 160 /tmp/release.log
+              grep -E '(^e: |error:|FAILURE:|What went wrong:|Execution failed)' /tmp/release.log | tail -n 20 | while IFS= read -r line; do
+                echo "::error title=Gradle release build::$line"
+              done
+              exit 1
+            }
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          sha256sum "$apk" | tee /tmp/tmnt2007-release-arm64.sha256
+          {
+            echo "### Release APK"
+            echo
+            echo "\`app-release.apk\` is built with the release build type (not debuggable). It is signed with the debug key, so it installs on a device but is not a store-signed build."
+            echo
+            echo "sha256: \`$(cut -c1-64 /tmp/tmnt2007-release-arm64.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release APK artifact (best effort; quota may be full)
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmnt2007-release-arm64
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            /tmp/tmnt2007-release-arm64.sha256
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run Kotlin SAF scanner tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
