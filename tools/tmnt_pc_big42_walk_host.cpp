@@ -1240,6 +1240,13 @@ struct Report {
     uint64_t gaoScanExistingListed = 0;     // objects whose scene-reader link (name + 122, + 24 if flagged) names a listed file
     std::map<std::pair<int64_t, bool>, uint64_t> gaoScanHistogram;  // (offset - name length, extended flag) -> matches
     std::map<std::string, uint64_t> gaoLinkKeyTypes;  // the current link's key: geometry count against any-type count
+    // For links whose key names no geometry record anywhere: what the records holding that key are. Per record type,
+    // per (first payload word, second payload word) — the GRO type and object version when the payload is a GRO object —
+    // and how many holders each such link has.
+    std::map<uint32_t, uint64_t> gaoUnresolvedHolderTypes;
+    std::map<std::string, uint64_t> gaoUnresolvedGroVersion;
+    std::map<size_t, uint64_t> gaoUnresolvedHolderLinks;  // 3 stands for three or more
+    std::map<std::string, uint64_t> gaoUnresolvedRefs;    // keys named by those holders: geometry, other record, absent
     uint64_t fileKeyLevels = 0;
     uint64_t fileKeyNamed = 0;
     uint64_t fileKeyIndexKeys = 0;
@@ -1606,6 +1613,40 @@ struct Report {
                 o << (i ? ", " : "") << "[" << order[i].second.first << ", " << (order[i].second.second ? 1 : 0)
                   << ", " << order[i].first << "]";
             o << "]},\n";
+            o << "  \"gao_unresolved_link_holders\": {\"types\": {";
+            {
+                bool first = true;
+                for (const auto& [type, n] : gaoUnresolvedHolderTypes) {
+                    o << (first ? "" : ", ") << "\"" << type << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "}, \"gro_type_version\": {";
+            {
+                bool first = true;
+                for (const auto& [pair, n] : gaoUnresolvedGroVersion) {
+                    o << (first ? "" : ", ") << "\"" << pair << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "}, \"holders_per_link\": {";
+            {
+                bool first = true;
+                for (const auto& [count, n] : gaoUnresolvedHolderLinks) {
+                    o << (first ? "" : ", ") << "\"" << count << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "}},\n";
+            o << "  \"gao_unresolved_refs\": {";
+            {
+                bool first = true;
+                for (const auto& [what, n] : gaoUnresolvedRefs) {
+                    o << (first ? "" : ", ") << "\"" << what << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "},\n";
             o << "  \"gao_link_key_types\": {";
             bool firstKind = true;
             for (const auto& [kind, n] : gaoLinkKeyTypes) {
@@ -2280,6 +2321,10 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
     std::map<uint32_t, uint32_t> geometryKeyCount;
     std::map<uint32_t, std::vector<size_t>> geometryHolders;  // key -> resources holding a geometry record with it
     std::map<uint32_t, uint32_t> anyKeyCount;  // every record of any type with the key, for the comparison below
+    // refs: the keys a GRO container names. GEO_SubGeometry (GRO 12) names its parent geometry at byte 12; GEO_StaticLOD
+    // (GRO 8) names up to six LOD geometries from byte 15, after its count byte at 8 and six distance bytes.
+    struct Holder { uint32_t type; uint32_t word0; uint32_t word1; std::vector<uint32_t> refs; };
+    std::map<uint32_t, std::vector<Holder>> holderSignatures;  // every record with the key: its type and two payload words
     for (const auto& entry : index.entries) {
         std::vector<uint8_t> decoded;
         std::vector<TmntPcFileEntry> records;
@@ -2287,6 +2332,20 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
         for (const auto& record : records) {
             if (record.key == 0) continue;
             ++anyKeyCount[record.key];
+            if (record.payloadSize >= 8 && uint64_t(record.payloadOffset) + 8 <= decoded.size()) {
+                const uint8_t* payload = decoded.data() + record.payloadOffset;
+                const size_t size = record.payloadSize;
+                const uint32_t gro = le32At(payload);
+                std::vector<uint32_t> refs;
+                if (gro == 12 && size >= 16) refs.push_back(le32At(payload + 12));
+                if (gro == 8 && size >= 15) {
+                    const size_t lods = std::min<size_t>(payload[8], 6);
+                    for (size_t i = 0; i < lods && 15 + 4 * (i + 1) <= size; ++i) refs.push_back(le32At(payload + 15 + 4 * i));
+                }
+                holderSignatures[record.key].push_back({record.type, gro, le32At(payload + 4), refs});
+            } else {
+                holderSignatures[record.key].push_back({record.type, 0xffffffffu, 0xffffffffu, {}});
+            }
             if (record.type == TmntPcGeometryReader::kPayloadType) {
                 ++geometryKeyCount[record.key];
                 auto& holders = geometryHolders[record.key];
@@ -2331,6 +2390,22 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                     else if (geo == 1) kind = std::string("geometry_1_") + (own ? "in_own_resource" : "elsewhere");
                     else kind = std::string("geometry_many_") + (own ? "own_resource_has_it" : "own_resource_lacks_it");
                     ++report.gaoLinkKeyTypes[kind];
+                    if (geo == 0 && all > 0) {
+                        const auto sigs = holderSignatures.find(linkKey);
+                        if (sigs != holderSignatures.end()) {
+                            ++report.gaoUnresolvedHolderLinks[std::min<size_t>(sigs->second.size(), 3)];
+                            for (const Holder& holder : sigs->second) {
+                                ++report.gaoUnresolvedHolderTypes[holder.type];
+                                ++report.gaoUnresolvedGroVersion[std::to_string(holder.word0) + "/" + std::to_string(holder.word1)];
+                                for (const uint32_t ref : holder.refs) {
+                                    const auto g = geometryKeyCount.find(ref);
+                                    const char* what = g != geometryKeyCount.end() && g->second == 1 ? "geometry"
+                                                       : anyKeyCount.count(ref) ? "other_record" : "absent";
+                                    ++report.gaoUnresolvedRefs["gro" + std::to_string(holder.word0) + ":" + what];
+                                }
+                            }
+                        }
+                    }
                 }
             }
             bool matched = false;
