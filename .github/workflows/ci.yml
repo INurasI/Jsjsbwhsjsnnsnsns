@@ -157,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-preview-${GITHUB_RUN_ID}"
-          APK="$(find app/build/outputs/apk -type f -name '*.apk' -print -quit 2>/dev/null)"
+          APK="$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit 2>/dev/null)"
           if [ -z "$APK" ]; then
             echo "::error::the assembleDebug step left no .apk under app/build/outputs/apk, so there is nothing to publish"
             find app/build/outputs -maxdepth 4 -type f 2>/dev/null | sed 's/^/found: /' | head -20
