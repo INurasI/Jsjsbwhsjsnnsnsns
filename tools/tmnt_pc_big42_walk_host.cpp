@@ -1247,6 +1247,9 @@ struct Report {
     std::map<std::string, uint64_t> gaoUnresolvedGroVersion;
     std::map<size_t, uint64_t> gaoUnresolvedHolderLinks;  // 3 stands for three or more
     std::map<std::string, uint64_t> gaoUnresolvedRefs;    // keys named by those holders: geometry, other record, absent
+    // Every link class again, split by whether the GAO has a visual: Ray1Map reads a GeometricObject only when the
+    // object has both BaseObject (0x1000) and Visu (0x4000) identity flags.
+    std::map<std::string, uint64_t> gaoLinkKeyTypesByVisual;
     uint64_t fileKeyLevels = 0;
     uint64_t fileKeyNamed = 0;
     uint64_t fileKeyIndexKeys = 0;
@@ -1643,6 +1646,15 @@ struct Report {
                 bool first = true;
                 for (const auto& [what, n] : gaoUnresolvedRefs) {
                     o << (first ? "" : ", ") << "\"" << what << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "},\n";
+            o << "  \"gao_link_key_types_by_visual\": {";
+            {
+                bool first = true;
+                for (const auto& [kind, n] : gaoLinkKeyTypesByVisual) {
+                    o << (first ? "" : ", ") << "\"" << kind << "\": " << n;
                     first = false;
                 }
             }
@@ -2390,6 +2402,8 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                     else if (geo == 1) kind = std::string("geometry_1_") + (own ? "in_own_resource" : "elsewhere");
                     else kind = std::string("geometry_many_") + (own ? "own_resource_has_it" : "own_resource_lacks_it");
                     ++report.gaoLinkKeyTypes[kind];
+                    const bool visual = (flags & 0x5000u) == 0x5000u;
+                    ++report.gaoLinkKeyTypesByVisual[(visual ? "visual|" : "no_visual|") + kind];
                     if (geo == 0 && all > 0) {
                         const auto sigs = holderSignatures.find(linkKey);
                         if (sigs != holderSignatures.end()) {
