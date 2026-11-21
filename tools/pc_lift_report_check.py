@@ -287,15 +287,28 @@ def recount_refusal_sweep(headers):
 def check_colour_at_normals(c, fail):
     """The colour-at-normals measurement (`colour_at_normals`), over every geometry record of every `.bin` resource.
 
-    `geometry_records_with_colour_count` is the population the cut is tried on. A record that is accepted once its
-    colour block is cut can only come from that population, so the cut count cannot exceed it. A cut count that
-    equals the population on a real archive would be a claim worth a second look, not a success to report.
+    `geometry_records_with_colour_count` is the population every cut is tried on. Each entry size's count is a
+    number of those records, so none can exceed it. The 4-byte count is the claim under test, and the other sizes
+    are its negative controls: they are only meaningful if the table carries all four and the 4 agrees with the
+    headline field, so a table that drops a control or disagrees with its own headline is refused.
     """
     records = c.get("geometry_records_with_colour_count", 0)
-    cut = c.get("accepted_after_cutting_4_bytes_per_colour", 0)
-    if cut > records:
-        fail(f"{cut} records accepted after the colour cut against {records} records that carry a colour count: "
-             "the cut was counted on a record outside its population")
+    headline = c.get("accepted_after_cutting_4_bytes_per_colour", 0)
+    if headline > records:
+        fail(f"{headline} records accepted after the colour cut against {records} records that carry a colour "
+             "count: the cut was counted on a record outside its population")
+    if "accepted_by_bytes_per_colour" not in c:
+        return  # a block written before the control table existed: only the headline can be checked
+    table = c["accepted_by_bytes_per_colour"]
+    if sorted(table) != ["12", "16", "4", "8"]:
+        fail(f"the colour-cut table carries sizes {sorted(table)}, not the four sizes the control needs")
+        return
+    if table["4"] != headline:
+        fail(f"the 4-byte cut count is {headline} in the headline and {table['4']} in its table")
+    for size, count in table.items():
+        if count > records:
+            fail(f"{count} records accepted after a {size}-byte cut against {records} records that carry a colour "
+                 "count: the cut was counted on a record outside its population")
 
 
 def check_file_key_census(c, attempted, fail):

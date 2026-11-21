@@ -222,7 +222,9 @@ struct Row {
     // accepts as they are, and records it accepts once 4 bytes per colour are cut out of the normals/UV gap.
     uint64_t colourNormalsRecords = 0;      // geometry records carrying a colour count
     uint64_t colourNormalsPlainAsIs = 0;    // accepted by the plain reader without any cut (no colour count)
-    uint64_t colourNormalsCutAccepted = 0;  // accepted once the 4-byte colour block is cut from the gap
+    // The same cut at each other entry size: the faces read at the offset the cut length sets, so a wrong
+    // length should be refused by the parser's index checks. Those counts are the negative controls.
+    uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -428,13 +430,16 @@ uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const T
     return recovered;
 }
 
+constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
+
 /* The colour slot the probe never tries. Ray1Map's Jade reader stores one packed 4-byte colour per entry of the
  * header's colour count, between the normals and the UVs; the probe tries the places before positions, before
  * groups, and at the tail, with 12- or 16-byte strides. This measures that one slot directly: cut
  * `colorCount * 4` bytes out of the gap just before the UV block, zero the colour count and colour flag header
  * words, and ask the real parser whether what remains is a plain geometry record. Returns 1 when the plain record
  * is accepted, 0 otherwise. The positive control in the self-test is what makes a 0 mean something. */
-uint32_t plainAfterCuttingColourAtNormals(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader) {
+uint32_t plainAfterCuttingColourAtNormals(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader,
+                                          size_t bytesPerColour = 4) {
     if (payload.size() < 44) return 0;
     const uint32_t vertexCount = le32At(payload.data() + 16);
     const uint32_t colorCount = le32At(payload.data() + 20);
@@ -445,13 +450,14 @@ uint32_t plainAfterCuttingColourAtNormals(const std::vector<uint8_t>& payload, c
     const size_t positionsAt = 44;
     const size_t normalsAt = positionsAt + size_t(vertexCount) * 12;
     const size_t uvAt = normalsAt + (normalFlag ? size_t(vertexCount) * 12 : 0);
-    const size_t cutBytes = size_t(colorCount) * 4;
-    if (uvAt + cutBytes + size_t(uvCount) * 8 > payload.size()) return 0;
+    const size_t cutBytes = size_t(colorCount) * bytesPerColour;
+    const size_t cutAt = uvAt;
+    if (cutAt + cutBytes + size_t(uvCount) * 8 > payload.size()) return 0;
 
     std::vector<uint8_t> plain;
     plain.reserve(payload.size() - cutBytes);
-    plain.insert(plain.end(), payload.begin(), payload.begin() + long(uvAt));
-    plain.insert(plain.end(), payload.begin() + long(uvAt + cutBytes), payload.end());
+    plain.insert(plain.end(), payload.begin(), payload.begin() + long(cutAt));
+    plain.insert(plain.end(), payload.begin() + long(cutAt + cutBytes), payload.end());
     for (size_t word : {size_t(5), size_t(6)})
         for (int i = 0; i < 4; ++i) plain[word * 4 + size_t(i)] = 0;
     ObjMesh mesh;
@@ -614,7 +620,9 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                 const uint32_t colourCount = le32At(record.data() + 20);
                 if (colourCount > 0) {
                     ++row.colourNormalsRecords;
-                    if (plainAfterCuttingColourAtNormals(record, plainReader)) ++row.colourNormalsCutAccepted;
+                    for (size_t k = 0; k < 4; ++k)
+                        if (plainAfterCuttingColourAtNormals(record, plainReader, kColourStrides[k]))
+                            ++row.colourNormalsStrideAccepted[k];
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
             }
@@ -817,7 +825,7 @@ struct Report {
     std::vector<std::vector<uint64_t>> refusedHeaders;
     uint64_t colourNormalsRecords = 0;
     uint64_t colourNormalsPlainAsIs = 0;
-    uint64_t colourNormalsCutAccepted = 0;
+    uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
     uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
     uint64_t notBinColorsReason[4] = {0, 0, 0, 0};
@@ -986,7 +994,7 @@ struct Report {
                               row.geometryRefusedHeaders.end());
         colourNormalsRecords += row.colourNormalsRecords;
         colourNormalsPlainAsIs += row.colourNormalsPlainAsIs;
-        colourNormalsCutAccepted += row.colourNormalsCutAccepted;
+        for (size_t k = 0; k < 4; ++k) colourNormalsStrideAccepted[k] += row.colourNormalsStrideAccepted[k];
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1357,7 +1365,10 @@ struct Report {
                 o << "  },\n";
                 o << "  \"colour_at_normals\": { \"geometry_records_with_colour_count\": " << colourNormalsRecords
                   << ", \"accepted_plain_as_is\": " << colourNormalsPlainAsIs
-                  << ", \"accepted_after_cutting_4_bytes_per_colour\": " << colourNormalsCutAccepted << " },\n";
+                  << ", \"accepted_after_cutting_4_bytes_per_colour\": " << colourNormalsStrideAccepted[0]
+                  << ", \"accepted_by_bytes_per_colour\": { \"4\": " << colourNormalsStrideAccepted[0]
+                  << ", \"8\": " << colourNormalsStrideAccepted[1] << ", \"12\": " << colourNormalsStrideAccepted[2]
+                  << ", \"16\": " << colourNormalsStrideAccepted[3] << " } },\n";
                 o << "  \"color_refusal_headers\": [";
                 for (size_t r = 0; r < refusedHeaders.size(); ++r) {
                     o << (r ? "," : "") << "\n    [";
@@ -2501,6 +2512,7 @@ int runSelfTest() {
             coloured[24 + size_t(i)] = uint8_t(one >> (8 * i));
         }
         REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader) == 1);
+        REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader, 8) == 0);
         ObjMesh asIs;
         TmntPcGeometryDiagnostics asIsDiag;
         std::string asIsError;

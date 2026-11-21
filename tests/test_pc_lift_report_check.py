@@ -320,20 +320,30 @@ class InvariantTests(unittest.TestCase):
 
     def colour_at_normals(self, mutate=None):
         def edit(d):
-            d["colour_at_normals"] = {"geometry_records_with_colour_count": 10, "accepted_plain_as_is": 4,
-                                      "accepted_after_cutting_4_bytes_per_colour": 7}
+            d["colour_at_normals"] = {
+                "geometry_records_with_colour_count": 10, "accepted_plain_as_is": 4,
+                "accepted_after_cutting_4_bytes_per_colour": 7,
+                "accepted_by_bytes_per_colour": {"4": 7, "8": 0, "12": 1, "16": 0}}
             if mutate:
                 mutate(d["colour_at_normals"])
         return self.cross_resource(edit)
 
     def test_a_consistent_colour_at_normals_block_is_accepted(self):
-        # the control: a cut count inside its population is silent
+        # the control: a table that carries all four sizes and agrees with its headline is silent
         _, seen = self.colour_at_normals()
         self.assertEqual(seen, [], seen)
 
     def test_a_cut_count_above_its_population_is_refused(self):
-        _, seen = self.colour_at_normals(lambda c: c.update(accepted_after_cutting_4_bytes_per_colour=11))
+        _, seen = self.colour_at_normals(lambda c: c["accepted_by_bytes_per_colour"].update({"8": 11}))
         self.assertTrue(any("outside its population" in m for m in seen), seen)
+
+    def test_a_table_that_disagrees_with_its_headline_is_refused(self):
+        _, seen = self.colour_at_normals(lambda c: c["accepted_by_bytes_per_colour"].update({"4": 6}))
+        self.assertTrue(any("headline" in m for m in seen), seen)
+
+    def test_a_table_without_its_controls_is_refused(self):
+        _, seen = self.colour_at_normals(lambda c: c.update(accepted_by_bytes_per_colour={"4": 7}))
+        self.assertTrue(any("sizes" in m for m in seen), seen)
 
     def file_key_census(self, mutate=None):
         def edit(d):
