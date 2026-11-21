@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iomanip>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -155,6 +156,12 @@ void copyColorShape(const TmntPcSceneDiagnostics& stats, uint64_t* out) {
     for (uint32_t i = 0; i < 213; ++i) out[i] = stats.colorRefusalShape[i];
 }
 
+struct ColourBlockClass {
+    uint64_t argb = 0;
+    uint64_t floats = 0;
+    uint64_t mixed = 0;
+};
+
 struct Row {
     uint32_t index = 0;
     std::string name;
@@ -230,6 +237,9 @@ struct Row {
     // one fixed value there, and a block that is not colour gives a spread. Counts colours, not records.
     std::array<uint64_t, 256> colourAlphaHist4{};  // top byte of each colour in 4-byte-accepted records
     std::array<uint64_t, 256> colourAlphaHist8{};  // the same byte read in 8-byte-accepted records: the control
+    ColourBlockClass colourClass;                  // 4-byte-accepted records by what their blocks look like
+    uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
+    std::vector<std::string> colourSamples;        // hex of the first accepted blocks, for reading by eye
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -437,6 +447,38 @@ uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const T
 
 constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
 
+/* Classify the 4-byte blocks of one accepted record. A packed ARGB colour has the alpha byte in its top position
+ * (index 3 of each little-endian word) and that byte is 0xFF for an opaque colour. A float32 in [-2, 2] has an
+ * exponent byte of 0x3d..0x40 or 0xbd..0xc0 there. Each block is one of: every top byte is 0xFF ("argb"), every
+ * word is a float32 in [-2, 2] ("float"), or neither ("mixed"). The counts say which reading the record supports;
+ * the hex samples are the bytes themselves, so the classification can be checked by eye. */
+ColourBlockClass classifyColourBlock(const std::vector<uint8_t>& record, size_t blockAt, uint32_t colours,
+                                     std::vector<std::string>* samples) {
+    ColourBlockClass out;
+    bool allArgb = colours > 0, allFloat = colours > 0;
+    for (uint32_t c = 0; c < colours; ++c) {
+        const uint8_t* w = record.data() + blockAt + size_t(c) * 4;
+        if (w[3] != 0xFF) allArgb = false;
+        const uint32_t bits = le32At(w);
+        float value;
+        std::memcpy(&value, &bits, sizeof value);
+        if (!std::isfinite(value) || value < -2.0f || value > 2.0f) allFloat = false;
+    }
+    if (allArgb) ++out.argb;
+    else if (allFloat) ++out.floats;
+    else ++out.mixed;
+    if (samples && samples->size() < 4) {
+        std::ostringstream hex;
+        hex << std::hex << std::setfill('0');
+        for (uint32_t c = 0; c < colours && c < 12; ++c) {
+            for (int b = 0; b < 4; ++b) hex << std::setw(2) << int(record[blockAt + size_t(c) * 4 + size_t(b)]);
+            hex << ' ';
+        }
+        samples->push_back(hex.str());
+    }
+    return out;
+}
+
 /* The colour slot the probe never tries. Ray1Map's Jade reader stores one packed 4-byte colour per entry of the
  * header's colour count, between the normals and the UVs; the probe tries the places before positions, before
  * groups, and at the tail, with 12- or 16-byte strides. This measures that one slot directly: cut
@@ -640,6 +682,16 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     }
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
+                if (colourCount > 0 && plainAfterCuttingColourAtNormals(record, plainReader, 4)) {
+                    const uint32_t vertexHere = le32At(record.data() + 16);
+                    const uint32_t normalHere = le32At(record.data() + 40);
+                    const size_t blockAt = 44 + size_t(vertexHere) * 12 * (1 + size_t(normalHere));
+                    const ColourBlockClass k4 = classifyColourBlock(record, blockAt, colourCount, &row.colourSamples);
+                    row.colourClass.argb += k4.argb;
+                    row.colourClass.floats += k4.floats;
+                    row.colourClass.mixed += k4.mixed;
+                    if (colourCount == vertexHere) ++row.colourCountEqualsVertices;
+                }
             }
             std::map<uint32_t, uint32_t> typeTally;
             std::map<uint32_t, uint32_t> gaoVersionTally;
@@ -842,6 +894,9 @@ struct Report {
     uint64_t colourNormalsPlainAsIs = 0;
     std::array<uint64_t, 256> colourAlphaHist4Total{};
     std::array<uint64_t, 256> colourAlphaHist8Total{};
+    ColourBlockClass colourClassTotal;
+    uint64_t colourCountEqualsVerticesTotal = 0;
+    std::vector<std::string> colourSamplesTotal;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
     uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
@@ -1016,6 +1071,12 @@ struct Report {
             colourAlphaHist4Total[b] += row.colourAlphaHist4[b];
             colourAlphaHist8Total[b] += row.colourAlphaHist8[b];
         }
+        colourClassTotal.argb += row.colourClass.argb;
+        colourClassTotal.floats += row.colourClass.floats;
+        colourClassTotal.mixed += row.colourClass.mixed;
+        colourCountEqualsVerticesTotal += row.colourCountEqualsVertices;
+        for (const auto& sample : row.colourSamples)
+            if (colourSamplesTotal.size() < 8) colourSamplesTotal.push_back(sample);
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1405,6 +1466,12 @@ struct Report {
                     t << "] }";
                     return t.str();
                 };
+                o << "  \"colour_block_classes\": { \"argb\": " << colourClassTotal.argb
+                  << ", \"float\": " << colourClassTotal.floats << ", \"mixed\": " << colourClassTotal.mixed
+                  << ", \"colour_count_equals_vertex_count\": " << colourCountEqualsVerticesTotal << ", \"samples_hex\": [";
+                for (size_t i = 0; i < colourSamplesTotal.size(); ++i)
+                    o << (i ? ", " : "") << '"' << colourSamplesTotal[i] << '"';
+                o << "] },\n";
                 o << "  \"colour_alpha_top\": { \"stride_4\": " << topJson(colourAlphaHist4Total)
                   << ", \"stride_8_control\": " << topJson(colourAlphaHist8Total) << " },\n";
                 o << "  \"color_refusal_headers\": [";
