@@ -162,6 +162,13 @@ struct ColourBlockClass {
     uint64_t mixed = 0;
 };
 
+// Header words of accepted records, keyed by the record's class (0 argb, 1 float, 2 mixed): the colour flag
+// (word 6) and the metadata word (word 9). If a header word separates the classes, it is the choice the reader
+// has to make; if it does not, the choice is per vertex or per resource and the header cannot make it.
+struct ColourHeaderTally {
+    std::map<std::pair<uint32_t, uint32_t>, uint64_t> flagAndMetadata[3];
+};
+
 struct Row {
     uint32_t index = 0;
     std::string name;
@@ -238,6 +245,7 @@ struct Row {
     std::array<uint64_t, 256> colourAlphaHist4{};  // top byte of each colour in 4-byte-accepted records
     std::array<uint64_t, 256> colourAlphaHist8{};  // the same byte read in 8-byte-accepted records: the control
     ColourBlockClass colourClass;                  // 4-byte-accepted records by what their blocks look like
+    ColourHeaderTally colourHeaders;
     uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
     std::vector<std::string> colourSamples;        // hex of the first accepted blocks, for reading by eye
     uint64_t probeColorShape[213] = {};
@@ -690,6 +698,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     row.colourClass.argb += k4.argb;
                     row.colourClass.floats += k4.floats;
                     row.colourClass.mixed += k4.mixed;
+                    const size_t cls = k4.argb ? 0 : (k4.floats ? 1 : 2);
+                    ++row.colourHeaders.flagAndMetadata[cls][{le32At(record.data() + 24), le32At(record.data() + 36)}];
                     if (colourCount == vertexHere) ++row.colourCountEqualsVertices;
                 }
             }
@@ -895,6 +905,7 @@ struct Report {
     std::array<uint64_t, 256> colourAlphaHist4Total{};
     std::array<uint64_t, 256> colourAlphaHist8Total{};
     ColourBlockClass colourClassTotal;
+    ColourHeaderTally colourHeadersTotal;
     uint64_t colourCountEqualsVerticesTotal = 0;
     std::vector<std::string> colourSamplesTotal;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
@@ -1074,6 +1085,9 @@ struct Report {
         colourClassTotal.argb += row.colourClass.argb;
         colourClassTotal.floats += row.colourClass.floats;
         colourClassTotal.mixed += row.colourClass.mixed;
+        for (size_t cls = 0; cls < 3; ++cls)
+            for (const auto& [key, n] : row.colourHeaders.flagAndMetadata[cls])
+                colourHeadersTotal.flagAndMetadata[cls][key] += n;
         colourCountEqualsVerticesTotal += row.colourCountEqualsVertices;
         for (const auto& sample : row.colourSamples)
             if (colourSamplesTotal.size() < 8) colourSamplesTotal.push_back(sample);
@@ -1471,7 +1485,20 @@ struct Report {
                   << ", \"colour_count_equals_vertex_count\": " << colourCountEqualsVerticesTotal << ", \"samples_hex\": [";
                 for (size_t i = 0; i < colourSamplesTotal.size(); ++i)
                     o << (i ? ", " : "") << '"' << colourSamplesTotal[i] << '"';
-                o << "] },\n";
+                o << "], \"header_flag_and_metadata_by_class\": {";
+                {
+                    const char* const classNames[3] = {"argb", "float", "mixed"};
+                    for (size_t cls = 0; cls < 3; ++cls) {
+                        o << (cls ? ", " : " ") << '"' << classNames[cls] << "\": [";
+                        bool first = true;
+                        for (const auto& [key, n] : colourHeadersTotal.flagAndMetadata[cls]) {
+                            o << (first ? "" : ", ") << "[" << key.first << ", " << key.second << ", " << n << "]";
+                            first = false;
+                        }
+                        o << "]";
+                    }
+                }
+                o << " } },\n";
                 o << "  \"colour_alpha_top\": { \"stride_4\": " << topJson(colourAlphaHist4Total)
                   << ", \"stride_8_control\": " << topJson(colourAlphaHist8Total) << " },\n";
                 o << "  \"color_refusal_headers\": [";
