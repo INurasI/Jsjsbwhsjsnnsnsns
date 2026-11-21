@@ -2832,9 +2832,9 @@ int runSelfTest() {
         // as the capture was, and without this the scene reader never reaches the geometry behind a `.gao` name
         // and the sentinel bucket stays untested.
         appendRecord(0x1006u, selfTestGeometryPayload(1u, 0xF0CEFACEu));
-        // A second record in the same resource, refusing for one cause only. The census has to be able to tell
-        // "a header that trips three checks" from "a header that trips one", because only the second is a
-        // population a single reader change could open.
+        // A second record in the same resource: a colour array of one entry per vertex, which Ray1Map's layout
+        // accepts, so it is parsed rather than refused. The sentinel above is then the only refusal in the actor
+        // shape, and its single cause is what the census reports.
         appendRecord(0x1008u, selfTestGeometryPayload(0u, 1u, 1u, 3u, 12u));
         appendRecord(0x1009u, selfTestGaoPayload(0x1008u, 0x2000u));
         appendRecord(0x1007u, selfTestGaoPayload(0x1006u, 0x2000u));
