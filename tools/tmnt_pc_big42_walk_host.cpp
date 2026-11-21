@@ -225,6 +225,11 @@ struct Row {
     // The same cut at each other entry size: the faces read at the offset the cut length sets, so a wrong
     // length should be refused by the parser's index checks. Those counts are the negative controls.
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
+    // The top byte of each colour in the 4-byte-accepted records, read as ARGB's alpha: a packed colour carries
+    // one fixed value there, and a block that is not colour gives a spread. Counts colours, not records.
+    uint64_t colourNormalsAlphaFF = 0;
+    uint64_t colourNormalsAlpha80 = 0;
+    uint64_t colourNormalsAlphaOther = 0;
     uint64_t probeColorShape[213] = {};
     std::map<uint32_t, uint32_t> probeSignatures;
     std::map<uint32_t, uint32_t> probeTypeTally;
@@ -623,6 +628,17 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     for (size_t k = 0; k < 4; ++k)
                         if (plainAfterCuttingColourAtNormals(record, plainReader, kColourStrides[k]))
                             ++row.colourNormalsStrideAccepted[k];
+                    if (plainAfterCuttingColourAtNormals(record, plainReader, 4)) {
+                        const uint32_t vertexCountHere = le32At(record.data() + 16);
+                        const uint32_t normalFlagHere = le32At(record.data() + 40);
+                        const size_t uvAtHere = 44 + size_t(vertexCountHere) * 12 * (1 + size_t(normalFlagHere));
+                        for (uint32_t c = 0; c < colourCount; ++c) {
+                            const uint8_t alpha = record[uvAtHere + size_t(c) * 4 + 3];
+                            if (alpha == 0xFF) ++row.colourNormalsAlphaFF;
+                            else if (alpha == 0x80) ++row.colourNormalsAlpha80;
+                            else ++row.colourNormalsAlphaOther;
+                        }
+                    }
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
             }
@@ -825,6 +841,9 @@ struct Report {
     std::vector<std::vector<uint64_t>> refusedHeaders;
     uint64_t colourNormalsRecords = 0;
     uint64_t colourNormalsPlainAsIs = 0;
+    uint64_t colourNormalsAlphaFF = 0;
+    uint64_t colourNormalsAlpha80 = 0;
+    uint64_t colourNormalsAlphaOther = 0;
     uint64_t colourNormalsStrideAccepted[4] = {0, 0, 0, 0};
     uint64_t notBinColorShape[213] = {};
     uint64_t linkColorsReason[4] = {0, 0, 0, 0};
@@ -995,6 +1014,9 @@ struct Report {
         colourNormalsRecords += row.colourNormalsRecords;
         colourNormalsPlainAsIs += row.colourNormalsPlainAsIs;
         for (size_t k = 0; k < 4; ++k) colourNormalsStrideAccepted[k] += row.colourNormalsStrideAccepted[k];
+        colourNormalsAlphaFF += row.colourNormalsAlphaFF;
+        colourNormalsAlpha80 += row.colourNormalsAlpha80;
+        colourNormalsAlphaOther += row.colourNormalsAlphaOther;
         if (row.duplicateTypedKeys > 0) ++rowsWithDuplicateTypedKeys;
         if (row.duplicateGeometryTypedKeys > 0) ++rowsWithDuplicateGeometryKeys;
         if (row.duplicateGeometryTypedKeys > maxDuplicateTypedKeys) {
@@ -1368,7 +1390,9 @@ struct Report {
                   << ", \"accepted_after_cutting_4_bytes_per_colour\": " << colourNormalsStrideAccepted[0]
                   << ", \"accepted_by_bytes_per_colour\": { \"4\": " << colourNormalsStrideAccepted[0]
                   << ", \"8\": " << colourNormalsStrideAccepted[1] << ", \"12\": " << colourNormalsStrideAccepted[2]
-                  << ", \"16\": " << colourNormalsStrideAccepted[3] << " } },\n";
+                  << ", \"16\": " << colourNormalsStrideAccepted[3] << " },\n"
+                  << "    \"alpha_byte_of_accepted_4_byte_colours\": { \"ff\": " << colourNormalsAlphaFF
+                  << ", \"80\": " << colourNormalsAlpha80 << ", \"other\": " << colourNormalsAlphaOther << " } },\n";
                 o << "  \"color_refusal_headers\": [";
                 for (size_t r = 0; r < refusedHeaders.size(); ++r) {
                     o << (r ? "," : "") << "\n    [";
