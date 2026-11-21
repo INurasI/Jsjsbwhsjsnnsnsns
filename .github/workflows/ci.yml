@@ -196,6 +196,30 @@ jobs:
           fi
           echo "published $TAG: $assets assets, APK $(du -h "$APK" | cut -f1), sha256 $(cut -c1-16 /tmp/tmnt2007-debug-arm64.sha256)"
 
+      - name: Attach the release APK to the same prerelease
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_preview) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-preview]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-preview-${GITHUB_RUN_ID}"
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::the release build left no $apk, so there is no release APK to attach"
+            exit 1
+          fi
+          sha256sum "$apk" > /tmp/tmnt2007-release-arm64.sha256
+          if ! gh release upload "$TAG" "$apk" /tmp/tmnt2007-release-arm64.sha256 --repo "$GITHUB_REPOSITORY"; then
+            echo "::error::gh release upload $TAG failed for the release APK"
+            exit 1
+          fi
+          # The debug publish step attached 2 assets; this adds the release APK and its sha256.
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
+          if [ "$assets" != "4" ]; then
+            echo "::error::release $TAG carries $assets asset(s) after the release upload, not 4"
+            exit 1
+          fi
+          echo "attached release APK to $TAG: $assets assets"
+
       - name: Gzip build log
         if: always()
         run: |
