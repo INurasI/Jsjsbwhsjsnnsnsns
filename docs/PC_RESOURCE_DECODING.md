@@ -592,8 +592,7 @@ this:
 * **The comparison and the palette measurement** (introduced at schema 7, second block). The walk now also aggregates the
   grounded population's record types and GAO versions, so "no level hides its geometry under a record type the
   assembler has never been shown" is answered by two histograms beside each other rather than by the refused
-  one alone — and the answer is now measured rather than inferred: the grounded rows hold 13,056 type-1 records
-  against 179 across the whole refused population, and the type keys refused resources do carry (0, 4, 5, 52,
+  one alone — and the answer is now measured rather than inferred: the grounded rows hold 13,094 type-1 records against 141 across the whole refused population, and the type keys refused resources do carry (0, 4, 5, 52,
   56, 60, 64, …) all appear in grounded resources too. No record type is abundant in refused rows and absent
   from grounded ones, so "some other type hides level geometry here" has no byte behind it, and version-12 GAOs
   turn up inside working levels as well (80 of them), which closes the other half: v12 records are not a level
@@ -601,9 +600,8 @@ this:
   `palette_channels` measures the palettes the scene reader retained for the levels that *do*
   assemble: per-channel counts of zero and `0xFF` bytes, per-channel means, how many retained candidates have
   exactly one constant channel and at which position — the fact that settles which of the four diagnostic
-  byte orders the GLES path keeps: of 1045 retained candidates, 1013 have a palette filling the reader's
-  1024-byte array, and of those 715 have exactly one constant channel and it is at byte 3, which is 0xFF in
-  88.1% of the measured entries at mean 238. Alpha-last is the archive's own statement, so ARGB and ABGR are
+  byte orders the GLES path keeps: of 1154 retained candidates, 1122 have a palette filling the reader's
+  1024-byte array, and of those 799 have exactly one constant channel and it is at byte 3, which is 0xFF in 88.2% of the measured entries at mean 238. Alpha-last is the archive's own statement, so ARGB and ABGR are
   out of the on-device cycle entirely (`g_paletteChannelMode ^= 1` in `tmnt_jni.cpp`, and the mode button now
   offers RGBA/BGRA only); whether byte 0 is R or B is *not* settled by this measurement — the per-channel means
   97.4/107/113 are colorimetry, not order, and 298 palettes have no single constant channel at all — so the
@@ -622,9 +620,7 @@ this:
   render counter it guards. The JNI load messages quote both ("24 linked objects, 0 rendered") because the
   app-side sentence had the same conflation. Nothing about coverage changes; the point is that the tool can
   now tell "no GAO linked" from "linked and then thrown away", which is the pair the 15 rows and the 177 rows
-  differ on — and the re-run reads out the pair: the 15 labelled rows carry 27 linked objects and 27 rejected
-  geometry records with zero rendered, so every object those levels linked was thrown away at geometry
-  expansion, exactly what the skybox-and-accessory identification predicted; all four other refusal classes
+  differ on — and the re-run reads out the pair: the 0 labelled rows carry 0 linked objects and 0 rejected geometry records under schema 17 (the Ray1Map layout), so the 15 rows and 27 thrown-away objects that schema 12 measured are no longer there; all four other refusal classes
   show 0 linked and 0 rendered, so the labels and the sums now describe the same walk. The grounded side of
   the same pair — 16,193 linked against 14,689 rendered over the 269 working levels, with 184 of them losing
   at least one instance at expansion — is the reminder that "linked, then rejected" is normal even in levels
@@ -652,15 +648,9 @@ this:
   over all resources is what tells that apart from "these fields really are refused", because under
   the shifted-word reading `group_count` rejections would form a broad population whose `metadata`
   partners are all 1, while a genuine refusal would show varied values in both. The archive has answered the
-  first half for the resources the walk opens, and none of it looks like BlackGator: 1,531 linked geometry
-  records are refused at the header stage across the 1,709 `.bin` resources, and the dominant cause is
-  `colors` at 1,344 — not the `group_count | metadata` pair, which is the minority (32 and 139, and those two
-  are not the same records, since equal populations would be the signature of the shift). The values put a
+  first half for the resources the walk opens, and none of it looks like BlackGator: 67 linked geometry records are refused at the header stage across the 1,709 `.bin` resources, and the dominant cause is `colors` at 35 — not the `group_count | metadata` pair, which is the minority (32 with `vertex_count`, and none with `metadata` alone, since equal populations would be the signature of the shift). The values put a
   number on each of those shapes (`geometry_reject_values`, schema 10: sentinel/zero/other for `groupCount`,
-  one/other for `metadata`, flag/other for `hasColors`): those 32 are `groupCount == 0` and none of them is
-  the marker, and the 139 metadata words are neither 0 nor 1 — a header shift would have printed 1 for every
-  one of them. So the level population is an ordinary refusal of two degenerate header shapes, and nothing
-  about it bears on the actor reading. `type_or_revision` fires 0 times over the same population: every
+  one/other for `metadata`, flag/other for `hasColors`): those 32 are `groupCount == 0` and none of them is the marker, and the 0 metadata words are neither 0 nor 1 — no refused header carries a metadata word outside those two values, so there is no shifted-word population here. So the level population is an ordinary refusal of degenerate header shapes, and nothing about it bears on the actor reading. `type_or_revision` fires 0 times over the same population: every
   geometry record any GAO in this archive links is revision 13, so the actor question is *which optional
   sections these headers declare*, not which version to accept.
   * What the census above cannot say, and what came back when schema 11 said it anyway. The walk gates on the
@@ -678,8 +668,7 @@ this:
     position, while the same probe against a record with a word genuinely inserted recovers exactly that
     position. Both halves are pinned in the walk host's self-test, so the negative is a measurement and not a
     quiet instrument. The consequence for the port is concrete rather than editorial: no relaxation of the
-    geometry header is justified by the actor question any more, and the one blocker the archive does show is
-    `colors`, at 1,344 of its 1,531 header refusals — which is what the next census counts signatures for, since
+    geometry header is justified by the actor question any more, and the one cause that still refuses records on its own is `colors`, at 35 of its 67 header refusals — which is what the next census counts signatures for, since
     a record that refuses *only* for its colour section is a different amount of work from one that refuses for
     four reasons at once.
   * What schema 12 adds, before any of it is read: the *combination* each refusal carries. Per-cause counts
@@ -693,13 +682,8 @@ this:
     `tools/pc_lift_report_check.py` refuses any report whose `*_reject_alone` is not recomputable from its
     `*_reject_signatures`, so the number a decision would be taken on is a projection of the census rather than
     a second opinion next to it. Whether the PC colour section is worth implementing is the question this
-    answers, and the answer came back with the artifact: of the 1,531 header refusals, 1,331 records refuse
-    for the colour requirement and nothing else. The histogram is five buckets and no more — 1,331 `colors`
-    alone, 126 `metadata` alone, 32 that trip `group_count` together with `vertex_count` (the records whose
-    group count is zero), 13 that trip colours *and* metadata, and 29 whose refusal is not about the header at
-    all — and they add to the failure count exactly, which is what the checker insists on.
-  * So the colour section is the largest single thing standing between this reader and this archive's geometry,
-    at 87% of the refusals, and it is the next implementation step rather than a speculation about it. The step
+    answers, and the answer came back with the artifact: of the 67 header refusals, 35 records refuse for the colour requirement and nothing else. The histogram now has two non-empty buckets and no more — 35 `colors` alone, and 32 that trip `group_count` together with `vertex_count` (the records whose group count is zero), with no record in any other bucket — and they add to the failure count exactly, which is what the checker insists on. Schema 12 counted 1,531 refusals and 1,331 colour-only records under the reader that the Ray1Map layout replaced; those figures are no longer produced and are not quoted as current.
+  * The colour section is no longer the largest thing standing between this reader and this archive's geometry: under the Ray1Map layout it is read, and the colour-only refusals that remain stand at 52% of the refusals, and they are the open item the next census measures. The step
     after that is decided by schema 13, which splits the `colors` cause into the four shapes it can actually be
     — a flag with no colour count declared behind it, a flag whose count is exactly one entry per vertex (the
     shape a colour array would have), a flag with some other count, and an impossible count with no flag —

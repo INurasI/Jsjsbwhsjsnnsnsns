@@ -936,12 +936,13 @@ CLAIMS = [
      "pc_big42_walk_host",
      lambda a: [a["geometry_reject_causes"]["parse_failures"], a["geometry_reject_alone"]["colors"]],
      "the size of the colour section's prize, in the only unit where a reader change can reach it"),
-    ("decoding", r"([\d,]+) `colors`\s+alone, ([\d,]+) `metadata` alone, ([\d,]+) that trip `group_count` together with `vertex_count` "
-                 r"\(the records whose\s+group count is zero\), ([\d,]+) that trip colours \*and\* metadata, and ([\d,]+) whose refusal is not about the header",
+    ("decoding", r"([\d,]+) `colors`\s+alone, and ([\d,]+) that trip `group_count` together with `vertex_count` "
+                 r"\(the records whose\s+group count is zero\), with no record in any other bucket",
      "pc_big42_walk_host",
-     lambda a: [a["geometry_reject_signatures"][k] for k in ("8", "64", "36", "72", "0")],
-     "all five histogram buckets at once, so no part of the population is quoted without its neighbours"),
-    ("decoding", r"at ([\d,]+)% of the refusals, and it is\s+the next implementation step",
+     lambda a: [a["geometry_reject_signatures"].get("8", 0), a["geometry_reject_signatures"].get("36", 0),
+                sum(v for k, v in a["geometry_reject_signatures"].items() if k not in ("8", "36"))],
+     "every histogram bucket the artifact holds, so no part of the population is quoted without its neighbours"),
+    ("decoding", r"at ([\d,]+)% of the refusals, and they are\s+the open item the next census measures",
      "pc_big42_walk_host",
      lambda a: [round(100 * a["geometry_reject_alone"]["colors"] / a["geometry_reject_causes"]["parse_failures"])],
      "the percentage the prose rounds, recomputed from the two counts it divides"),
