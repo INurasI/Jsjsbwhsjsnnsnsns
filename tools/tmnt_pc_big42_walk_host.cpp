@@ -1243,7 +1243,7 @@ struct Report {
     // For links whose key names no geometry record anywhere: what the records holding that key are. Per record type,
     // per (first payload word, second payload word) — the GRO type and object version when the payload is a GRO object —
     // and how many holders each such link has.
-    std::map<uint32_t, uint64_t> gaoUnresolvedHolderTypes;
+    std::map<std::string, uint64_t> gaoUnresolvedHolderTypes;  // "visual|" or "no_visual|" then the record type
     std::map<std::string, uint64_t> gaoUnresolvedGroVersion;
     std::map<size_t, uint64_t> gaoUnresolvedHolderLinks;  // 3 stands for three or more
     std::map<std::string, uint64_t> gaoUnresolvedRefs;    // keys named by those holders: geometry, other record, absent
@@ -2409,7 +2409,7 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                         if (sigs != holderSignatures.end()) {
                             ++report.gaoUnresolvedHolderLinks[std::min<size_t>(sigs->second.size(), 3)];
                             for (const Holder& holder : sigs->second) {
-                                ++report.gaoUnresolvedHolderTypes[holder.type];
+                                ++report.gaoUnresolvedHolderTypes[(visual ? "visual|" : "no_visual|") + std::to_string(holder.type)];
                                 ++report.gaoUnresolvedGroVersion[std::to_string(holder.word0) + "/" + std::to_string(holder.word1)];
                                 for (const uint32_t ref : holder.refs) {
                                     const auto g = geometryKeyCount.find(ref);
