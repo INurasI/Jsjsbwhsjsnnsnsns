@@ -358,7 +358,12 @@ jobs:
             -o "$RUNNER_TEMP/tmnt_pc_big42_walk_host"
           # The synthetic fixture first: if the measurement path is broken, say so here rather than after a
           # 757 MB download and an hour of minutes on a report nobody can trust.
-          "$RUNNER_TEMP/tmnt_pc_big42_walk_host" --self-test > /dev/null
+          # A failing self-test names its failing check as an error annotation, which stays readable when the step log is not.
+          if ! "$RUNNER_TEMP/tmnt_pc_big42_walk_host" --self-test > /dev/null 2> "$RUNNER_TEMP/self-test.err"; then
+            echo "::error::self-test failed (TMPDIR is ${TMPDIR:-unset})"
+            sed 's/^/::error::self-test: /' "$RUNNER_TEMP/self-test.err"
+            exit 1
+          fi
       - name: Measure every resource in the archive
         run: |
           set +e
