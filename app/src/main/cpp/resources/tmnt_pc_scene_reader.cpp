@@ -473,6 +473,9 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                             for (uint32_t i = 0; i < 7; ++i) out[28 + i] += shape.groupBucket[i];
                             for (uint32_t i = 0; i < 3; ++i) out[35 + i] += shape.normalBucket[i];
                         }
+                        // Census of the retired colour-array probe, measured against the pre-Ray1Map layout. Its counts say
+                        // what that probe finds in the bytes; they are not a statement about the colours the Ray1Map reader
+                        // reads at their Ray1Map place. parseWithColorSection below reads the same place as parse.
                         if (findTmntPcColorSection(geometryBytes, geometryBytesCount,
                                                    geometryDiagnostics.headerVertexCount,
                                                    geometryDiagnostics.headerUvCount,

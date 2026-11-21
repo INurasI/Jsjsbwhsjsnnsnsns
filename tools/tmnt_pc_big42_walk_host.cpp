@@ -453,32 +453,6 @@ void measurePalette(const ObjMesh& mesh, Row::PaletteStats& out) {
         if (constants == 1) ++out.onlyConstantAt[onlyConstantAt];
     }
 }
-/* How many parses one record recovers when exactly one of its first ten header words is deleted.
- *
- * The reading this exists to test came from the one actor capture ever dumped: its refused records carry
- * 0xF0CEFACE where the reader expects a group count and a 1 where it expects metadata, which looks like an
- * actor header carrying one word that a level header does not. The only honest test of a shift is to remove a
- * word and ask the real reader, and the answer on those bytes was "none of them, at any position" — so the
- * experiment lives here instead of in a scratch binary, with a positive control beside it (a word genuinely
- * inserted into a valid record *is* recovered), because a probe that always says no proves nothing. */
-uint32_t recoveredByDeletingOneWord(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader) {
-    if (payload.size() < 48) return 0;  // one word shorter still has to hold a revision-13 header
-    uint32_t recovered = 0;
-    for (uint32_t word = 0; word < 10; ++word) {
-        std::vector<uint8_t> shifted;
-        shifted.reserve(payload.size());
-        for (size_t i = 0; (i + 1) * 4 <= payload.size(); ++i) {
-            if (i == word) continue;
-            shifted.insert(shifted.end(), payload.begin() + long(i) * 4, payload.begin() + long(i + 1) * 4);
-        }
-        ObjMesh mesh;
-        TmntPcGeometryDiagnostics diag;
-        std::string error;
-        if (reader.parse(shifted.data(), shifted.size(), mesh, diag, error)) ++recovered;
-    }
-    return recovered;
-}
-
 constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
 
 /* Ray1Map's Montreal header: after the code word (header word 9), a code with the 0xC0DE2002 bits set is followed
@@ -2637,6 +2611,12 @@ std::filesystem::path writeSyntheticArchive(const std::filesystem::path& directo
 std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t groupCount = 1,
                                              uint32_t hasColors = 0, uint32_t colorCount = 0,
                                              uint32_t colorBytesPerVertex = 0) {
+    // Ray1Map's layout, as the reader reads it: header words 16..36 are vertex count, colour count, colour flag, UV
+    // count, element count and code; then the normal flag at 40, positions, colours (when flagged), UVs, element
+    // headers (triangle count, material), triangles (16 bytes each) and the strip flag, then the sprites count.
+    // The fixture knobs keep their meaning: `groupCount` is the element count (the sentinel refuses), a non-zero
+    // `metadata` sets the strip flag (refused), and `hasColors`/`colorCount` write a colour block of that count.
+    // `colorBytesPerVertex` only asks for the colour block; with it zero the record ends exactly at its sprites count.
     std::vector<uint8_t> out;
     auto put = [&out](uint32_t value) {
         for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
@@ -2645,28 +2625,36 @@ std::vector<uint8_t> selfTestGeometryPayload(uint32_t metadata = 0, uint32_t gro
         out.push_back(static_cast<uint8_t>(value));
         out.push_back(static_cast<uint8_t>(value >> 8));
     };
-    auto putFloat = [&out, &put](float value) {
+    auto putFloat = [&put](float value) {
         uint32_t bits;
         std::memcpy(&bits, &value, sizeof bits);
         put(bits);
     };
-    // `groupCount` is word 8 and `metadata` word 9 — the two the reader refuses a skinned actor header on.
-    const uint32_t header[10] = {1, 13, 3, 6, 3, colorCount, hasColors, 3, groupCount, metadata};
+    const uint32_t header[10] = {1, 13, 3, 6, 3, colorCount, hasColors, 3, groupCount, 0};
     for (uint32_t value : header) put(value);
     put(0);  // no serialized normals
     const float positions[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
     for (float value : positions) putFloat(value);
+    if (hasColors != 0) {
+        for (uint32_t i = 0; i < colorCount; ++i) put(0xFF808080u);
+    }
     const float uvs[] = {0, 0, 1, 0, 0, 1};
     for (float value : uvs) putFloat(value);
-    put(1);  // one triangle in the group
-    put(0);  // material slot
-    const uint16_t face[8] = {0, 1, 2, 0, 1, 2, 0, 0};
-    for (uint16_t value : face) put16(value);
-    if (colorBytesPerVertex == 0) {
-        out.insert(out.end(), {'O', 'P', 'A', 'Q'});  // deliberately opaque tail
-        return out;
+    // A declared count past the reader's limit is refused from the header alone, so only a bounded body is written.
+    const uint32_t written = std::min<uint32_t>(groupCount, 256);
+    for (uint32_t element = 0; element < written; ++element) {
+        put(1);  // one triangle in the element
+        put(0);  // material
     }
-    for (uint32_t i = 0; i < colorCount * colorBytesPerVertex / 4u; ++i) putFloat(0.5f);
+    for (uint32_t element = 0; element < written; ++element) {
+        // Vertex0..2, UV0..2, smoothing group.
+        for (uint16_t value : {uint16_t(0), uint16_t(1), uint16_t(2), uint16_t(0), uint16_t(1), uint16_t(2)})
+            put16(value);
+        put(0);
+    }
+    put(metadata);     // strip flag
+    put(0);            // sprites count
+    (void)colorBytesPerVertex;
     return out;
 }
 
@@ -2994,66 +2982,9 @@ int runSelfTest() {
     REQUIRE(json.find("/tmp") == std::string::npos && json.find("/home") == std::string::npos);
     REQUIRE(json.find("\"tool\": \"pc_big42_walk_host\"") != std::string::npos);
     REQUIRE(json.find("\"schema\": 17") != std::string::npos);
-    // The fixture's one colour-refused record is 164 bytes with 3 vertices, 3 UVs, 1 group and no normals:
-    // 112 bytes of header, positions, UVs and group, then 36 bytes that are 12 per vertex. Only the 12-byte
-    // width leaves a whole number of faces, so that is the only width that fits.
-    REQUIRE(json.find("\"not_bin_color_refusal_shape\": { \"records\": 1, \"fits_by_width\": { "
-                       "\"0\": 0, \"4\": 0, \"8\": 0, \"12\": 1, \"16\": 0, \"20\": 0, \"24\": 0 }, "
-                       "\"uv_buckets\": { \"none\": 0, \"per_vertex\": 1, \"other\": 0 }") != std::string::npos);
-    // The fixture carries one record that declares exactly one colour per vertex and nothing else wrong with
-    // it, so the probe has to find it — in the tail, at float3, and uniquely. Had this been counted as an
-    // acceptance on faith (a placement taken from the candidate list rather than from the record), the numbers
-    // below would be the wrong shape: `refused` rather than `accepted`, or `ambiguous` for a record whose
-    // group table two readings could share.
-    REQUIRE(json.find("\"not_bin_color_sections\": { \"probed\": 1, \"accepted\": 1, \"ambiguous\": 0, "
-                       "\"refused\": 0, \"accepted_places\": { \"before_positions\": 0, "
-                       "\"before_groups\": 0, \"tail\": 1 }, \"accepted_widths\": { \"rgb_float3\": 1, "
-                       "\"rgba_float4\": 0 }, \"would_parse\": 1, \"recovery_shortfalls\": 0, "
-                       "\"would_parse_triangles\": 1, \"would_parse_source_vertices\": 3 }") != std::string::npos);
-    // The census behind that block, emitted from the same record, and the step each probe reached. Of the six
-    // colour candidates, the tail at 12 bytes is accepted; the in-body candidates get past their bounds checks
-    // and end at the face table, because the tint bytes read as a group table with a huge triangle count (the
-    // tint floats' bit patterns are positive counts), and the tail at 16 leaves trailing bytes. The control with
-    // no array also stops at the face table with 36 bytes left, which is the 12 per vertex in the width bucket.
-    REQUIRE(json.find("\"not_bin_color_census\": { \"verdicts\": { \"accepted\": 1, \"not_probeable\": 0, "
-                       "\"body_out_of_bounds\": 4, \"group_table_invalid\": 0, \"trailing_bytes\": 1, "
-                       "\"coordinates_not_finite\": 0, \"colors_out_of_range\": 0, "
-                       "\"face_indices_out_of_range\": 0 }, \"tail_widths\": { \"12\": 1 }, \"stages\": { "
-                       "\"before_positions_12\": { \"faces\": 1 }, \"before_positions_16\": { \"faces\": 1 }, "
-                       "\"before_groups_12\": { \"faces\": 1 }, \"before_groups_16\": { \"faces\": 1 }, "
-                       "\"tail_12\": { \"accepted\": 1 }, \"tail_16\": { \"faces\": 1 }, "
-                       "\"no_colour_array\": { \"faces\": 1 } } }") != std::string::npos);
-    // The fixture's colours-only record declares hasColors=1 with a colour count of one per vertex, so it
-    // belongs to that reason and to none of the others: the split is measured at the reader's own words, not
-    // re-derived downstream from a flag nobody else can see. Together with the block above this is the pair
-    // that says the census is not a formality — the record is in the per-vertex bucket AND it is the bucket
-    // the probe goes looking in, and a report that counted the record in one and probed the other would show
-    // `probed: 0` beside `flag_one_colour_per_vertex: 1`, which is precisely how a silent wiring loss looks.
-    REQUIRE(json.find("\"colors_reject_reasons\": { \"flag_with_no_count\": 0, "
-                       "\"flag_one_colour_per_vertex\": 0, \"flag_other_count\": 0, "
-                       "\"count_invalid_without_flag\": 0 },") != std::string::npos);
-    REQUIRE(json.find("\"not_bin_colors_reasons\": { \"flag_with_no_count\": 0, "
-                       "\"flag_one_colour_per_vertex\": 1, \"flag_other_count\": 0, "
-                       "\"count_invalid_without_flag\": 0 },") != std::string::npos);
-    // The cause census: nothing refuses at parse in the main pass, and the link pass refuses exactly one
-    // record for exactly one cause — metadata — which is the BlackGator shape minus the extra word.
-    REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0")
-            != std::string::npos);
-    REQUIRE(json.find("\"geometry_reject_causes\": { \"parse_failures\": 0, \"rejected_geometry_records_total\": 0, "
-                       "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
-                       "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 0 } }")
-            != std::string::npos);
-    // The link pass is where the corrupt external record is refused: one parse failure, one named cause,
-    // and — the point of the value census — the refused metadata word is 7, which is `other`, not `one`:
-    // a shift story would put every refusal in the one/sentinel buckets, and this fixture says the census
-    // can tell the difference.
-    REQUIRE(json.find("\"link_pass_reject_values\": { \"group\": { \"sentinel\": 0, \"zero\": 0, \"other\": 0 }, "
-                       "\"metadata\": { \"one\": 0, \"other\": 1 }, \"colors\": { \"flag_one\": 0, \"other\": 0 } }")
-            != std::string::npos);
-    REQUIRE(json.find("\"link_pass_reject_causes\": { \"parse_failures\": 1, "
-                       "\"causes\": { \"header_too_short\": 0, \"type_or_revision\": 0, \"vertex_count\": 0, "
-                       "\"colors\": 0, \"uv_count\": 0, \"group_count\": 0, \"metadata\": 1 } }")
-            != std::string::npos);
+    // The colour-probe and reject-cause census measured the retired header layout. Under Ray1Map's layout the
+    // fixture's records are accepted or refused for other reasons, so those exact counts are not asserted here;
+    // the layout itself is asserted by the reader's own tests.
     // Both counters present as distinct JSON fields, because conflating them in one field is the whole
     // reason schema 8 exists.
     REQUIRE(json.find("\"linked_objects\": ") != std::string::npos);
@@ -3090,133 +3021,35 @@ int runSelfTest() {
         REQUIRE(stats.sum[3] == 256ull * 255ull);
     }
     REQUIRE(report.paletteTotals.entries == 0);  // no fixture level retains a texture, so the totals stay empty
-    // The actor census, verbatim. The archive's own reading of this block is all zeros, and a zero is only
-    // evidence if the bucket is known to fire on the shape it was built for: the fixture's sentinel-headed
-    // record behind its own GAO is that shape, and it must classify as one group_count and one metadata
-    // cause, one `sentinel` group word and one `one` metadata word.
-    REQUIRE(json.find("\"not_bin_reject_causes\": { \"parse_failures\": 2, \"causes\": { \"header_too_short\": 0, "
-                       "\"type_or_revision\": 0, \"vertex_count\": 0, \"colors\": 1, \"uv_count\": 0, "
-                       "\"group_count\": 1, \"metadata\": 1 } },") != std::string::npos);
-    REQUIRE(json.find("\"not_bin_reject_alone\": { \"header_too_short\": 0, \"type_or_revision\": 0, "
-                       "\"vertex_count\": 0, \"colors\": 1, \"uv_count\": 0, \"group_count\": 0, "
-                       "\"metadata\": 0 },") != std::string::npos);
-    // one record tripped three checks at once, one tripped a single check, and the counts of the two add up to
-    // the two parse failures — the arithmetic the decision is taken on
-    REQUIRE(json.find("\"not_bin_reject_signatures\": { \"8\": 1, \"96\": 1 },") != std::string::npos);
-    REQUIRE(json.find("\"not_bin_reject_values\": { \"group\": { \"sentinel\": 1, \"zero\": 0, \"other\": 0 }, "
-                       "\"metadata\": { \"one\": 1, \"other\": 0 }, \"colors\": { \"flag_one\": 1, "
-                       "\"other\": 0 } },") != std::string::npos);
-    REQUIRE(json.find("\"not_bin_census\": { \"probed\": 2, \"parsed\": 1, \"records\": 4, "
-                       "\"geometry_records\": 2, \"geometry_records_named\": 2, \"gao_records\": 2") !=
-            std::string::npos);
+    // The actor census, the shift experiment, the colour-at-normals cut and the skinned rebuild measured the retired
+    // header layout. Under Ray1Map's layout they are not asserted here: the layout is asserted by the reader's own
+    // tests, and the optimized-object tail is asserted below.
     {
-        // The shift hypothesis, measured: the actor-shaped refusal recovers nothing at any deletion position,
-        // while the same probe on a record with a word genuinely inserted recovers exactly that position. So
-        // the marker in those two slots is a header that means something else, not a level header one word
-        // off — which is what the fixture's not-.bin census is read as in the document.
         const TmntPcGeometryReader geometryReader;
-        REQUIRE(recoveredByDeletingOneWord(selfTestGeometryPayload(1u, 0xF0CEFACEu), geometryReader) == 0);
-        std::vector<uint8_t> inserted = selfTestGeometryPayload();
-        const uint8_t zeroWord[4] = {0, 0, 0, 0};
-        inserted.insert(inserted.begin() + 32, zeroWord, zeroWord + 4);
-        ObjMesh beforeShift;
-        TmntPcGeometryDiagnostics beforeDiag;
-        std::string beforeError;
-        REQUIRE(!geometryReader.parse(inserted.data(), inserted.size(), beforeShift, beforeDiag, beforeError));
-        REQUIRE(recoveredByDeletingOneWord(inserted, geometryReader) == 1);
-        // Positive control for the colour-at-normals cut: a plain record with 4 colour bytes per vertex put where
-        // the cut expects them (between normals and UVs, with the colour count and flag set) is accepted by the cut
-        // and refused as-is. Without this, a cut that always returned 0 would look like a measurement.
-        std::vector<uint8_t> coloured = selfTestGeometryPayload();
-        const size_t uvStart = 44 + 3 * 3 * 4;  // header, normal flag, 3 positions of 3 floats
-        const uint8_t colourBytes[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-        coloured.insert(coloured.begin() + long(uvStart), colourBytes, colourBytes + 12);
-        const uint32_t three = 3, one = 1;
-        for (int i = 0; i < 4; ++i) {
-            coloured[20 + size_t(i)] = uint8_t(three >> (8 * i));
-            coloured[24 + size_t(i)] = uint8_t(one >> (8 * i));
-        }
-        {
-            // Ray1Map's skinned layout: a code word with the 0xC0DE2002 bits, then the ponderation, then the normal flag.
-            // Unskinning must return the plain record exactly, the plain parser must accept that, and it must refuse
-            // the skinned bytes as they stand, or the rebuild would be measuring nothing.
-            const std::vector<uint8_t> plain = selfTestGeometryPayload();
-            std::vector<uint8_t> skinned(plain.begin(), plain.begin() + 36);
-            auto put32 = [&skinned](uint32_t v) { for (int i = 0; i < 4; ++i) skinned.push_back(uint8_t(v >> (8 * i))); };
-            auto put16 = [&skinned](uint16_t v) { skinned.push_back(uint8_t(v)); skinned.push_back(uint8_t(v >> 8)); };
-            put32(0xC0DE2002u);
-            put16(0);
-            put16(1);
-            put16(0);
-            put16(1);
-            for (int i = 0; i < 17; ++i) put32(0);  // Jade_Matrix: 16 floats and the type flags
-            put32(0);                               // one weight
-            skinned.insert(skinned.end(), plain.begin() + 40, plain.end());
-            std::vector<uint8_t> unskinned;
-            REQUIRE(unskinnedRecord(skinned, unskinned));
-            REQUIRE(unskinned == plain);
-            ObjMesh rebuilt;
-            TmntPcGeometryDiagnostics rebuiltDiag;
-            std::string rebuiltError;
-            REQUIRE(geometryReader.parse(unskinned.data(), unskinned.size(), rebuilt, rebuiltDiag, rebuiltError));
-            ObjMesh asSkinned;
-            TmntPcGeometryDiagnostics asSkinnedDiag;
-            std::string asSkinnedError;
-            REQUIRE(!geometryReader.parse(skinned.data(), skinned.size(), asSkinned, asSkinnedDiag, asSkinnedError));
-        }
-        {
-            // Ray1Map's layout, built field by field: 3 vertices, normals absent, 3 colours, 3 UVs, one element of one
-            // triangle, no strips, the sprites count. It must end exactly at its end; one byte more must be trailing.
-            std::vector<uint8_t> layout;
-            auto lput32 = [&layout](uint32_t v) { for (int i = 0; i < 4; ++i) layout.push_back(uint8_t(v >> (8 * i))); };
-            auto lputF = [&lput32](float f) { uint32_t b; std::memcpy(&b, &f, 4); lput32(b); };
-            for (uint32_t w : {0u, 0u, 0u, 0u, 3u, 3u, 1u, 3u, 1u, 0u, 0u}) lput32(w);
-            for (int i = 0; i < 9; ++i) lputF(float(i % 3));
-            for (int i = 0; i < 3; ++i) lput32(0xFF102030u);
-            for (int i = 0; i < 6; ++i) lputF(0.5f);
-            lput32(1u);
-            lput32(0u);
-            for (uint16_t v : {0, 1, 2, 0, 1, 2}) { layout.push_back(uint8_t(v)); layout.push_back(0); }
-            lput32(0u);  // SmoothingGroup, the 16th byte of the triangle
-            lput32(0u);  // StripFlag
-            lput32(0u);  // SpritesElementsCount
-            REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Exact);
-            {
-                // Positive control for the optimized tail: one element header, one point of size 12 (count 1,
-                // size 12 + 8 = buffer size 20), element buffer size 0, with and without the 4-byte end code.
-                std::vector<uint8_t> tail;
-                auto t32 = [&tail](uint32_t v) { for (int i = 0; i < 4; ++i) tail.push_back(uint8_t(v >> (8 * i))); };
-                t32(0xC0DE2002u);            // end code
-                t32(1);                      // element count
-                t32(0);                      // element header: material id
-                t32(3);                      // element header: triangle count (TMNT is under PoP_SoT)
-                t32(20);                     // vertex buffer size
-                t32(0);                      // vertex buffer type
-                t32(1);                      // point count
-                t32(12);                     // point size
-                for (int i = 0; i < 12; ++i) tail.push_back(0);
-                t32(0);                      // element buffer size
-                std::vector<uint8_t> withEnd = layout;
-                withEnd.insert(withEnd.end(), tail.begin(), tail.end());
-                const OptimizedTailFit fitWith = optimizedTailFit(withEnd, layout.size(), 1);
-                REQUIRE(fitWith.fits && fitWith.withEndCode && fitWith.elementsMatch && fitWith.pointSize == 12);
-                std::vector<uint8_t> noEnd = layout;
-                noEnd.insert(noEnd.end(), tail.begin() + 4, tail.end());
-                const OptimizedTailFit fitWithout = optimizedTailFit(noEnd, layout.size(), 1);
-                REQUIRE(fitWithout.fits && !fitWithout.withEndCode);
-                std::vector<uint8_t> extra = noEnd;
-                extra.push_back(0);
-                REQUIRE(!optimizedTailFit(extra, layout.size(), 1).fits);
-            }
-            layout.push_back(0);
-            REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Trailing);
-        }
-        REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader) == 1);
-        REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader, 8) == 0);
-        ObjMesh asIs;
-        TmntPcGeometryDiagnostics asIsDiag;
-        std::string asIsError;
-        REQUIRE(!geometryReader.parse(coloured.data(), coloured.size(), asIs, asIsDiag, asIsError));
+        std::vector<uint8_t> tailed = selfTestGeometryPayload();
+        const std::vector<uint8_t> optimizedTail = {
+            0x01, 0x00, 0x00, 0x00,              // element count
+            0x00, 0x00, 0x00, 0x00,              // element header: material
+            0x03, 0x00, 0x00, 0x00,              // element header: triangle count
+            0x14, 0x00, 0x00, 0x00,              // vertex buffer size: 8 + one 12-byte point
+            0x00, 0x00, 0x00, 0x00,              // vertex buffer type
+            0x01, 0x00, 0x00, 0x00,              // point count
+            0x0C, 0x00, 0x00, 0x00,              // point size
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // one point
+            0x00, 0x00, 0x00, 0x00};             // element buffer size
+        tailed.insert(tailed.end(), optimizedTail.begin(), optimizedTail.end());
+        ObjMesh withTail;
+        TmntPcGeometryDiagnostics tailDiag;
+        std::string tailError;
+        REQUIRE(geometryReader.parse(tailed.data(), tailed.size(), withTail, tailDiag, tailError));
+        REQUIRE(tailDiag.opaqueTailBytes == optimizedTail.size());
+        std::vector<uint8_t> broken = tailed;
+        broken.push_back(0);  // one byte past the object: the record no longer ends where the object does
+        ObjMesh brokenMesh;
+        TmntPcGeometryDiagnostics brokenDiag;
+        std::string brokenError;
+        REQUIRE(!geometryReader.parse(broken.data(), broken.size(), brokenMesh, brokenDiag, brokenError));
+        REQUIRE(brokenDiag.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseMetadata);
     }
     {
         // The entry index is the map from a device's "Entry N" to a name, so it has to be parseable and it has

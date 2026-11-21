@@ -36,106 +36,310 @@ static void set32(std::vector<uint8_t>& out, size_t at, uint32_t value) {
     for (unsigned i = 0; i < 4; ++i) out[at + i] = static_cast<uint8_t>(value >> (i * 8));
 }
 
-static std::vector<uint8_t> geometryPayload() {
+// The record builder follows Ray1Map's GEO_GeometricObject order (Jade PC, TMNT): the 40-byte header (words 0..9),
+// a ponderation block when the code word has the 0xC0DE2002 bits, the normal flag, positions, normals when
+// flagged, colours when the colour flag is set, UVs, element headers (triangle count, material), 16-byte
+// triangles, the strip flag, the sprites count and an optional optimized PC object. Words 2 and 3 are not read.
+struct RecordSpec {
+    uint32_t type = 1;
+    uint32_t revision = 13;
+    std::vector<float> positions{0, 0, 0, 1, 0, 0, 0, 1, 0};
+    bool normalFlag = false;
+    std::vector<float> normals;
+    bool hasColours = false;
+    uint32_t colourCount = 0;
+    std::vector<uint32_t> colours;
+    std::vector<float> uvs{0, 0, 1, 0, 0, 1};
+    uint32_t code = 0;
+    std::vector<uint8_t> ponderation;
+    std::vector<std::pair<uint32_t, uint32_t>> elements{{1, 0}};  // (triangle count, material)
+    std::vector<uint16_t> triangles{0, 1, 2, 0, 1, 2};            // six indices per triangle
+    uint32_t stripFlag = 0;
+    uint32_t sprites = 0;
+    std::vector<uint8_t> tail;
+};
+
+static std::vector<uint8_t> buildRecord(const RecordSpec& r) {
     std::vector<uint8_t> out;
-    const uint32_t header[10] = {1, 13, 3, 6, 3, 0, 0, 3, 1, 0};
-    for (uint32_t value : header) put32(out, value);
-    put32(out, 0); // no serialized normals
-    const float positions[] = {0,0,0, 1,0,0, 0,1,0};
-    for (float value : positions) putFloat(out, value);
-    const float uvs[] = {0,0, 1,0, 0,1};
-    for (float value : uvs) putFloat(out, value);
-    put32(out, 1); // one triangle in the group
-    put32(out, 0); // material slot
-    const uint16_t face[8] = {0,1,2, 0,1,2, 0,0};
-    for (uint16_t value : face) put16(out, value);
-    out.insert(out.end(), {'O','P','A','Q'}); // deliberately opaque tail
+    put32(out, r.type);
+    put32(out, r.revision);
+    put32(out, 3u);
+    put32(out, 6u);
+    put32(out, uint32_t(r.positions.size() / 3));  // vertex count
+    put32(out, r.colourCount);
+    put32(out, r.hasColours ? 1u : 0u);
+    put32(out, uint32_t(r.uvs.size() / 2));
+    put32(out, uint32_t(r.elements.size()));
+    put32(out, r.code);
+    out.insert(out.end(), r.ponderation.begin(), r.ponderation.end());
+    put32(out, r.normalFlag ? 1u : 0u);
+    for (float v : r.positions) putFloat(out, v);
+    if (r.normalFlag)
+        for (float v : r.normals) putFloat(out, v);
+    if (r.hasColours)
+        for (uint32_t c : r.colours) put32(out, c);
+    for (float v : r.uvs) putFloat(out, v);
+    for (const auto& e : r.elements) {
+        put32(out, e.first);
+        put32(out, e.second);
+    }
+    for (size_t i = 0; i + 6 <= r.triangles.size(); i += 6) {
+        for (size_t k = 0; k < 6; ++k) put16(out, r.triangles[i + k]);
+        put32(out, 0u);  // smoothing group
+    }
+    put32(out, r.stripFlag);
+    put32(out, r.sprites);
+    out.insert(out.end(), r.tail.begin(), r.tail.end());
     return out;
 }
 
-// The same record, with the colour array the header says it has: three tints, and no opaque tail, because
-// the tail candidate is only believed when the array is what is left. `stride` of 16 makes the fourth
-// component a real alpha instead of a value the reader supplies.
-static std::vector<uint8_t> geometryPayloadWithColors(uint32_t stride = 12, float colorBase = 0.25f,
-                                                       bool keepOpaqueTail = false) {
-    std::vector<uint8_t> out = geometryPayload();
-    // drop the fixture's "OPAQ" tail unless the caller wants an unexplained tail as well
-    if (!keepOpaqueTail) out.resize(out.size() - 4);
-    set32(out, 20, 3u);  // colorCount: one entry per vertex
-    set32(out, 24, 1u);  // hasColors
-    for (uint32_t v = 0; v < 3; ++v)
-        for (uint32_t c = 0; c < stride / 4; ++c) putFloat(out, colorBase + 0.25f * float(c));
-    return out;
+static std::vector<uint8_t> geometryPayload() { return buildRecord(RecordSpec{}); }
+
+// Ray1Map's optimized PC object: element headers (material, triangle count), a vertex buffer whose size counts
+// from its type word onward, and an element buffer. `elementCount` is written as the object's own count.
+static std::vector<uint8_t> optimizedTail(uint32_t elementCount, uint32_t bufferSizeOverride = 0) {
+    std::vector<uint8_t> t;
+    put32(t, elementCount);
+    for (uint32_t e = 0; e < elementCount; ++e) {
+        put32(t, 0u);  // material
+        put32(t, 1u);  // triangle count
+    }
+    const uint32_t points = 1, pointSize = 20;  // one vertex with its UV, the common archive shape
+    put32(t, bufferSizeOverride != 0 ? bufferSizeOverride : 8u + points * pointSize);
+    put32(t, 0u);  // vertex buffer type
+    put32(t, points);
+    put32(t, pointSize);
+    for (uint32_t i = 0; i < points * pointSize; ++i) t.push_back(0);
+    put32(t, 0u);  // element buffer size
+    return t;
 }
 
-static void testColorSectionParse() {
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::cerr << __FILE__ << ":" << __LINE__ << ": CHECK failed: " #cond "\n"; \
+            std::abort();                                                        \
+        }                                                                        \
+    } while (0)
+
+static bool nearly(float a, float b) { return std::fabs(a - b) < 1e-5f; }
+
+// Parses and insists on success; returns the mesh.
+static ObjMesh parseOk(const std::vector<uint8_t>& bytes, TmntPcGeometryDiagnostics& diagnostics) {
     TmntPcGeometryReader reader;
-    std::vector<uint8_t> bytes = geometryPayloadWithColors();
-    ObjMesh plain;
-    TmntPcGeometryDiagnostics plainDiagnostics;
-    std::string plainError;
-    assert(!reader.parse(bytes.data(), bytes.size(), plain, plainDiagnostics, plainError));
-    assert(plainDiagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
+    ObjMesh mesh;
+    std::string error;
+    const bool ok = reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error);
+    if (!ok) std::cerr << "unexpected refusal: " << error << "\n";
+    CHECK(ok);
+    return mesh;
+}
 
+// Parses and insists on refusal, with the header mask the test expects (0 for a refusal after the header stage).
+static void expectRefused(const std::vector<uint8_t>& bytes, uint32_t causes) {
+    TmntPcGeometryReader reader;
     ObjMesh mesh;
     TmntPcGeometryDiagnostics diagnostics;
     std::string error;
-    assert(reader.parseWithColorSection(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    // the shape the plain parse would build from the same sections, unchanged, plus the tints
-    ObjMesh reference;
-    TmntPcGeometryDiagnostics referenceDiagnostics;
-    std::string referenceError;
-    const std::vector<uint8_t> plainRecord = geometryPayload();
-    assert(reader.parse(plainRecord.data(), plainRecord.size(), reference, referenceDiagnostics,
-                        referenceError));
-    assert(mesh.vertices == reference.vertices);
-    assert(mesh.textureCoordinates == reference.textureCoordinates);
-    assert(mesh.triangleCount == reference.triangleCount);
-    for (size_t axis = 0; axis < 3; ++axis) {
-        assert(mesh.boundsMin[axis] == reference.boundsMin[axis]);
-        assert(mesh.boundsMax[axis] == reference.boundsMax[axis]);
-    }
-    assert(mesh.hasVertexColors);
-    assert(mesh.colors.size() == mesh.vertices.size() / 6);  // one per expanded corner
-    assert(mesh.colors[0][0] == 0.25f && mesh.colors[0][1] == 0.5f && mesh.colors[0][2] == 0.75f &&
-           mesh.colors[0][3] == 1.0f);
-    assert(diagnostics.colorSectionPlacement == 2u && diagnostics.colorSectionBytesPerVertex == 12u);
-    // the tail the plain parse would have reported as opaque is now accounted for by the array
-    assert(diagnostics.opaqueTailBytes == 0u);
+    const bool ok = reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error);
+    CHECK(!ok);
+    CHECK(diagnostics.headerRejectCauses == causes);
+    CHECK(mesh.vertices.empty());
+    CHECK(!error.empty());
+}
 
-    // four components, read as four: the alpha arrives from the file rather than from the reader
-    const std::vector<uint8_t> rgba = geometryPayloadWithColors(16u);
-    ObjMesh rgbaMesh;
-    TmntPcGeometryDiagnostics rgbaDiagnostics;
-    std::string rgbaError;
-    assert(reader.parseWithColorSection(rgba.data(), rgba.size(), rgbaMesh, rgbaDiagnostics, rgbaError));
-    assert(rgbaDiagnostics.colorSectionBytesPerVertex == 16u);
-    assert(rgbaMesh.colors[0][3] == 1.0f);  // 0.25 + 0.75, the fourth component the array carries
+static void testPlainRecord() {
+    const auto bytes = geometryPayload();
+    CHECK(bytes.size() == 136);  // header 40, normal flag 4, positions 36, UVs 24, element 8, triangle 16, strip 4, sprites 4
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh mesh = parseOk(bytes, diagnostics);
+    CHECK(mesh.triangleCount == 1 && mesh.sourceVertexCount == 3);
+    CHECK(mesh.vertices.size() == 18);
+    CHECK(mesh.textureCoordinates.size() == 3);
+    CHECK(nearly(mesh.textureCoordinates[1][0], 1.0f) && nearly(mesh.textureCoordinates[2][1], 1.0f));
+    CHECK(mesh.geometryGroups.size() == 1);
+    CHECK(mesh.geometryGroups[0].firstTriangle == 0 && mesh.geometryGroups[0].triangleCount == 1);
+    CHECK(mesh.geometryGroups[0].sourceMaterialSlot == 0);
+    CHECK(!mesh.hasVertexColors && mesh.colors.empty());
+    CHECK(diagnostics.opaqueTailBytes == 0);
+    CHECK(diagnostics.headerRejectCauses == 0);
+    CHECK(mesh.boundsMin[0] == 0 && mesh.boundsMax[0] == 1);
+    CHECK(mesh.boundsMin[1] == 0 && mesh.boundsMax[1] == 1);
+    // the face normal of the triangle in the XY plane is +Z, computed from the positions
+    CHECK(nearly(mesh.vertices[5], 1.0f));
+}
 
-    // an array of coordinates is not a colour block, and the entry point that reads colours refuses it
-    const std::vector<uint8_t> coordinates = geometryPayloadWithColors(12u, 12.5f);
-    ObjMesh refused;
-    TmntPcGeometryDiagnostics refusedDiagnostics;
-    std::string refusedError;
-    assert(!reader.parseWithColorSection(coordinates.data(), coordinates.size(), refused,
-                                         refusedDiagnostics, refusedError));
-    // The refusal still names the colours cause: the record did refuse for its colour requirement, and the
-    // only thing the colour-aware entry point changed is that the reader now *asks* the record where its
-    // array is. The census the archive is measured with counts this record, and counts it once.
-    assert(refusedDiagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
-    assert(refusedDiagnostics.colorSectionBytesPerVertex == 0u);  // nothing was read, so nothing is claimed
-    assert(refusedError.find("outside the supported static subset") != std::string::npos);
+static void testNormalSectionSkipped() {
+    RecordSpec spec;
+    spec.normalFlag = true;
+    spec.normals = {9, 9, 9, 9, 9, 9, 9, 9, 9};  // values that must not reach the face normal
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh mesh = parseOk(buildRecord(spec), diagnostics);
+    CHECK(mesh.vertices.size() == 18);
+    CHECK(nearly(mesh.vertices[3], 0.0f) && nearly(mesh.vertices[4], 0.0f) && nearly(mesh.vertices[5], 1.0f));
+    CHECK(nearly(mesh.vertices[6], 1.0f));  // the second corner, 6 floats per corner, keeps its position
+}
 
-    // A record that carries the array in its tail *and* an unexplained tail after it is refused, and the
-    // reason is the rule that keeps the tail reading honest: an array in the tail is believed only when it
-    // is exactly what is left, so a record with bytes on both sides of where the array would end cannot be
-    // resolved by sliding it somewhere else either: each in-body placement reads the body from a shifted
-    // offset, so none of them confirms a reading, and the tail reading leaves bytes it cannot explain.
-    const std::vector<uint8_t> ambiguous = geometryPayloadWithColors(12u, 0.25f, /*keepOpaqueTail=*/true);
-    ObjMesh tie;
-    TmntPcGeometryDiagnostics tieDiagnostics;
-    std::string tieError;
-    assert(!reader.parseWithColorSection(ambiguous.data(), ambiguous.size(), tie, tieDiagnostics, tieError));
+static void testColoursRead() {
+    RecordSpec spec;
+    spec.hasColours = true;
+    spec.colourCount = 3;
+    spec.colours = {0x44332211u, 0x88776655u, 0xFFEEDDCCu};  // red in the low byte
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh mesh = parseOk(buildRecord(spec), diagnostics);
+    CHECK(mesh.hasVertexColors);
+    CHECK(mesh.colors.size() == 3);
+    CHECK(nearly(mesh.colors[0][0], 0x11 / 255.0f) && nearly(mesh.colors[0][3], 0x44 / 255.0f));
+    CHECK(nearly(mesh.colors[1][0], 0x55 / 255.0f) && nearly(mesh.colors[1][3], 0x88 / 255.0f));
+    CHECK(mesh.vertices.size() == 18 && mesh.textureCoordinates.size() == 3);
+    // The colour-taking entry point reads the same colours; it does not change what the record means.
+    TmntPcGeometryReader reader;
+    ObjMesh viaSection;
+    std::string error;
+    const auto bytes = buildRecord(spec);
+    CHECK(reader.parseWithColorSection(bytes.data(), bytes.size(), viaSection, diagnostics, error));
+    CHECK(viaSection.colors.size() == 3 && nearly(viaSection.colors[1][0], 0x55 / 255.0f));
+
+    // A colour array longer than the vertex count is what the header declares; its extra entries are read and skipped.
+    RecordSpec longer = spec;
+    longer.colourCount = 4;
+    longer.colours.push_back(0x00000000u);
+    const ObjMesh longerMesh = parseOk(buildRecord(longer), diagnostics);
+    CHECK(longerMesh.colors.size() == 3 && nearly(longerMesh.colors[2][0], 0xCC / 255.0f));
+}
+
+static void testColourRefusals() {
+    RecordSpec fewer;
+    fewer.hasColours = true;
+    fewer.colourCount = 2;
+    fewer.colours = {1, 2};
+    expectRefused(buildRecord(fewer), TmntPcGeometryDiagnostics::kCauseColors);
+
+    RecordSpec flagOnly;
+    flagOnly.hasColours = true;  // flag set, no colour count behind it
+    expectRefused(buildRecord(flagOnly), TmntPcGeometryDiagnostics::kCauseColors);
+}
+
+static void testHeaderRefusals() {
+    RecordSpec revision;
+    revision.revision = 12;
+    expectRefused(buildRecord(revision), TmntPcGeometryDiagnostics::kCauseTypeOrRevision);
+
+    RecordSpec type;
+    type.type = 2;
+    expectRefused(buildRecord(type), TmntPcGeometryDiagnostics::kCauseTypeOrRevision);
+
+    RecordSpec noVertices;
+    noVertices.positions.clear();
+    noVertices.triangles.clear();
+    noVertices.elements.clear();
+    noVertices.elements.push_back({0, 0});  // keeps the group count valid; the vertex count is the refusal
+    expectRefused(buildRecord(noVertices), TmntPcGeometryDiagnostics::kCauseVertexCount);
+
+    RecordSpec noGroups;
+    noGroups.elements.clear();
+    expectRefused(buildRecord(noGroups), TmntPcGeometryDiagnostics::kCauseGroupCount);
+
+    // The sentinel that the actor records carry where the group count is read: refused on the count alone,
+    // without an allocation of that many element headers.
+    auto sentinel = geometryPayload();
+    for (int i = 0; i < 4; ++i) sentinel[32 + size_t(i)] = uint8_t(0xF0CEFACEu >> (8 * i));
+    expectRefused(sentinel, TmntPcGeometryDiagnostics::kCauseGroupCount);
+
+    // Every static condition that fires is named, not only the first: a wrong revision and a zero group count.
+    auto two = geometryPayload();
+    two[4] = 12;
+    for (int i = 0; i < 4; ++i) two[32 + size_t(i)] = 0;
+    expectRefused(two, TmntPcGeometryDiagnostics::kCauseTypeOrRevision | TmntPcGeometryDiagnostics::kCauseGroupCount);
+
+    // A record shorter than its header is refused before any header word is trusted.
+    auto shortRecord = geometryPayload();
+    shortRecord.resize(43);
+    expectRefused(shortRecord, TmntPcGeometryDiagnostics::kCauseHeaderTooShort);
+
+    // The published header words describe what was read, whatever the refusal.
+    TmntPcGeometryReader reader;
+    ObjMesh mesh;
+    TmntPcGeometryDiagnostics diagnostics;
+    std::string error;
+    auto metadata = geometryPayload();
+    for (int i = 0; i < 4; ++i) metadata[36 + size_t(i)] = uint8_t(7u >> (8 * i));
+    CHECK(reader.parse(metadata.data(), metadata.size(), mesh, diagnostics, error) == true);
+    CHECK(diagnostics.headerMetadata == 7u && diagnostics.headerGroupCount == 1u && diagnostics.headerHasColors == 0u);
+}
+
+static void testPostHeaderRefusals() {
+    RecordSpec strips;
+    strips.stripFlag = 1;  // strip data is not read here: refused rather than guessed at
+    expectRefused(buildRecord(strips), TmntPcGeometryDiagnostics::kCauseMetadata);
+
+    RecordSpec position;
+    position.triangles = {3, 1, 2, 0, 1, 2};  // index equal to the vertex count
+    expectRefused(buildRecord(position), 0);
+
+    RecordSpec uv;
+    uv.triangles = {0, 1, 2, 3, 1, 2};  // UV index equal to the UV count
+    expectRefused(buildRecord(uv), 0);
+
+    // Truncation after the header: refused, and no header cause is recorded for it.
+    auto truncated = geometryPayload();
+    truncated.resize(127);
+    expectRefused(truncated, 0);
+
+    // A success after a refusal does not inherit the refusal's cause bits.
+    TmntPcGeometryDiagnostics diagnostics;
+    parseOk(geometryPayload(), diagnostics);
+    CHECK(diagnostics.headerRejectCauses == 0);
+}
+
+static void testOptimizedTail() {
+    RecordSpec spec;
+    spec.tail = optimizedTail(1);
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh mesh = parseOk(buildRecord(spec), diagnostics);
+    CHECK(mesh.triangleCount == 1);
+    CHECK(diagnostics.opaqueTailBytes == spec.tail.size());
+    CHECK(spec.tail.size() == 52);
+
+    // The object's element count must match the record's element count.
+    RecordSpec mismatched;
+    mismatched.tail = optimizedTail(2);
+    expectRefused(buildRecord(mismatched), TmntPcGeometryDiagnostics::kCauseMetadata);
+
+    // The object must end exactly where the record does.
+    RecordSpec extra;
+    extra.tail = optimizedTail(1);
+    extra.tail.push_back(0);
+    expectRefused(buildRecord(extra), TmntPcGeometryDiagnostics::kCauseMetadata);
+
+    // The vertex buffer size counts from its type word; a size that disagrees with the points is refused.
+    RecordSpec badBuffer;
+    badBuffer.tail = optimizedTail(1, 27);
+    expectRefused(buildRecord(badBuffer), TmntPcGeometryDiagnostics::kCauseMetadata);
+}
+
+static void testSkinnedRecord() {
+    // Code word with the 0xC0DE2002 bits: a ponderation block precedes the normal flag. It is skipped, and the
+    // bind-pose geometry that follows is read exactly as the plain record is.
+    RecordSpec skinned;
+    skinned.code = 0xC0DE2002u;
+    put16(skinned.ponderation, 0);  // flags
+    put16(skinned.ponderation, 1);  // one list
+    put16(skinned.ponderation, 0);  // matrix index
+    put16(skinned.ponderation, 3);  // three weights
+    for (int i = 0; i < 68; ++i) skinned.ponderation.push_back(0);  // Jade_Matrix: 16 floats and a type word
+    for (int i = 0; i < 3; ++i) put32(skinned.ponderation, 0u);     // one weight each
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh plain = parseOk(geometryPayload(), diagnostics);
+    const ObjMesh bound = parseOk(buildRecord(skinned), diagnostics);
+    CHECK(bound.vertices == plain.vertices);
+    CHECK(bound.textureCoordinates == plain.textureCoordinates);
+    CHECK(diagnostics.headerRejectCauses == 0);
+
+    // A ponderation cut short is refused after the header, with no header cause.
+    auto cut = buildRecord(skinned);
+    cut.resize(40 + 4 + 40);
+    expectRefused(cut, 0);
 }
 
 static std::vector<uint8_t> gaoPayload(uint32_t geometryKey, uint32_t materialKey) {
@@ -168,102 +372,6 @@ static void appendEntry(std::vector<uint8_t>& out, uint32_t key,
     put32(out, TmntPcFileEntryReader::kObservedMagic);
     put32(out, key);
     out.insert(out.end(), payload.begin(), payload.end());
-}
-
-static void testGeometry() {
-    auto bytes = geometryPayload();
-    TmntPcGeometryReader reader;
-    ObjMesh mesh;
-    TmntPcGeometryDiagnostics diagnostics;
-    std::string error;
-    assert(reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(mesh.triangleCount == 1 && mesh.sourceVertexCount == 3);
-    assert(mesh.vertices.size() == 18);
-    assert(mesh.textureCoordinates.size() == 3);
-    assert(mesh.textureCoordinates[0][0] == 0 && mesh.textureCoordinates[0][1] == 0);
-    assert(mesh.textureCoordinates[2][0] == 0 && mesh.textureCoordinates[2][1] == 1);
-    assert(mesh.geometryGroups.size() == 1);
-    assert(mesh.geometryGroups[0].firstTriangle == 0);
-    assert(mesh.geometryGroups[0].triangleCount == 1);
-    assert(mesh.geometryGroups[0].sourceMaterialSlot == 0);
-    assert(diagnostics.opaqueTailBytes == 4);
-    assert(mesh.boundsMin[0] == 0 && mesh.boundsMax[0] == 1);
-    assert(mesh.boundsMin[1] == 0 && mesh.boundsMax[1] == 1);
-    assert(std::fabs(mesh.vertices[5] - 1.0f) < 1e-6f);
-
-    bytes[4] = 12;
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(mesh.vertices.empty());
-    // The refusal decomposes into the reader's own header conditions: revision 12 sets exactly the bit
-    // this reader calls type-or-revision, because the census the walk reports is only as honest as this
-    // classification.
-    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseTypeOrRevision);
-
-    bytes = geometryPayload();
-    set32(bytes, 36, 7u);  // metadata: not zero
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseMetadata);
-    assert(diagnostics.headerMetadata == 7u && diagnostics.headerGroupCount == 1u &&
-           diagnostics.headerHasColors == 0u);
-
-    bytes = geometryPayload();
-    set32(bytes, 24, 1u);  // hasColors
-    set32(bytes, 32, 0u);  // groupCount: zero
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses ==
-           (TmntPcGeometryDiagnostics::kCauseColors | TmntPcGeometryDiagnostics::kCauseGroupCount));
-    // The words behind the colours half, published: a flag with nothing counted behind it is a different
-    // record from one that declares a colour per vertex, and the reader is what knows the difference.
-    assert(diagnostics.headerHasColors == 1u && diagnostics.headerColorCount == 0u &&
-           diagnostics.headerVertexCount == 3u);
-    // The colour-array probe is asked in terms of these published words rather than by re-reading the
-    // payload, so a wrong `headerUvCount` would make every probe in the archive measure the wrong body.
-    // Three UVs is what the fixture's header declares, and it is the third of the words the probe takes.
-    assert(diagnostics.headerUvCount == 3u);
-    // And the same question, asked of a record that declares the flag with no array behind it: nothing in
-    // its body is a per-vertex tint block, so the probe has to come back empty-handed rather than reuse the
-    // UVs or the opaque tail as one.
-    bytes = geometryPayload();
-    set32(bytes, 24, 1u);  // hasColors, with colourCount left at zero
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors);
-    {
-        TmntPcColorSectionLayout layout{};
-        uint32_t candidates = 0;
-        assert(!findTmntPcColorSection(bytes.data(), bytes.size(),
-                                      diagnostics.headerVertexCount, diagnostics.headerUvCount,
-                                      diagnostics.headerGroupCount, layout, candidates));
-        assert(candidates != 1);
-    }
-
-    // The shape the device-captured actor geometry shows: a 0xF0CEFACE word exactly where the reader
-    // reads groupCount, and 1 exactly where it reads metadata. Pinning the pair here is what lets the
-    // archive-wide census speak about actors without anyone re-reading the capture.
-    bytes = geometryPayload();
-    set32(bytes, 32, 0xF0CEFACEu);
-    set32(bytes, 36, 1u);
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses ==
-           (TmntPcGeometryDiagnostics::kCauseGroupCount | TmntPcGeometryDiagnostics::kCauseMetadata));
-
-    // A refusal after the header stage carries no cause bits — the census measures its own stage only —
-    // and a success after a refusal must not inherit the refusal's bits.
-    bytes = geometryPayload();
-    bytes.resize(127);
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses == 0);
-    bytes = geometryPayload();
-    assert(reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(diagnostics.headerRejectCauses == 0);
-
-    bytes = geometryPayload();
-    bytes[112] = 3; // first position index equals vertexCount
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
-    assert(mesh.vertices.empty());
-
-    bytes = geometryPayload();
-    bytes.resize(127); // truncate the final position/UV index table, not its opaque tail
-    assert(!reader.parse(bytes.data(), bytes.size(), mesh, diagnostics, error));
 }
 
 static void testScene() {
@@ -306,7 +414,7 @@ static void testScene() {
     std::string error;
     assert(reader.decodeStaticGeometry(stream.data(), stream.size(), mesh, diagnostics, error));
     // The combination census, one step below the walk: a record that trips a single check and a record that
-    // trips three are counted as one mask each, and only the single-check kind is a population a reader change
+    // trips two are counted as one mask each, and only the single-check kind is a population a reader change
     // could open on its own. Pinning it here means the archive's `*_reject_alone` numbers are a defined
     // quantity rather than something the reporting tool invented.
     {
@@ -319,7 +427,7 @@ static void testScene() {
         std::vector<uint8_t> threeCauses = geometryPayload();
         set32(threeCauses, 24, 1u);   // hasColors
         set32(threeCauses, 32, 0u);   // groupCount zero
-        set32(threeCauses, 36, 5u);   // metadata non-zero
+        set32(threeCauses, 36, 5u);   // code word without the skinning bits: not a refusal of its own
         appendEntry(sigStream, 0x10002002u, threeCauses);
         ObjMesh sigMesh;
         TmntPcSceneDiagnostics sigDiag;
@@ -327,7 +435,7 @@ static void testScene() {
         reader.decodeStaticGeometry(sigStream.data(), sigStream.size(), sigMesh, sigDiag, sigError);
         assert(sigDiag.geometryParseFailures == 2);
         assert(sigDiag.rejectedGeometrySignatures[8u] == 1);
-        assert(sigDiag.rejectedGeometrySignatures[8u | 32u | 64u] == 1);
+        assert(sigDiag.rejectedGeometrySignatures[8u | 32u] == 1);
         assert(sigDiag.rejectedGeometryAlone[3] == 1);  // kCauseColors is bit 3
         assert(sigDiag.rejectedGeometryAlone[5] == 0 && sigDiag.rejectedGeometryAlone[6] == 0);
         assert(sigDiag.rejectedGeometryCauses[3] == 2 && sigDiag.rejectedGeometryCauses[5] == 1);
@@ -573,94 +681,15 @@ static void testSceneExternal() {
     assert(blankDiagnostics.externalBytes == 0);
 }
 
-// The width census, driven on records whose leftover after the face table is known by construction. The
-// fixture's face table is one triangle (16 bytes) and the array is three vertices, so the tint tail leaves
-// 36 bytes: 12 per vertex. The opaque-tail variant leaves 40, which is not a whole number per vertex. A
-// record cut short before its face table is not measured at all, and the census has to say so rather than
-// report a width it never saw.
-static void testColorWidthCensus() {
-    using Census = TmntPcColorSectionCensus;
-    uint64_t verdictTotal = 0;
-
-    TmntPcColorSectionCensus tinted{};
-    const std::vector<uint8_t> tint = geometryPayloadWithColors();
-    measureTmntPcColorSection(tint.data(), tint.size(), 3u, 3u, 1u, tinted);
-    assert(tinted.records == 1);
-    assert(tinted.accepted == 1 && tinted.ambiguous == 0);
-    assert(tinted.tailWidths[12] == 1);
-    uint64_t placed = 0;
-    for (uint64_t n : tinted.tailWidths) placed += n;
-    assert(placed == tinted.records);  // the buckets partition the records
-    for (uint64_t n : tinted.verdicts) verdictTotal += n;
-    assert(verdictTotal == 6);         // three placements times two widths, one verdict each
-    assert(tinted.verdicts[kColorSectionAccepted] == 1);
-
-    TmntPcColorSectionCensus unexplained{};
-    const std::vector<uint8_t> opaque = geometryPayloadWithColors(12u, 0.25f, /*keepOpaqueTail=*/true);
-    measureTmntPcColorSection(opaque.data(), opaque.size(), 3u, 3u, 1u, unexplained);
-    assert(unexplained.accepted == 0);
-    assert(unexplained.tailWidths[Census::kWidthNotWhole] == 1);  // 40 bytes over 3 vertices
-    assert(unexplained.tailWidths[12] == 0);
-
-    // The coordinate array is refused on its values, not its width, so it is measured at 12 per vertex and
-    // accepted by nothing; the census keeps what the width said apart from what the values said.
-    TmntPcColorSectionCensus coordinates{};
-    const std::vector<uint8_t> coordinateBytes = geometryPayloadWithColors(12u, 12.5f);
-    measureTmntPcColorSection(coordinateBytes.data(), coordinateBytes.size(), 3u, 3u, 1u, coordinates);
-    assert(coordinates.accepted == 0);
-    assert(coordinates.tailWidths[12] == 1);
-
-    TmntPcColorSectionCensus truncated{};
-    const std::vector<uint8_t> cut = std::vector<uint8_t>(tint.begin(), tint.begin() + 60);
-    measureTmntPcColorSection(cut.data(), cut.size(), 3u, 3u, 1u, truncated);
-    assert(truncated.tailWidths[Census::kWidthNotReached] == 1);
-    assert(truncated.tailWidths[Census::kWidthNotWhole] == 0);
-
-    // The step census. Every row totals the records it was given, once each, and the rows say where each
-    // probe ended. Row 4 is the tail at 12 bytes, row 6 the control with no array. Offsets, for the record
-    // with no opaque tail: header and flag 44, positions 36, UVs 24, groups 8, so the face table starts at
-    // 112; with the 36 tint bytes that is 164 bytes, and the tail candidate's exact fit is 16 + 36 = 52 from 112.
-    const TmntPcColorSectionCensus* censuses[] = {&tinted, &unexplained, &coordinates, &truncated};
-    const uint64_t records[] = {1, 1, 1, 1};
-    for (size_t c = 0; c < 4; ++c)
-        for (uint32_t row = 0; row < TmntPcColorSectionLayout::kCandidateRows; ++row) {
-            uint64_t total = 0;
-            for (uint32_t step = 0; step < kStageCount; ++step) total += censuses[c]->stages[row][step];
-            assert(total == records[c]);
-        }
-    // the tinted record is accepted by the tail at 12 and nothing else, and the control stops at the face
-    // table with 36 bytes it cannot place: the same 36 bytes the width census reads as 12 per vertex
-    assert(tinted.stages[4][kStageAccepted] == 1);
-    assert(tinted.stages[6][kStageFaces] == 1);
-    // with an opaque tail as well, the tail candidate's exact fit fails at the face table
-    assert(unexplained.stages[4][kStageFaces] == 1);
-    assert(unexplained.stages[6][kStageFaces] == 1);
-    // coordinate-range colours get past every structural step and die at the value check
-    assert(coordinates.stages[4][kStageComponents] == 1);
-    // a record cut short fails at the positions it cannot read, for the tail and for the control alike
-    assert(truncated.stages[4][kStagePositions] == 1);
-    assert(truncated.stages[6][kStagePositions] == 1);
-
-    // The refusal shape of the tint record: 164 bytes, 112 before the tint, so only 12 bytes per vertex leaves a
-    // whole number of 16-byte faces; and the record counts as one of each bucket on its own axis.
-    TmntPcColorRefusalShape shape{};
-    measureTmntPcColorRefusalShape(tint.data(), tint.size(), 3u, 3u, 1u, shape);
-    assert(shape.records == 1);
-    assert(shape.fitsByWidth[3] == 1);   // width 12
-    assert(shape.fitsByWidth[0] == 0);   // no array
-    assert(shape.uvBucket[1] == 1);      // one UV per vertex
-    assert(shape.vertexBucket[1] == 1);  // three vertices, floor(log2 3) = 1
-    assert(shape.groupBucket[1] == 1);   // one group
-    assert(shape.normalBucket[0] == 1);  // no normal section
-    // the sweep at the layout the fixture was written with: 8-byte groups and 8-byte UVs (indices 2 and 2), width 12
-    assert(shape.sweep[2][2][3] == 1);
-    assert(shape.sweep[2][2][0] == 0);
-}
-
 int main() {
-    testGeometry();
-    testColorSectionParse();
-    testColorWidthCensus();
+    testPlainRecord();
+    testNormalSectionSkipped();
+    testColoursRead();
+    testColourRefusals();
+    testHeaderRefusals();
+    testPostHeaderRefusals();
+    testOptimizedTail();
+    testSkinnedRecord();
     testScene();
     testSceneExternal();
     std::cout << "TMNT PC geometry/scene reader tests passed\n";

@@ -1,12 +1,12 @@
 #include "tmnt_pc_geometry_reader.h"
 
-#include "tmnt_pc_geometry_color_section.h"
-
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <vector>
 
 namespace tmnt::resources {
 namespace {
@@ -22,12 +22,6 @@ float readLeFloat(const uint8_t* p) {
     float value = 0.0f;
     std::memcpy(&value, &bits, sizeof(value));
     return value;
-}
-
-bool take(size_t& offset, size_t bytes, size_t size) {
-    if (offset > size || bytes > size - offset) return false;
-    offset += bytes;
-    return true;
 }
 
 void includeBounds(ObjMesh& mesh, const float p[3], bool first) {
@@ -55,243 +49,264 @@ void faceNormal(const float a[3], const float b[3], const float c[3], float out[
         out[0] = 0.0f; out[1] = 0.0f; out[2] = 1.0f;
     }
 }
+
+// Ray1Map's GEO_GeoObject_PC, as found after the sprites count of a record that is not exactly its own end.
+// Its element headers are material plus triangle count (8 bytes: TMNT is under PoP_SoT), there is no end code
+// (measured on the archive: every such tail fits without it), and the object must end exactly at the record's
+// end. Returns the number of bytes the object takes, or 0 when the tail does not fit that layout.
+size_t optimizedTailBytes(const uint8_t* p, size_t size, size_t at, uint32_t elements, bool& elementsMatch) {
+    size_t q = at;
+    if (q + 4 > size) return 0;
+    const uint32_t elementCount = readLe32(p + q);
+    q += 4;
+    if (uint64_t(elementCount) * 8 > size - q) return 0;
+    q += size_t(elementCount) * 8;
+    if (q + 4 > size) return 0;
+    const uint32_t bufferSize = readLe32(p + q);
+    q += 4;
+    if (bufferSize != 0) {
+        if (q + 4 > size) return 0;
+        q += 4;  // vertex buffer type
+        const size_t bufferStart = q;
+        if (q + 8 > size) return 0;
+        const uint32_t pointCount = readLe32(p + q);
+        const uint32_t pointSize = readLe32(p + q + 4);
+        q += 8;
+        if (uint64_t(pointCount) * pointSize > size - q) return 0;
+        q += size_t(pointCount) * pointSize;
+        if (q - bufferStart != bufferSize) return 0;
+        if (q + 4 > size) return 0;
+        const uint32_t elementBufferSize = readLe32(p + q);
+        q += 4;
+        if (uint64_t(elementBufferSize) > size - q) return 0;
+        q += elementBufferSize;
+    }
+    if (q != size) return 0;
+    elementsMatch = elementCount == elements;
+    return q - at;
+}
 }
 
-bool TmntPcGeometryReader::parseWithColorSection(
-        const uint8_t* data, size_t size, ObjMesh& out,
-        TmntPcGeometryDiagnostics& diagnostics, std::string& error) const {
+bool TmntPcGeometryReader::parseWithColorSection(const uint8_t* data, size_t size, ObjMesh& out,
+                                                 TmntPcGeometryDiagnostics& diagnostics,
+                                                 std::string& error) const {
     return parseInto(data, size, out, diagnostics, error, true);
 }
 
 bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
-                                 TmntPcGeometryDiagnostics& diagnostics,
-                                 std::string& error) const {
+                                 TmntPcGeometryDiagnostics& diagnostics, std::string& error) const {
     return parseInto(data, size, out, diagnostics, error, false);
 }
 
+/* Ray1Map's Montreal record layout, read in the order GEO_GeometricObject serializes it and accepted only when the
+ * walk ends exactly at the record's end (optionally followed by the optimized PC object, see above). The header
+ * words are: vertex count at 16, colour count at 20, colour flag at 24, UV count at 28, element count at 32 and the
+ * code word at 36. A code with the 0xC0DE2002 bits set carries a skinning ponderation before the normal flag at 40;
+ * this reader reads the bind-pose geometry and skips the weights. Strips (strip flag bit 0) are refused rather than
+ * guessed at: their layout is not read here. */
 bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& out,
                                      TmntPcGeometryDiagnostics& diagnostics,
                                      std::string& error, bool allowColorSection) const {
-    out = ObjMesh{};
+    (void)allowColorSection;  // colours are read from the Ray1Map position whenever the colour flag is set
     diagnostics = TmntPcGeometryDiagnostics{};
-    error.clear();
-    const auto fail = [&](const char* message) {
-        out = ObjMesh{};
-        // the refusal's header reading survives the reset
-        const uint32_t causes = diagnostics.headerRejectCauses;
-        const uint32_t group = diagnostics.headerGroupCount;
-        const uint32_t meta = diagnostics.headerMetadata;
-        const uint32_t colors = diagnostics.headerHasColors;
-        const uint32_t colorWords = diagnostics.headerColorCount;
-        const uint32_t vertexWords = diagnostics.headerVertexCount;
-        const uint32_t uvWords = diagnostics.headerUvCount;
-        diagnostics = TmntPcGeometryDiagnostics{};
-        diagnostics.headerRejectCauses = causes;
-        diagnostics.headerGroupCount = group;
-        diagnostics.headerMetadata = meta;
-        diagnostics.headerHasColors = colors;
-        diagnostics.headerColorCount = colorWords;
-        diagnostics.headerVertexCount = vertexWords;
-        diagnostics.headerUvCount = uvWords;
+    out = ObjMesh{};
+    auto fail = [&](uint32_t cause, const char* message) {
+        diagnostics.headerRejectCauses |= cause;
         error = message;
         return false;
     };
-    if (!data || size < 44) {
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseHeaderTooShort;
-        return fail("PC geometry is shorter than its revision-13 header");
-    }
-
-    const uint32_t payloadType = readLe32(data);
-    const uint32_t revision = readLe32(data + 4);
-    if (payloadType != kPayloadType || revision != kRevision) {
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseTypeOrRevision;
-        return fail("unsupported PC geometry payload type or revision");
-    }
-
+    // After the header, a refusal names its condition in the message only: the mask is the header's static subset.
+    auto refuse = [&](const char* message) {
+        error = message;
+        return false;
+    };
+    if (data == nullptr || size < 44) return fail(TmntPcGeometryDiagnostics::kCauseHeaderTooShort,
+                                                 "PC geometry record is shorter than its header");
     const uint32_t vertexCount = readLe32(data + 16);
     const uint32_t colorCount = readLe32(data + 20);
-    const uint32_t hasColors = readLe32(data + 24);
+    const uint32_t colorFlag = readLe32(data + 24);
     const uint32_t uvCount = readLe32(data + 28);
-    const uint32_t groupCount = readLe32(data + 32);
-    const uint32_t metadata = readLe32(data + 36);
-    diagnostics.headerGroupCount = groupCount;
-    diagnostics.headerMetadata = metadata;
-    diagnostics.headerHasColors = hasColors;
-    diagnostics.headerColorCount = colorCount;
+    const uint32_t elementCount = readLe32(data + 32);
+    const uint32_t code = readLe32(data + 36);
     diagnostics.headerVertexCount = vertexCount;
+    diagnostics.headerColorCount = colorCount;
+    diagnostics.headerHasColors = colorFlag;
     diagnostics.headerUvCount = uvCount;
-    if (vertexCount == 0 || vertexCount > kMaxVertices)
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseVertexCount;
-    if (colorCount > vertexCount || hasColors != 0)
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseColors;
-    if (uvCount > kMaxVertices)
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseUvCount;
-    if (groupCount == 0 || groupCount > kMaxGroups)
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseGroupCount;
-    if (metadata != 0)
-        diagnostics.headerRejectCauses |= TmntPcGeometryDiagnostics::kCauseMetadata;
-    // The one header refusal this reader is willing to work past is the colour requirement, and only where
-    // the record itself says where its array is: the probe below derives the array's place and width from the
-    // counts, then checks the body read *through* it — the group table, the face indices, finite coordinates,
-    // and components inside [0,1] — so the layout is the record's answer rather than a constant from here. A
-    // record that agrees with two readings is refused, because choosing between them is the guess this reader
-    // has refused to make. Every other header condition refuses exactly as it did, and so does this one when
-    // the array it declares is not one the record will confirm.
-    TmntPcColorSectionLayout colorLayout{};
-    const bool coloursAloneAndPerVertex = allowColorSection &&
-        diagnostics.headerRejectCauses == TmntPcGeometryDiagnostics::kCauseColors &&
-        hasColors != 0u && colorCount == vertexCount && colorCount != 0u;
-    if (diagnostics.headerRejectCauses != 0) {
-        uint32_t candidates = 0;
-        if (!coloursAloneAndPerVertex ||
-            !findTmntPcColorSection(data, size, vertexCount, uvCount, groupCount,
-                                    colorLayout, candidates)) {
-            return fail("PC geometry counts or optional sections are outside the supported static subset");
-        }
-        diagnostics.colorSectionPlacement = colorLayout.placement;
-        diagnostics.colorSectionBytesPerVertex = colorLayout.bytesPerVertex;
-    }
-    const TmntPcColorSectionLayout* colors =
-        coloursAloneAndPerVertex && diagnostics.colorSectionBytesPerVertex != 0 ? &colorLayout : nullptr;
+    diagnostics.headerGroupCount = elementCount;
+    diagnostics.headerMetadata = code;
 
-    size_t offset = 40;
+    // Every header condition is evaluated before the refusal is returned, so the mask names all of the static
+    // conditions that fired on this record, not only the first one; the message names the first of them.
+    const uint32_t payloadType = readLe32(data);
+    const uint32_t revision = readLe32(data + 4);
+    uint32_t headerCauses = 0;
+    if (payloadType != TmntPcGeometryReader::kPayloadType || revision != TmntPcGeometryReader::kRevision)
+        headerCauses |= TmntPcGeometryDiagnostics::kCauseTypeOrRevision;
+    if (vertexCount == 0 || vertexCount > TmntPcGeometryReader::kMaxVertices)
+        headerCauses |= TmntPcGeometryDiagnostics::kCauseVertexCount;
+    if (elementCount == 0 || elementCount > TmntPcGeometryReader::kMaxGroups)
+        headerCauses |= TmntPcGeometryDiagnostics::kCauseGroupCount;
+    if (colorFlag != 0 && colorCount < vertexCount)
+        headerCauses |= TmntPcGeometryDiagnostics::kCauseColors;
+    if (headerCauses != 0) {
+        diagnostics.headerRejectCauses |= headerCauses;
+        if (headerCauses & TmntPcGeometryDiagnostics::kCauseTypeOrRevision)
+            error = "unsupported PC geometry payload type or revision";
+        else if (headerCauses & TmntPcGeometryDiagnostics::kCauseVertexCount)
+            error = "PC geometry vertex count is out of range";
+        else if (headerCauses & TmntPcGeometryDiagnostics::kCauseGroupCount)
+            error = "PC geometry element count is out of range";
+        else
+            error = "PC geometry has fewer colours than vertices";
+        return false;
+    }
+
+    size_t at = 40;
+    if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
+        if (at + 4 > size) return refuse("truncated PC geometry ponderation");
+        const uint16_t lists = readLe16(data + at + 2);
+        at += 4;
+        for (uint16_t i = 0; i < lists; ++i) {
+            if (at + 4 + 68 > size) return refuse("truncated PC geometry ponderation");
+            const uint16_t weights = readLe16(data + at + 2);
+            at += 4 + 68;
+            if (size_t(weights) * 4 > size - at) return refuse("truncated PC geometry ponderation");
+            at += size_t(weights) * 4;
+        }
+    }
+    if (at + 4 > size) return refuse("PC geometry normal flag is missing");
+    const uint32_t normalFlag = readLe32(data + at);
+    at += 4;
+
+    if (uint64_t(vertexCount) * 12 > size - at)
+        return refuse("truncated PC geometry vertices");
+    const size_t positionsAt = at;
+    at += size_t(vertexCount) * 12;
+    if (normalFlag != 0) {
+        if (uint64_t(vertexCount) * 12 > size - at)
+            return refuse("truncated PC geometry normals");
+        at += size_t(vertexCount) * 12;
+    }
+    const bool hasColours = colorFlag != 0;
+    size_t coloursAt = 0;
+    if (hasColours) {
+        if (colorCount < vertexCount)
+            return refuse("PC geometry has fewer colours than vertices");
+        if (uint64_t(colorCount) * 4 > size - at)
+            return refuse("truncated PC geometry colours");
+        coloursAt = at;
+        at += size_t(colorCount) * 4;
+    }
+    if (uint64_t(uvCount) * 8 > size - at)
+        return refuse("truncated PC geometry UVs");
+    const size_t uvsAt = at;
+    at += size_t(uvCount) * 8;
+
+    if (uint64_t(elementCount) * 8 > size - at)
+        return refuse("truncated PC geometry element headers");
+    std::vector<uint32_t> triangleCounts(elementCount);
+    std::vector<uint32_t> materialIds(elementCount);
     uint64_t totalTriangles = 0;
-    std::vector<ObjMesh::GeometryGroup> groups;
-    try {
-        groups.reserve(groupCount);
-    } catch (const std::bad_alloc&) {
-        return fail("PC geometry group allocation failed");
+    for (uint32_t i = 0; i < elementCount; ++i) {
+        triangleCounts[i] = readLe32(data + at + size_t(i) * 8);
+        materialIds[i] = readLe32(data + at + size_t(i) * 8 + 4);
+        totalTriangles += triangleCounts[i];
     }
-    const uint32_t normalFlag = readLe32(data + offset);
-    if (normalFlag > 1) return fail("unsupported PC geometry normal-section flag");
-    if (!take(offset, 4, size)) return fail("truncated PC geometry normal flag");
+    at += size_t(elementCount) * 8;
+    if (totalTriangles == 0 || totalTriangles > TmntPcGeometryReader::kMaxTriangles)
+        return refuse("PC geometry triangle count is out of range");
+    if (totalTriangles * 16 > size - at)
+        return refuse("truncated PC geometry triangles");
+    const size_t trianglesAt = at;
+    at += size_t(totalTriangles) * 16;
 
-    std::vector<std::array<float, 3>> positions;
-    std::vector<std::array<float, 3>> normals;
-    std::vector<std::array<float, 2>> uvs;
-    std::vector<std::array<float, 4>> colorByVertex;
-    if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementBeforePositions) {
-        // stepped over rather than copied: the values themselves are read once, below, from the offset the
-        // probe located — which is the same offset whether the array sits here or after the UVs.
-        if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
-            return fail("truncated PC geometry colour section");
+    if (at + 4 > size) return refuse("PC geometry strip flag is missing");
+    const uint32_t stripFlag = readLe32(data + at);
+    at += 4;
+    if ((stripFlag & 1) != 0)
+        return fail(TmntPcGeometryDiagnostics::kCauseMetadata, "PC geometry strips are not read");
+    if (at + 4 > size) return refuse("PC geometry sprites count is missing");
+    const uint32_t spritesCount = readLe32(data + at);
+    at += 4;
+    (void)spritesCount;  // zero in every archive record measured; a non-zero count is not read as sprites here
+
+    size_t tailBytes = 0;
+    if (at != size) {
+        bool elementsMatch = false;
+        tailBytes = optimizedTailBytes(data, size, at, elementCount, elementsMatch);
+        if (tailBytes == 0 || !elementsMatch)
+            return fail(TmntPcGeometryDiagnostics::kCauseMetadata,
+                        "PC geometry tail is not an optimized object that ends the record");
     }
+
     try {
-        positions.resize(vertexCount);
-        if (normalFlag) normals.resize(vertexCount);
-        uvs.resize(uvCount);
-        const size_t positionBytes = size_t(vertexCount) * 3 * sizeof(float);
-        if (!take(offset, positionBytes, size)) return fail("truncated PC geometry positions");
-        const size_t positionOffset = offset - positionBytes;
-        for (uint32_t i = 0; i < vertexCount; ++i) {
-            for (size_t axis = 0; axis < 3; ++axis) {
-                positions[i][axis] = readLeFloat(data + positionOffset + (size_t(i) * 3 + axis) * 4);
-                if (!std::isfinite(positions[i][axis])) return fail("non-finite PC geometry position");
-            }
+        std::vector<std::array<float, 3>> positions(vertexCount);
+        for (uint32_t v = 0; v < vertexCount; ++v) {
+            const uint8_t* p = data + positionsAt + size_t(v) * 12;
+            positions[v] = {readLeFloat(p), readLeFloat(p + 4), readLeFloat(p + 8)};
         }
-        if (normalFlag) {
-            const size_t normalBytes = size_t(vertexCount) * 3 * sizeof(float);
-            if (!take(offset, normalBytes, size)) return fail("truncated PC geometry normals");
-            const size_t normalOffset = offset - normalBytes;
-            for (uint32_t i = 0; i < vertexCount; ++i)
-                for (size_t axis = 0; axis < 3; ++axis) {
-                    normals[i][axis] = readLeFloat(data + normalOffset + (size_t(i) * 3 + axis) * 4);
-                    if (!std::isfinite(normals[i][axis])) return fail("non-finite PC geometry normal");
-                }
+        std::vector<std::array<float, 2>> uvs(uvCount);
+        for (uint32_t u = 0; u < uvCount; ++u) {
+            const uint8_t* p = data + uvsAt + size_t(u) * 8;
+            uvs[u] = {readLeFloat(p), readLeFloat(p + 4)};
         }
-        const size_t uvBytes = size_t(uvCount) * 2 * sizeof(float);
-        if (!take(offset, uvBytes, size)) return fail("truncated PC geometry UV coordinates");
-        const size_t uvOffset = offset - uvBytes;
-        for (uint32_t i = 0; i < uvCount; ++i)
-            for (size_t axis = 0; axis < 2; ++axis) {
-                uvs[i][axis] = readLeFloat(data + uvOffset + (size_t(i) * 2 + axis) * 4);
-                if (!std::isfinite(uvs[i][axis])) return fail("non-finite PC geometry UV coordinate");
-            }
-        if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementBeforeGroups) {
-            if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
-                return fail("truncated PC geometry colour section");
-        }
-        if (colors) {
-            // The probe already refused any record whose components were not finite numbers inside [0,1];
-            // they are checked again here because this is the path that ships, and a value used as a colour
-            // by the renderer has to be one on the way in. An alpha the array does not carry is opaque, which
-            // is the absence of a blend rather than a claim about one.
-            colorByVertex.resize(vertexCount);
-            for (uint32_t i = 0; i < vertexCount; ++i) {
-                std::array<float, 4> color = {0.0f, 0.0f, 0.0f, 1.0f};
-                for (uint32_t c = 0; c < colors->components; ++c) {
-                    const float value = readLeFloat(data + colors->colorOffset +
-                                                    (size_t(i) * colors->components + c) * sizeof(float));
-                    if (!std::isfinite(value) || value < 0.0f || value > 1.0f)
-                        return fail("PC geometry colour component outside the supported range");
-                    color[c] = value;
-                }
-                colorByVertex[i] = color;
+        std::vector<std::array<float, 4>> colours;
+        if (hasColours) {
+            colours.resize(vertexCount);
+            for (uint32_t v = 0; v < vertexCount; ++v) {
+                const uint8_t* p = data + coloursAt + size_t(v) * 4;
+                // Jade_Color: red in the low byte, then green, blue and alpha.
+                colours[v] = {p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, p[3] / 255.0f};
             }
         }
 
-        for (uint32_t group = 0; group < groupCount; ++group) {
-            if (!take(offset, 8, size)) return fail("truncated PC geometry group table");
-            const uint32_t count = readLe32(data + offset - 8);
-            const int32_t materialSlot = static_cast<int32_t>(readLe32(data + offset - 4));
-            if (count == 0 || materialSlot < 0) return fail("invalid PC geometry group count or material slot");
-            groups.push_back({totalTriangles, count, materialSlot});
-            totalTriangles += count;
-            if (totalTriangles > kMaxTriangles) return fail("PC geometry triangle count exceeds the limit");
-        }
-        out.geometryGroups = groups;
-        if (uvCount != 0) out.textureCoordinates.reserve(static_cast<size_t>(totalTriangles) * 3);
-        const size_t indexCount = static_cast<size_t>(totalTriangles) * 8;
-        if (indexCount > (std::numeric_limits<size_t>::max() / sizeof(uint16_t)))
-            return fail("PC geometry index table size overflow");
-        const size_t faceBytes = indexCount * sizeof(uint16_t);
-        if (!take(offset, faceBytes, size)) return fail("truncated PC geometry face table");
-        const size_t faceOffset = offset - faceBytes;
-
-        out.vertices.reserve(static_cast<size_t>(totalTriangles) * 3 * 6);
-        for (uint64_t face = 0; face < totalTriangles; ++face) {
-            uint16_t vi[3]{};
-            uint16_t ti[3]{};
-            for (size_t corner = 0; corner < 3; ++corner) {
-                vi[corner] = readLe16(data + faceOffset + (static_cast<size_t>(face) * 8 + corner) * 2);
-                ti[corner] = readLe16(data + faceOffset + (static_cast<size_t>(face) * 8 + 3 + corner) * 2);
-                if (vi[corner] >= vertexCount) return fail("PC geometry position index is out of range");
-                if (uvCount != 0 && ti[corner] >= uvCount)
-                    return fail("PC geometry UV index is out of range");
+        out.vertices.reserve(size_t(totalTriangles) * 3 * 6);
+        if (uvCount != 0) out.textureCoordinates.reserve(size_t(totalTriangles) * 3);
+        if (hasColours) out.colors.reserve(size_t(totalTriangles) * 3);
+        size_t triangleAt = trianglesAt;
+        uint64_t firstTriangle = 0;
+        for (uint32_t e = 0; e < elementCount; ++e) {
+            for (uint32_t t = 0; t < triangleCounts[e]; ++t) {
+                const uint8_t* tri = data + triangleAt;
+                triangleAt += 16;
+                uint16_t vi[3];
+                uint16_t ti[3];
+                for (size_t corner = 0; corner < 3; ++corner) {
+                    vi[corner] = readLe16(tri + corner * 2);
+                    ti[corner] = readLe16(tri + 6 + corner * 2);
+                    if (vi[corner] >= vertexCount)
+                        return refuse("PC geometry position index is out of range");
+                    if (ti[corner] >= uvCount && uvCount != 0)
+                        return refuse("PC geometry UV index is out of range");
+                }
+                const auto& a = positions[vi[0]];
+                const auto& b = positions[vi[1]];
+                const auto& c = positions[vi[2]];
+                float normal[3];
+                faceNormal(a.data(), b.data(), c.data(), normal);
+                for (size_t corner = 0; corner < 3; ++corner) {
+                    const auto& p = positions[vi[corner]];
+                    out.vertices.insert(out.vertices.end(),
+                                        {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
+                    if (uvCount != 0) out.textureCoordinates.push_back(uvs[ti[corner]]);
+                    if (hasColours) out.colors.push_back(colours[vi[corner]]);
+                    includeBounds(out, p.data(), out.vertices.size() == 6);
+                }
             }
-            const float* a = positions[vi[0]].data();
-            const float* b = positions[vi[1]].data();
-            const float* c = positions[vi[2]].data();
-            float normal[3];
-            faceNormal(a, b, c, normal);
-            const uint16_t ids[3] = {vi[0], vi[1], vi[2]};
-            for (size_t corner = 0; corner < 3; ++corner) {
-                const auto& p = positions[ids[corner]];
-                out.vertices.insert(out.vertices.end(),
-                    {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
-                if (uvCount != 0) out.textureCoordinates.push_back(uvs[ti[corner]]);
-                if (!colorByVertex.empty()) out.colors.push_back(colorByVertex[ids[corner]]);
-                includeBounds(out, p.data(), out.vertices.size() == 6);
-            }
+            out.geometryGroups.push_back({firstTriangle, triangleCounts[e], static_cast<int32_t>(materialIds[e])});
+            firstTriangle += triangleCounts[e];
         }
+        out.hasVertexColors = hasColours;
+        out.sourceVertexCount = vertexCount;
+        out.triangleCount = totalTriangles;
+        diagnostics.sourceVertexCount = vertexCount;
+        diagnostics.sourceTriangleCount = static_cast<uint32_t>(totalTriangles);
+        diagnostics.opaqueTailBytes = tailBytes;
     } catch (const std::bad_alloc&) {
-        return fail("PC geometry allocation failed");
+        return refuse("PC geometry allocation failed");
     } catch (...) {
-        return fail("PC geometry parsing failed unexpectedly");
+        return refuse("PC geometry parsing failed unexpectedly");
     }
-
-    if (colors && colors->placement == TmntPcColorSectionLayout::kPlacementTail) {
-        // An in-body array has already been walked past. A tail array is what the walk would otherwise
-        // report as opaque bytes, and it is not opaque, so the tail count says so rather than hiding it.
-        if (!take(offset, size_t(colors->bytesPerVertex) * vertexCount, size))
-            return fail("truncated PC geometry colour section");
-    }
-    if (!colorByVertex.empty()) out.hasVertexColors = true;
-    out.sourceVertexCount = vertexCount;
-    out.triangleCount = totalTriangles;
-    diagnostics.sourceVertexCount = vertexCount;
-    diagnostics.sourceTriangleCount = static_cast<uint32_t>(totalTriangles);
-    diagnostics.opaqueTailBytes = size - offset;
     return true;
 }
 
