@@ -284,6 +284,32 @@ def recount_refusal_sweep(headers):
     return counts
 
 
+def check_file_key_census(c, attempted, fail):
+    """The FILE-key census (`cross_resource_by_file_key`), an optional block a schema-17+ walk writes.
+
+    It covers the same refused levels as `cross_resource`, so its level count has to match, and each of its
+    three answers partitions the thing it counts: a named key is a file key, ambiguous, or not one at all; a
+    unique file key's holder has none, one, many or an unreadable geometry set. A partition that does not add
+    up means a branch was dropped, which is the report saying the census did not see every key it asked about.
+    """
+    if c.get("levels_attempted") != attempted:
+        fail(f"the file-key census covers {c.get('levels_attempted')} levels against {attempted} in the record-key "
+             "pass: both walk the same refused bucket, so they must agree")
+    named = c.get("geometry_keys_named", 0)
+    split = (c.get("named_keys_not_file_keys", 0) + c.get("named_keys_ambiguous_file_keys", 0)
+             + c.get("named_keys_unique_file_keys", 0))
+    if split != named:
+        fail(f"{named} geometry keys named against {split} classified as not-a-file-key, ambiguous or unique: "
+             "a named key that no class claims")
+    holders = c.get("unique_file_holder_geometry", {})
+    holder_split = sum(holders.get(k, 0) for k in ("none", "one", "many", "unreadable"))
+    if holder_split != c.get("named_keys_unique_file_keys", 0):
+        fail(f"{c.get('named_keys_unique_file_keys', 0)} named keys resolve to one file each, but "
+             f"{holder_split} holders were classified for geometry")
+    if c.get("index_keys_duplicated", 0) > c.get("index_keys", 0):
+        fail("more duplicated file keys than file keys")
+
+
 def check_walk_host(r, fail):
     """Shape of a `tools/tmnt_pc_big42_walk_host.py` measurement over a real BIG v42 archive.
 
@@ -403,6 +429,8 @@ def check_walk_host(r, fail):
                  "contains, and a level is being lost to a number nobody retuned")
         if link.get("key_map_ambiguous_keys", 0) > link.get("key_map_keys", 0):
             fail("the key map reports more ambiguous keys than keys")
+        if "cross_resource_by_file_key" in r:
+            check_file_key_census(r["cross_resource_by_file_key"], attempted, fail)
         link_bounds = r.get("bounds", {})
         for field, cap, unit in (
             ("external_resources_read", bounds_cap(link_bounds, "cross_resource_max_resources_per_level"),

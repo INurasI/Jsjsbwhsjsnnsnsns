@@ -314,6 +314,31 @@ class InvariantTests(unittest.TestCase):
         _, seen = self.cross_resource()
         self.assertEqual(seen, [], seen)
 
+    def file_key_census(self, mutate=None):
+        def edit(d):
+            d["cross_resource_by_file_key"] = {
+                "levels_attempted": 3, "geometry_keys_named": 5, "named_keys_not_file_keys": 2,
+                "named_keys_ambiguous_file_keys": 1, "named_keys_unique_file_keys": 2,
+                "unique_file_holder_geometry": {"none": 1, "one": 1, "many": 0, "unreadable": 0},
+                "index_keys": 1800, "index_keys_duplicated": 3,
+            }
+            if mutate:
+                mutate(d["cross_resource_by_file_key"])
+        return self.cross_resource(edit)
+
+    def test_a_consistent_file_key_census_is_accepted(self):
+        # the control: a census that adds up is silent, so a red line means the census is wrong
+        _, seen = self.file_key_census()
+        self.assertEqual(seen, [], seen)
+
+    def test_a_named_key_that_no_class_claims_is_a_failure(self):
+        _, seen = self.file_key_census(lambda c: c.update(named_keys_unique_file_keys=1))
+        self.assertTrue(any("no class claims" in s for s in seen), seen)
+
+    def test_a_census_of_a_different_level_bucket_is_a_failure(self):
+        _, seen = self.file_key_census(lambda c: c.update(levels_attempted=9))
+        self.assertTrue(any("must agree" in s for s in seen), seen)
+
     def test_a_link_pass_that_asked_the_resolver_nothing_is_a_failure(self):
         # the shape this repo has already been bitten by: a pass that runs, reports a count of levels touched,
         # and never reaches the thing it was written to measure. Every level in the absent-key bucket has an

@@ -809,6 +809,19 @@ struct Report {
     uint64_t linkMapKeys = 0;
     uint64_t linkMapAmbiguousKeys = 0;
     uint32_t linkMapRefusedResources = 0;
+    // File-key census (see runFileKeyCensus): the geometry keys the refused levels name, looked up as the
+    // archive's own FILE keys rather than as keys inside the resources.
+    uint64_t fileKeyLevels = 0;
+    uint64_t fileKeyNamed = 0;
+    uint64_t fileKeyIndexKeys = 0;
+    uint64_t fileKeyIndexKeysDuplicated = 0;
+    uint64_t fileKeyNotFileKey = 0;
+    uint64_t fileKeyAmbiguous = 0;
+    uint64_t fileKeyUnique = 0;
+    uint64_t fileKeyHolderNone = 0;
+    uint64_t fileKeyHolderOne = 0;
+    uint64_t fileKeyHolderMany = 0;
+    uint64_t fileKeyHolderUnreadable = 0;
     uint32_t rowsWithDuplicateTypedKeys = 0;
     uint32_t rowsWithDuplicateGeometryKeys = 0;
     uint32_t refusedLevelRowsWithDuplicateGeometryKeys = 0;
@@ -1117,6 +1130,16 @@ struct Report {
             o << (linkFirst ? "}\n" : "}\n");
         }
         o << "  },\n";
+        o << "  \"cross_resource_by_file_key\": {\"levels_attempted\": " << fileKeyLevels
+          << ", \"geometry_keys_named\": " << fileKeyNamed
+          << ", \"named_keys_not_file_keys\": " << fileKeyNotFileKey
+          << ", \"named_keys_ambiguous_file_keys\": " << fileKeyAmbiguous
+          << ", \"named_keys_unique_file_keys\": " << fileKeyUnique
+          << ", \"unique_file_holder_geometry\": {\"none\": " << fileKeyHolderNone
+          << ", \"one\": " << fileKeyHolderOne << ", \"many\": " << fileKeyHolderMany
+          << ", \"unreadable\": " << fileKeyHolderUnreadable << "}"
+          << ", \"index_keys\": " << fileKeyIndexKeys
+          << ", \"index_keys_duplicated\": " << fileKeyIndexKeysDuplicated << "},\n";
         o << "  \"key_multiplicity\": {\"rows_with_duplicate_typed_keys\": "
           << rowsWithDuplicateTypedKeys << ", \"rows_with_duplicate_geometry_keys\": "
           << rowsWithDuplicateGeometryKeys << ", \"refused_levels_with_duplicate_geometry_keys\": "
@@ -1559,6 +1582,90 @@ struct Report {
     }
 };
 
+// Records the geometry keys a level asks for, and forwards each ask to the linker unchanged.
+class LinkKeyRecorder final : public TmntPcExternalRecordSource {
+public:
+    explicit LinkKeyRecorder(TmntPcExternalRecordSource& inner) : inner_(inner) {}
+    bool findRecord(uint32_t key, uint32_t type, std::vector<uint8_t>& payload, std::string& error) override {
+        if (type == TmntPcGeometryReader::kPayloadType) asked.push_back(key);
+        return inner_.findRecord(key, type, payload, error);
+    }
+    std::vector<uint32_t> asked;
+
+private:
+    TmntPcExternalRecordSource& inner_;
+};
+
+// The archive's FILE keys (the key each resource is listed under in the BIG directory) against the geometry
+// keys the refused levels name. The record-key pass above only ever asked whether a key sits INSIDE some
+// resource; the Jade loader that Ray1Map uses resolves a reference by the file key instead. This census asks
+// that question directly, and it reports the answer as counts so the next decision reads a number: how many
+// named keys are file keys at all, how many of those name exactly one file, and whether that file carries
+// any geometry record. It changes no other counter.
+void runFileKeyCensus(TmntBig42Reader& reader, const TmntBig42Index& index, Report& report) {
+    std::map<uint32_t, std::vector<size_t>> holders;
+    for (size_t i = 0; i < index.entries.size(); ++i) {
+        if (index.entries[i].key != 0) holders[index.entries[i].key].push_back(i);
+    }
+    report.fileKeyIndexKeys = holders.size();
+    for (const auto& [key, listed] : holders) {
+        if (listed.size() > 1) ++report.fileKeyIndexKeysDuplicated;
+    }
+
+    TmntBig42ResourceFetcher fetcher(reader, index, nullptr);
+    TmntPcCrossResourceLinker linker(fetcher);
+    for (const Row& row : report.rows) {
+        if (row.stage != "geometry" || !row.wowNamed) continue;
+        if (row.refusalShape != kGeometryKeyAbsentHere) continue;
+        const TmntBig42Entry* entry = nullptr;
+        for (const auto& candidate : index.entries) {
+            if (candidate.index == row.index) {
+                entry = &candidate;
+                break;
+            }
+        }
+        if (entry == nullptr) continue;
+        LinkKeyRecorder recorder(linker);
+        linker.beginLevel();
+        measureOne(reader, *entry, &recorder);
+        ++report.fileKeyLevels;
+        for (const uint32_t key : recorder.asked) {
+            ++report.fileKeyNamed;
+            const auto found = holders.find(key);
+            if (found == holders.end()) {
+                ++report.fileKeyNotFileKey;
+                continue;
+            }
+            if (found->second.size() > 1) {
+                ++report.fileKeyAmbiguous;
+                continue;
+            }
+            ++report.fileKeyUnique;
+            const TmntBig42Entry& holder = index.entries[found->second.front()];
+            std::vector<uint8_t> stored;
+            std::vector<uint8_t> decoded;
+            std::vector<uint8_t> opaqueTail;
+            std::vector<TmntPcFileEntry> records;
+            TmntPcDecodeStats decodeStats;
+            std::string stageError;
+            if (!holder.dataRangeValid || !reader.readPayload(holder, stored, stageError) ||
+                !TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats,
+                                                stageError) ||
+                !TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, stageError)) {
+                ++report.fileKeyHolderUnreadable;
+                continue;
+            }
+            size_t geometry = 0;
+            for (const auto& record : records) {
+                if (record.type == TmntPcGeometryReader::kPayloadType) ++geometry;
+            }
+            if (geometry == 0) ++report.fileKeyHolderNone;
+            else if (geometry == 1) ++report.fileKeyHolderOne;
+            else ++report.fileKeyHolderMany;
+        }
+    }
+}
+
 // The second pass, over the levels the assembler refused for want of a geometry record. It reads the archive
 // the way the app would: one scan for the record keys, then one linker per level, so what this counts is the
 // production resolver's answer rather than the tool's guess about it.
@@ -1588,6 +1695,7 @@ void runLinkPass(TmntBig42Reader& reader, const TmntBig42Index& index, Report& r
         report.addLinkSample(retried, linker.stats());
         if (report.linkRows.size() < 400) report.linkRows.push_back(std::move(retried));
     }
+    runFileKeyCensus(reader, index, report);
 }
 
 // ------------------------------------------------------------------ synthetic archive, for --self-test
