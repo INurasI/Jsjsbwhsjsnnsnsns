@@ -1260,6 +1260,10 @@ struct Report {
     uint32_t linkMapRefusedResources = 0;
     // File-key census (see runFileKeyCensus): the geometry keys the refused levels name, looked up as the
     // archive's own FILE keys rather than as keys inside the resources.
+    uint64_t gaoScanObjects = 0;            // version-13 named GAO objects scanned
+    uint64_t gaoScanWithMatch = 0;          // objects with at least one 4-byte value naming exactly one listed file
+    uint64_t gaoScanExistingListed = 0;     // objects whose scene-reader link (name + 122, + 24 if flagged) names a listed file
+    std::map<std::pair<int64_t, bool>, uint64_t> gaoScanHistogram;  // (offset - name length, extended flag) -> matches
     uint64_t fileKeyLevels = 0;
     uint64_t fileKeyNamed = 0;
     uint64_t fileKeyIndexKeys = 0;
@@ -1614,6 +1618,19 @@ struct Report {
             o << (linkFirst ? "}\n" : "}\n");
         }
         o << "  },\n";
+        {
+            std::vector<std::pair<uint64_t, std::pair<int64_t, bool>>> order;
+            for (const auto& [k, n] : gaoScanHistogram) order.push_back({n, k});
+            std::sort(order.rbegin(), order.rend());
+            o << "  \"gao_key_scan\": {\"objects\": " << gaoScanObjects
+              << ", \"with_match\": " << gaoScanWithMatch
+              << ", \"existing_link_lists_file\": " << gaoScanExistingListed
+              << ", \"top_offsets\": [";
+            for (size_t i = 0; i < order.size() && i < 12; ++i)
+                o << (i ? ", " : "") << "[" << order[i].second.first << ", " << (order[i].second.second ? 1 : 0)
+                  << ", " << order[i].first << "]";
+            o << "]},\n";
+        }
         o << "  \"cross_resource_by_file_key\": {\"levels_attempted\": " << fileKeyLevels
           << ", \"geometry_keys_named\": " << fileKeyNamed
           << ", \"named_keys_not_file_keys\": " << fileKeyNotFileKey
@@ -2258,6 +2275,58 @@ void runFileKeyCensus(TmntBig42Reader& reader, const TmntBig42Index& index, Repo
 // The second pass, over the levels the assembler refused for want of a geometry record. It reads the archive
 // the way the app would: one scan for the record keys, then one linker per level, so what this counts is the
 // production resolver's answer rather than the tool's guess about it.
+/* Where a GAO's geometry link sits, measured instead of assumed. The scene reader reads the link at the name's
+ * length plus 122 (plus 24 when the extended flag is set); that offset was worked out by hand and not checked against
+ * Ray1Map's object layout. Here every 4-byte position of every version-13 named GAO is tried against the keys of the
+ * archive's own file listing, and the positions that name exactly one listed file are tallied relative to the name's
+ * length. A real link lands on one offset across many objects; a wrong guess scatters. */
+void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& report) {
+    constexpr uint32_t kGaoTag = 0x6f61672eu;  // ".gao" in little-endian bytes
+    std::map<uint32_t, std::vector<size_t>> holders;
+    for (size_t i = 0; i < index.entries.size(); ++i) {
+        if (index.entries[i].key != 0) holders[index.entries[i].key].push_back(i);
+    }
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored;
+        std::vector<uint8_t> decoded;
+        std::vector<uint8_t> opaqueTail;
+        std::vector<TmntPcFileEntry> records;
+        TmntPcDecodeStats decodeStats;
+        std::string error;
+        if (!reader.readPayload(entry, stored, error) ||
+            !TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error) ||
+            !TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error))
+            continue;
+        for (const auto& record : records) {
+            if (record.type != kGaoTag || record.payloadSize < 20 ||
+                uint64_t(record.payloadOffset) + record.payloadSize > decoded.size())
+                continue;
+            const uint8_t* object = decoded.data() + record.payloadOffset;
+            const size_t size = record.payloadSize;
+            if (le32At(object + 4) != 13) continue;
+            const uint32_t flags = le32At(object + 12);
+            const uint32_t nameBytes = le32At(object + 16);
+            if (nameBytes == 0 || 20ull + nameBytes > size) continue;
+            const bool extended = (flags & 0x00080000u) != 0;
+            ++report.gaoScanObjects;
+            const size_t existing = size_t(nameBytes) + 122 + (extended ? 24 : 0);
+            if (existing + 4 <= size) {
+                const auto hit = holders.find(le32At(object + existing));
+                if (hit != holders.end() && hit->second.size() == 1) ++report.gaoScanExistingListed;
+            }
+            bool matched = false;
+            for (size_t o = 0; o + 4 <= size; o += 4) {
+                const auto hit = holders.find(le32At(object + o));
+                if (hit == holders.end() || hit->second.size() != 1) continue;
+                matched = true;
+                ++report.gaoScanHistogram[{int64_t(o) - int64_t(nameBytes), extended}];
+            }
+            if (matched) ++report.gaoScanWithMatch;
+        }
+    }
+}
+
 void runLinkPass(TmntBig42Reader& reader, const TmntBig42Index& index, Report& report) {
     TmntPcRecordKeyMap recordKeys;
     std::string scanError;
@@ -2285,6 +2354,7 @@ void runLinkPass(TmntBig42Reader& reader, const TmntBig42Index& index, Report& r
         if (report.linkRows.size() < 400) report.linkRows.push_back(std::move(retried));
     }
     runFileKeyCensus(reader, index, report);
+    gaoKeyScan(reader, index, report);
 }
 
 // ------------------------------------------------------------------ synthetic archive, for --self-test
