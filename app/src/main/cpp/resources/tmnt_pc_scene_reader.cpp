@@ -19,6 +19,9 @@ constexpr uint32_t kGaoType = 0x6f61672e; // ".gao" in little-endian bytes
 constexpr size_t kGaoHeaderBytes = 20;
 constexpr size_t kGaoMatrixBytes = 64;
 constexpr uint32_t kGaoExtendedLinkFlag = 0x00080000;
+// OBJ_GameObject_IdentityFlags.Visu. Ray1Map serializes a GeometricObject only when this bit is set, so a GAO
+// without it has no geometry link at the link offset and must not be asked for geometry.
+constexpr uint32_t kGaoVisuFlag = 0x00004000;
 constexpr size_t kMaxIndexedTextureCandidateAttempts = 256;
 constexpr uint64_t kMaxRetainedIndexedTextureBytes = 8u * 1024u * 1024u;
 struct IndexedTextureCandidateInfo {
@@ -299,6 +302,12 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             if (nameBytes == 0 || !checkedRange(kGaoHeaderBytes, nameBytes, objectBytes) ||
                 !validName(object + kGaoHeaderBytes, nameBytes)) continue;
             ++diagnostics.version13Objects;
+            if (!(flags & kGaoVisuFlag)) {
+                // No visual, so no GeometricObject and no geometry link: the two DWORDs at the link offset are
+                // something else, and reading them as keys is what refused levels for the wrong reason.
+                ++diagnostics.gaoWithoutVisual;
+                continue;
+            }
 
             const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
                 ((flags & kGaoExtendedLinkFlag) ? 24 : 0);

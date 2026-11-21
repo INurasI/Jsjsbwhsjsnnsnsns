@@ -130,6 +130,9 @@ struct TmntPcSceneDiagnostics {
     // geometry count is how a bucket gets explained by the wrong cause.
     size_t gaoWithoutGeometryLink = 0;
     size_t gaoWithoutMaterialLink = 0;
+    // Version-13 GAOs whose Visu flag (0x4000) is clear. They have no GeometricObject, so they are skipped before
+    // their link DWORDs are read; the archive walk measured 657 of the 1986 unresolved links on such objects.
+    size_t gaoWithoutVisual = 0;
     // A GAO whose two link DWORDs fall outside its own record, and the count of GAOs whose geometry key this
     // stream genuinely does not contain. Both exist so a refusal can be attributed to the record it is written
     // in rather than to the link rule that was never reached: the real archive showed 107 rows classified as

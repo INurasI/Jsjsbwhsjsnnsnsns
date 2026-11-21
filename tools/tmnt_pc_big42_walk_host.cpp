@@ -283,6 +283,7 @@ struct Row {
     // The two shapes of "a GAO that links nothing": counted so the geometry-key bucket cannot absorb them.
     size_t gaoWithoutGeometryLink = 0;
     size_t gaoWithoutMaterialLink = 0;
+    size_t gaoWithoutVisual = 0;
     size_t gaoLinkBytesUnreadable = 0;
     size_t geometryKeyMissingHere = 0;
     // Type-1 records this resource holds, and how many of them a version-13 GAO names. These two settle the
@@ -393,6 +394,7 @@ std::string rowJson(const Row& row) {
       << ", \"duplicate_geometry_keys\": " << row.duplicateGeometryTypedKeys
       << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
       << ", \"gao_without_material_link\": " << row.gaoWithoutMaterialLink
+      << ", \"gao_without_visual\": " << row.gaoWithoutVisual
       << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
       << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
       << ", \"external_records_resolved\": " << row.externalRecordsResolved
@@ -1009,7 +1011,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                             ? (sceneStats.geometryKeyMissingHere > 0
                                    ? kGeometryKeyAbsentHere
                                    : sceneStats.gaoWithoutGeometryLink +
-                                                 sceneStats.gaoWithoutMaterialLink ==
+                                                 sceneStats.gaoWithoutMaterialLink +
+                                                 sceneStats.gaoWithoutVisual ==
                                              sceneStats.version13Objects
                                        ? "version-13 GAOs whose links name no resource at all"
                                        : "version-13 GAOs whose records are too short to name a link")
@@ -1019,6 +1022,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.renderedObjects = sceneStats.renderedObjects;
     row.gaoWithoutGeometryLink = sceneStats.gaoWithoutGeometryLink;
     row.gaoWithoutMaterialLink = sceneStats.gaoWithoutMaterialLink;
+    row.gaoWithoutVisual = sceneStats.gaoWithoutVisual;
     row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
     row.geometryKeyMissingHere = sceneStats.geometryKeyMissingHere;
     row.geometryRecordsHere = sceneStats.geometryRecordsHere;
@@ -2402,7 +2406,7 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                     else if (geo == 1) kind = std::string("geometry_1_") + (own ? "in_own_resource" : "elsewhere");
                     else kind = std::string("geometry_many_") + (own ? "own_resource_has_it" : "own_resource_lacks_it");
                     ++report.gaoLinkKeyTypes[kind];
-                    const bool visual = (flags & 0x5000u) == 0x5000u;
+                    const bool visual = (flags & 0x4000u) != 0;  // Visu, as OBJ_GameObject.SerializeFile gates it
                     ++report.gaoLinkKeyTypesByVisual[(visual ? "visual|" : "no_visual|") + kind];
                     if (geo == 0 && all > 0) {
                         const auto sigs = holderSignatures.find(linkKey);
