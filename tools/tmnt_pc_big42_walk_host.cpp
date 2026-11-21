@@ -262,6 +262,10 @@ struct Row {
     uint64_t ray1StageColour[static_cast<size_t>(Ray1MapStage::Count)] = {};  // records with a colour count
     uint64_t ray1ExactWithColourFlag = 0;
     std::map<uint64_t, uint64_t> ray1TrailingLeftover;   // bytes after the sprites count, trailing records only
+    std::map<std::string, uint64_t> ray1Tail;            // optimized-object fit after the sprites count, per variant
+    std::map<uint32_t, uint64_t> ray1TailPointSize;      // point size of tails that fit
+    std::map<uint32_t, uint64_t> ray1TailBufferType;     // vertex buffer type of tails that fit
+    uint64_t ray1TailElementsMatch = 0;
     std::map<uint32_t, uint64_t> ray1TrailingSprites;    // sprites count word, trailing records only
     uint64_t skinnedRecords = 0;              // geometry records whose code word carries the 0xC0DE2002 bits
     uint64_t skinnedUnskinned = 0;            // of those, rebuilt into the plain layout
@@ -585,6 +589,63 @@ Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p, size_t* leftover =
     return at == size ? Ray1MapStage::Exact : Ray1MapStage::Trailing;
 }
 
+/* What Ray1Map reads after the sprites count: a 4-byte end code when the version is 2 or later, then (PC, when the
+ * optimized flag is set) GEO_GeoObject_PC. In binary data that object is the element count and one 4-byte header
+ * per element (PC has no triangle count), the vertex buffer size, the vertex buffer type, and, when the size is
+ * non-zero, a point buffer (count, point size, count points of that size, which must add up to the size) and an
+ * element buffer size followed by that many bytes. Both variants (with and without the end code) are measured
+ * against the record's end; the object fits only when it ends exactly there. */
+struct OptimizedTailFit {
+    bool fits = false;
+    bool withEndCode = false;
+    bool elementsMatch = false;   // the object's element count equals the record's element count
+    uint32_t bufferType = 0;
+    uint32_t pointSize = 0;
+    uint32_t pointCount = 0;
+};
+
+OptimizedTailFit optimizedTailFit(const std::vector<uint8_t>& p, size_t tailAt, uint32_t elements) {
+    OptimizedTailFit best;
+    const size_t size = p.size();
+    auto word = [&p](size_t off) { return le32At(p.data() + off); };
+    for (size_t skip : {size_t(0), size_t(4)}) {
+        OptimizedTailFit t;
+        t.withEndCode = skip == 4;
+        size_t q = tailAt + skip;
+        if (q + 4 > size) continue;
+        const uint32_t elementCount = word(q);
+        q += 4;
+        if (uint64_t(elementCount) * 4 > size - q) continue;
+        q += size_t(elementCount) * 4;
+        if (q + 8 > size) continue;
+        const uint32_t bufferSize = word(q);
+        q += 4;
+        if (bufferSize != 0) {
+            if (q + 4 > size) continue;
+            t.bufferType = word(q);
+            q += 4;
+            const size_t bufferStart = q;
+            if (q + 8 > size) continue;
+            t.pointCount = word(q);
+            t.pointSize = word(q + 4);
+            q += 8;
+            if (uint64_t(t.pointCount) * t.pointSize > size - q) continue;
+            q += size_t(t.pointCount) * t.pointSize;
+            if (q - bufferStart != bufferSize) continue;
+            if (q + 4 > size) continue;
+            const uint32_t elementBufferSize = word(q);
+            q += 4;
+            if (uint64_t(elementBufferSize) > size - q) continue;
+            q += elementBufferSize;
+        }
+        if (q != size) continue;
+        t.fits = true;
+        t.elementsMatch = elementCount == elements;
+        if (!best.fits) best = t;
+    }
+    return best;
+}
+
 /* Remove `cutBytes` bytes at `cutAt`, zero the colour count and colour flag, and ask the plain parser. The three
  * places a colour block can sit are measured with this one function, so they are compared on one code path. */
 uint32_t plainAfterRemovingBlock(const std::vector<uint8_t>& payload, const TmntPcGeometryReader& reader,
@@ -844,6 +905,15 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     if (stage == Ray1MapStage::Trailing) {
                         ++row.ray1TrailingLeftover[uint64_t(leftoverHere)];
                         ++row.ray1TrailingSprites[spritesHere];
+                    }
+                    if (stage == Ray1MapStage::Trailing || stage == Ray1MapStage::Exact) {
+                        const OptimizedTailFit fit = optimizedTailFit(record, record.size() - leftoverHere, le32At(record.data() + 32));
+                        ++row.ray1Tail[std::string(fit.fits ? "fit" : "no_fit") + (fit.withEndCode ? "_endcode4" : "_endcode0")];
+                        if (fit.fits) {
+                            ++row.ray1TailPointSize[fit.pointSize];
+                            ++row.ray1TailBufferType[fit.bufferType];
+                            if (fit.elementsMatch) ++row.ray1TailElementsMatch;
+                        }
                     }
                     ++row.ray1Stage[static_cast<size_t>(stage)];
                     if (colourCount > 0) ++row.ray1StageColour[static_cast<size_t>(stage)];
@@ -1107,6 +1177,10 @@ struct Report {
     uint64_t ray1StageColourTotal[static_cast<size_t>(Ray1MapStage::Count)] = {};
     uint64_t ray1ExactWithColourFlagTotal = 0;
     std::map<uint64_t, uint64_t> ray1TrailingLeftoverTotal;
+    std::map<std::string, uint64_t> ray1TailTotal;
+    std::map<uint32_t, uint64_t> ray1TailPointSizeTotal;
+    std::map<uint32_t, uint64_t> ray1TailBufferTypeTotal;
+    uint64_t ray1TailElementsMatchTotal = 0;
     std::map<uint32_t, uint64_t> ray1TrailingSpritesTotal;
     uint64_t skinnedRecordsTotal = 0;
     uint64_t skinnedUnskinnedTotal = 0;
@@ -1305,6 +1379,10 @@ struct Report {
         }
         ray1ExactWithColourFlagTotal += row.ray1ExactWithColourFlag;
         for (const auto& [n, c] : row.ray1TrailingLeftover) ray1TrailingLeftoverTotal[n] += c;
+        for (const auto& [n, c] : row.ray1Tail) ray1TailTotal[n] += c;
+        for (const auto& [n, c] : row.ray1TailPointSize) ray1TailPointSizeTotal[n] += c;
+        for (const auto& [n, c] : row.ray1TailBufferType) ray1TailBufferTypeTotal[n] += c;
+        ray1TailElementsMatchTotal += row.ray1TailElementsMatch;
         for (const auto& [n, c] : row.ray1TrailingSprites) ray1TrailingSpritesTotal[n] += c;
         skinnedRecordsTotal += row.skinnedRecords;
         skinnedUnskinnedTotal += row.skinnedUnskinned;
@@ -1763,6 +1841,17 @@ struct Report {
                         t << "]";
                         return t.str();
                     };
+                    {
+                        o << "  \"ray1map_tail\": { \"variants\": {";
+                        bool firstVariant = true;
+                        for (const auto& [k, n] : ray1TailTotal) {
+                            o << (firstVariant ? "" : ", ") << "\"" << k << "\": " << n;
+                            firstVariant = false;
+                        }
+                        o << "}, \"fit_elements_match\": " << ray1TailElementsMatchTotal
+                          << ", \"fit_point_size\": " << topPairs(ray1TailPointSizeTotal)
+                          << ", \"fit_buffer_type\": " << topPairs(ray1TailBufferTypeTotal) << " },\n";
+                    }
                     o << "  \"ray1map_trailing\": { \"leftover_bytes\": " << topPairs(ray1TrailingLeftoverTotal)
                       << ", \"sprites_count\": " << topPairs(ray1TrailingSpritesTotal) << " },\n";
                     o << "  \"ray1map_layout\": { \"all_geometry_records\": " << stageJson(ray1StageTotal)
@@ -2962,6 +3051,32 @@ int runSelfTest() {
             lput32(0u);  // StripFlag
             lput32(0u);  // SpritesElementsCount
             REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Exact);
+            {
+                // Positive control for the optimized tail: one element header, one point of size 12 (count 1,
+                // size 12 + 8 = buffer size 20), element buffer size 0, with and without the 4-byte end code.
+                std::vector<uint8_t> tail;
+                auto t32 = [&tail](uint32_t v) { for (int i = 0; i < 4; ++i) tail.push_back(uint8_t(v >> (8 * i))); };
+                t32(0xC0DE2002u);            // end code
+                t32(1);                      // element count
+                t32(0);                      // element header: material id
+                t32(20);                     // vertex buffer size
+                t32(0);                      // vertex buffer type
+                t32(1);                      // point count
+                t32(12);                     // point size
+                for (int i = 0; i < 12; ++i) tail.push_back(0);
+                t32(0);                      // element buffer size
+                std::vector<uint8_t> withEnd = layout;
+                withEnd.insert(withEnd.end(), tail.begin(), tail.end());
+                const OptimizedTailFit fitWith = optimizedTailFit(withEnd, layout.size(), 1);
+                REQUIRE(fitWith.fits && fitWith.withEndCode && fitWith.elementsMatch && fitWith.pointSize == 12);
+                std::vector<uint8_t> noEnd = layout;
+                noEnd.insert(noEnd.end(), tail.begin() + 4, tail.end());
+                const OptimizedTailFit fitWithout = optimizedTailFit(noEnd, layout.size(), 1);
+                REQUIRE(fitWithout.fits && !fitWithout.withEndCode);
+                std::vector<uint8_t> extra = noEnd;
+                extra.push_back(0);
+                REQUIRE(!optimizedTailFit(extra, layout.size(), 1).fits);
+            }
             layout.push_back(0);
             REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Trailing);
         }
