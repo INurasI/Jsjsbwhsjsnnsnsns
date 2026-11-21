@@ -162,6 +162,14 @@ struct ColourBlockClass {
     uint64_t mixed = 0;
 };
 
+enum class Ray1MapStage : uint32_t {
+    Exact, Short, Ponderation, NormalFlag, Vertices, Normals, Colours, Uvs, ElementHeaders, Triangles, StripFlag,
+    Strips, SpritesCount, Trailing, Count
+};
+const char* const kRay1MapStageNames[static_cast<size_t>(Ray1MapStage::Count)] = {
+    "exact", "short", "ponderation", "normal_flag", "vertices", "normals", "colours", "uvs", "element_headers",
+    "triangles", "strip_flag", "strips", "sprites_count", "trailing"};
+
 // Header words of accepted records, keyed by the record's class (0 argb, 1 float, 2 mixed): the colour flag
 // (word 6) and the metadata word (word 9). If a header word separates the classes, it is the choice the reader
 // has to make; if it does not, the choice is per vertex or per resource and the header cannot make it.
@@ -250,6 +258,9 @@ struct Row {
     uint64_t colourCountEqualsVertices = 0;        // accepted records whose colour count is the vertex count
     uint64_t colourPlacementAccepted[3] = {0, 0, 0};  // 4-byte block removed before positions / between / before groups
     uint64_t colourAnyPlacementAccepted = 0;
+    uint64_t ray1Stage[static_cast<size_t>(Ray1MapStage::Count)] = {};        // every geometry record
+    uint64_t ray1StageColour[static_cast<size_t>(Ray1MapStage::Count)] = {};  // records with a colour count
+    uint64_t ray1ExactWithColourFlag = 0;
     uint64_t skinnedRecords = 0;              // geometry records whose code word carries the 0xC0DE2002 bits
     uint64_t skinnedUnskinned = 0;            // of those, rebuilt into the plain layout
     uint64_t skinnedPlainAccepted = 0;        // rebuilt records the plain parser accepts
@@ -469,6 +480,8 @@ constexpr size_t kColourStrides[4] = {4, 8, 12, 16};
  * the record in the plain layout: word 9 zeroed, the normal flag moved to byte 40, everything else unchanged. The
  * bind-pose geometry is what the walk reads, so the weights are not needed and are not kept. Returns false when the
  * record is not skinned or the ponderation runs past its end. */
+uint32_t colourFlagOf(const std::vector<uint8_t>& payload) { return payload.size() >= 28 ? le32At(payload.data() + 24) : 0; }
+
 bool unskinnedRecord(const std::vector<uint8_t>& payload, std::vector<uint8_t>& out) {
     constexpr uint32_t kCode2002 = 0xC0DE2002u;
     if (payload.size() < 44) return false;
@@ -492,6 +505,80 @@ bool unskinnedRecord(const std::vector<uint8_t>& payload, std::vector<uint8_t>& 
     out.insert(out.end(), payload.begin() + long(at), payload.begin() + long(at + 4));
     out.insert(out.end(), payload.begin() + long(at + 4), payload.end());
     return true;
+}
+
+/* Ray1Map's Montreal record layout, read end to end. The order is the one GEO_GeometricObject serializes, taken
+ * from its source: header, code word and any ponderation, normal flag, vertices, normals if flagged, colours if the
+ * colour flag is set, UVs, element headers, element triangles, strip flag, strips if bit 0 of the flag is set, and
+ * the sprites count. A record is a measurement of this layout only when the walk ends exactly at its end, so the
+ * stage a walk stops at is the answer, not a pass. The strip layout's vertex-count bits (31 low or high) are not
+ * settled here; the strip cases are counted apart so they cannot pass for anything else. */
+Ray1MapStage walkRay1MapLayout(const std::vector<uint8_t>& p) {
+    if (p.size() < 40) return Ray1MapStage::Short;
+    const size_t size = p.size();
+    auto word = [&p](size_t off) { return le32At(p.data() + off); };
+    const uint32_t vertices = word(16);
+    const uint32_t colours = word(20);
+    const uint32_t colourFlag = word(24);
+    const uint32_t uvs = word(28);
+    const uint32_t elements = word(32);
+    const uint32_t code = word(36);
+    size_t at = 40;
+    if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
+        if (at + 4 > size) return Ray1MapStage::Ponderation;
+        const uint16_t lists = uint16_t(p[at + 2] | (p[at + 3] << 8));
+        at += 4;
+        for (uint16_t i = 0; i < lists; ++i) {
+            if (at + 4 + 68 > size) return Ray1MapStage::Ponderation;
+            const uint16_t weights = uint16_t(p[at + 2] | (p[at + 3] << 8));
+            at += 4 + 68;
+            if (at + size_t(weights) * 4 > size) return Ray1MapStage::Ponderation;
+            at += size_t(weights) * 4;
+        }
+    }
+    if (at + 4 > size) return Ray1MapStage::NormalFlag;
+    const uint32_t normalFlag = word(at);
+    at += 4;
+    if (uint64_t(vertices) * 12 > size - at) return Ray1MapStage::Vertices;
+    at += size_t(vertices) * 12;
+    if (normalFlag != 0) {
+        if (uint64_t(vertices) * 12 > size - at) return Ray1MapStage::Normals;
+        at += size_t(vertices) * 12;
+    }
+    if (colourFlag != 0) {
+        if (uint64_t(colours) * 4 > size - at) return Ray1MapStage::Colours;
+        at += size_t(colours) * 4;
+    }
+    if (uint64_t(uvs) * 8 > size - at) return Ray1MapStage::Uvs;
+    at += size_t(uvs) * 8;
+    if (uint64_t(elements) * 8 > size - at) return Ray1MapStage::ElementHeaders;
+    std::vector<uint32_t> triangles(elements);
+    for (uint32_t i = 0; i < elements; ++i) triangles[i] = word(at + size_t(i) * 8);
+    at += size_t(elements) * 8;
+    uint64_t triangleBytes = 0;
+    for (uint32_t t : triangles) triangleBytes += uint64_t(t) * 16;
+    if (triangleBytes > size - at) return Ray1MapStage::Triangles;
+    at += size_t(triangleBytes);
+    if (at + 4 > size) return Ray1MapStage::StripFlag;
+    const uint32_t stripFlag = word(at);
+    at += 4;
+    if ((stripFlag & 1) != 0) {
+        for (uint32_t i = 0; i < elements; ++i) {
+            if (at + 8 > size) return Ray1MapStage::Strips;
+            const uint32_t stripCount = word(at + 4);
+            at += 8;
+            for (uint32_t k = 0; k < stripCount; ++k) {
+                if (at + 4 > size) return Ray1MapStage::Strips;
+                const uint32_t vertexCount = word(at) & 0x7FFFFFFFu;
+                at += 4;
+                if (uint64_t(vertexCount) * 4 > size - at) return Ray1MapStage::Strips;
+                at += size_t(vertexCount) * 4;
+            }
+        }
+    }
+    if (at + 4 > size) return Ray1MapStage::SpritesCount;
+    at += 4;
+    return at == size ? Ray1MapStage::Exact : Ray1MapStage::Trailing;
 }
 
 /* Remove `cutBytes` bytes at `cutAt`, zero the colour count and colour flag, and ask the plain parser. The three
@@ -746,6 +833,12 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                     }
                 }
                 if (asIs) ++row.colourNormalsPlainAsIs;
+                {
+                    const Ray1MapStage stage = walkRay1MapLayout(record);
+                    ++row.ray1Stage[static_cast<size_t>(stage)];
+                    if (colourCount > 0) ++row.ray1StageColour[static_cast<size_t>(stage)];
+                    if (stage == Ray1MapStage::Exact && colourFlagOf(record) != 0) ++row.ray1ExactWithColourFlag;
+                }
                 if (colourCount > 0) ++row.codeWords[le32At(record.data() + 36)];
                 if ((le32At(record.data() + 36) & 0xC0DE2002u) == 0xC0DE2002u) {
                     ++row.skinnedRecords;
@@ -1000,6 +1093,9 @@ struct Report {
     std::map<int64_t, uint64_t> colourMinusVerticesTotal;
     uint64_t colourPlacementAcceptedTotal[3] = {0, 0, 0};
     uint64_t colourAnyPlacementAcceptedTotal = 0;
+    uint64_t ray1StageTotal[static_cast<size_t>(Ray1MapStage::Count)] = {};
+    uint64_t ray1StageColourTotal[static_cast<size_t>(Ray1MapStage::Count)] = {};
+    uint64_t ray1ExactWithColourFlagTotal = 0;
     uint64_t skinnedRecordsTotal = 0;
     uint64_t skinnedUnskinnedTotal = 0;
     uint64_t skinnedPlainAcceptedTotal = 0;
@@ -1191,6 +1287,11 @@ struct Report {
         for (const auto& [difference, n] : row.colourMinusVertices) colourMinusVerticesTotal[difference] += n;
         for (size_t k = 0; k < 3; ++k) colourPlacementAcceptedTotal[k] += row.colourPlacementAccepted[k];
         colourAnyPlacementAcceptedTotal += row.colourAnyPlacementAccepted;
+        for (size_t k = 0; k < static_cast<size_t>(Ray1MapStage::Count); ++k) {
+            ray1StageTotal[k] += row.ray1Stage[k];
+            ray1StageColourTotal[k] += row.ray1StageColour[k];
+        }
+        ray1ExactWithColourFlagTotal += row.ray1ExactWithColourFlag;
         skinnedRecordsTotal += row.skinnedRecords;
         skinnedUnskinnedTotal += row.skinnedUnskinned;
         skinnedPlainAcceptedTotal += row.skinnedPlainAccepted;
@@ -1627,6 +1728,19 @@ struct Report {
                     for (size_t i = 0; i < order.size() && i < 6; ++i)
                         o << (i ? ", " : "") << "[\"" << std::hex << order[i].second << std::dec << "\", " << order[i].first << "]";
                     o << "],\n";
+                }
+                {
+                    const auto stageJson = [](const uint64_t* counts) {
+                        std::ostringstream t;
+                        t << "{";
+                        for (size_t k = 0; k < static_cast<size_t>(Ray1MapStage::Count); ++k)
+                            t << (k ? ", " : " ") << "\"" << kRay1MapStageNames[k] << "\": " << counts[k];
+                        t << " }";
+                        return t.str();
+                    };
+                    o << "  \"ray1map_layout\": { \"all_geometry_records\": " << stageJson(ray1StageTotal)
+                      << ", \"colour_records\": " << stageJson(ray1StageColourTotal)
+                      << ", \"exact_with_colour_flag\": " << ray1ExactWithColourFlagTotal << " },\n";
                 }
                 o << "  \"colour_placements\": { \"before_positions\": " << colourPlacementAcceptedTotal[0]
                   << ", \"between_normals_and_uvs\": " << colourPlacementAcceptedTotal[1]
@@ -2803,6 +2917,26 @@ int runSelfTest() {
             TmntPcGeometryDiagnostics asSkinnedDiag;
             std::string asSkinnedError;
             REQUIRE(!geometryReader.parse(skinned.data(), skinned.size(), asSkinned, asSkinnedDiag, asSkinnedError));
+        }
+        {
+            // Ray1Map's layout, built field by field: 3 vertices, normals absent, 3 colours, 3 UVs, one element of one
+            // triangle, no strips, the sprites count. It must end exactly at its end; one byte more must be trailing.
+            std::vector<uint8_t> layout;
+            auto lput32 = [&layout](uint32_t v) { for (int i = 0; i < 4; ++i) layout.push_back(uint8_t(v >> (8 * i))); };
+            auto lputF = [&lput32](float f) { uint32_t b; std::memcpy(&b, &f, 4); lput32(b); };
+            for (uint32_t w : {0u, 0u, 0u, 0u, 3u, 3u, 1u, 3u, 1u, 0u, 0u}) lput32(w);
+            for (int i = 0; i < 9; ++i) lputF(float(i % 3));
+            for (int i = 0; i < 3; ++i) lput32(0xFF102030u);
+            for (int i = 0; i < 6; ++i) lputF(0.5f);
+            lput32(1u);
+            lput32(0u);
+            for (uint16_t v : {0, 1, 2, 0, 1, 2}) { layout.push_back(uint8_t(v)); layout.push_back(0); }
+            lput32(0u);  // SmoothingGroup, the 16th byte of the triangle
+            lput32(0u);  // StripFlag
+            lput32(0u);  // SpritesElementsCount
+            REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Exact);
+            layout.push_back(0);
+            REQUIRE(walkRay1MapLayout(layout) == Ray1MapStage::Trailing);
         }
         REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader) == 1);
         REQUIRE(plainAfterCuttingColourAtNormals(coloured, geometryReader, 8) == 0);
