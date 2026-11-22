@@ -522,6 +522,18 @@ this:
     177 before the rule, split across `keys_ambiguous` 24, `unique_holder_without_that_record_type` 114 and
     `refusals_from_cache` 39). The count is a classification, not recovered geometry: `levels_assembled` stays
     **0** and `levels_grounded` stays **0**. The 15 levels in that bucket still have no geometry to draw.
+  * What other projects do with the same question. Ray1Map (`Assets/Scripts/Games/Jade/LOA/LOA_Loader.cs`,
+    `CreateFileDictionaries`) resolves a Jade key through one dictionary over every FAT and PAK entry,
+    `FileInfos[file.Key] = fileInfo`, so a repeated key takes the last entry and is never refused. pop-bf-lab
+    (`bf_lab/archives.py`, `bf_lab/level_scene.py`) keys its FAT the same way. This linker refuses an ambiguous key,
+    which is stricter than both. The refusal does not change the result here: each of the 24 keys that were
+    ambiguous before the non-geometry rule has no type-1 holder anywhere in the archive, so a last-wins choice
+    would land on a non-geometry record and be skipped. The GAO layout differs from pop-bf-lab by a consistent
+    4 bytes (its matrix at name+26 against name+30 here, its visual link at name+118 against name+122). That is a
+    Prince of Persia layout and was not adopted. The TMNT placement offset is the one that decodes with 0 refusals.
+  * The next question this points at: Ray1Map's `GeometricObject` admits PAG, CAM and STR as a visual, so the 15
+    levels may be object sets whose visual is a particle, camera or string rather than a level mesh. That is a
+    hypothesis for the next measurement, not a finding.
   * The probe ran, on data the phone itself produced rather than on a fixture. A single captured resource
     (`tmnt-bf-entry-13.bin`, 485 376 bytes, BIG v42 entry 13 as read off the device) is accepted by the shipped
     `TmntPcResourceDecoder` once its capture's own 4-byte stored-size prefix is skipped — that prefix is
