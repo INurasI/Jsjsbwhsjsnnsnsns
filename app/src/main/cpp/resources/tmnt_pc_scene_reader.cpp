@@ -66,11 +66,28 @@ PlacementRefusal readPlacement(const uint8_t* object, size_t objectBytes, uint32
     const size_t matrixOffset = static_cast<size_t>(nameBytes) + 30;
     const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
         ((flags & kGaoExtendedLinkFlag) ? 24 : 0);
+    const size_t typeOffset = matrixOffset + kGaoMatrixBytes;
     if (!checkedRange(matrixOffset, kGaoMatrixBytes, objectBytes) ||
+        !checkedRange(typeOffset, 4, objectBytes) ||
         !checkedRange(linkOffset, 8, objectBytes)) return PlacementRefusal::kUnreadable;
     for (size_t i = 0; i < 16; ++i) {
         matrix[i] = readLeFloat(object + matrixOffset + i * 4);
         if (!std::isfinite(matrix[i])) return PlacementRefusal::kNonFinite;
+    }
+    // Ray1Map's Jade_Matrix stores a rotation in the I/J/K columns, the per-axis scale in the homogeneous lane
+    // (Sx, Sy, Sz), and the translation in T with w = 1. Its TypeFlags say which parts are present; Scale is 1 << 3.
+    // The transform is T + R*(S*p), which is the same as scaling each rotation column by its axis before the affine
+    // check. Without the Scale flag the lane has to be zero, as before.
+    constexpr uint32_t kMatrixScaleFlag = 1u << 3;
+    const uint32_t matrixType = readLe32(object + typeOffset);
+    if (matrixType & kMatrixScaleFlag) {
+        const float sx = matrix[3], sy = matrix[7], sz = matrix[11];
+        for (size_t i = 0; i < 3; ++i) {
+            matrix[i] *= sx;
+            matrix[4 + i] *= sy;
+            matrix[8 + i] *= sz;
+        }
+        matrix[3] = matrix[7] = matrix[11] = 0.0f;
     }
     // The observed PC static placement is a column-major affine 3x4 matrix.
     // Some static GAOs serialize a zero in the unused final homogeneous lane;
