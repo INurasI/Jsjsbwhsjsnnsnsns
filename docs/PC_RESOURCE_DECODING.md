@@ -548,6 +548,12 @@ this:
     holds 952 entries: 748 `WOW` and 204 `WOL`. The 748 `WOW` names match, one for one, the 748 levels in
     `docs/artifacts/pc_big42_levels.json`. The repository has no licence file at its root, only `README.md`, so
     its list is read from the clone and not copied into this repository.
+  * What the 401 refused levels hold, measured on `docs/artifacts/pc_big42_levels.json` (`refused`). Of the 401,
+    17 contain any type-1 (GEO) record, 0 have a linked object and 0 render one. Their names are managers, GFX,
+    camera and visual-manager files, not level meshes. The 347 grounded levels hold 3,443,601 triangles, 343 of
+    them with a spawn. Ray1Map's `GRO_Type.PAG = 11` is `PAG_ParticleGeneratorObject`, so the 1,320 visual
+    links to type 11 are particle emitters and not level meshes. The static-geometry question is therefore
+    closed for this decoder. What remains open is gameplay, which the repository does not implement.
   * The probe ran, on data the phone itself produced rather than on a fixture. A single captured resource
     (`tmnt-bf-entry-13.bin`, 485 376 bytes, BIG v42 entry 13 as read off the device) is accepted by the shipped
     `TmntPcResourceDecoder` once its capture's own 4-byte stored-size prefix is skipped — that prefix is
