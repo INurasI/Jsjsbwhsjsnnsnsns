@@ -301,6 +301,7 @@ struct Row {
     bool linkAttempted = false;
     size_t externalRecordsResolved = 0;
     size_t externalRecordsRefused = 0;
+    size_t externalNonGeometryLinks = 0;
     uint64_t externalBytes = 0;
     // How far outside the observed 128 KiB envelope the resource actually reached. Reported, never judged:
     // the first walk of the real archive proved an absolute bound here is unfalsifiable guesswork, and two
@@ -1005,6 +1006,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.linkAttempted = external != nullptr;
     row.externalRecordsResolved = sceneStats.externalRecordsResolved;
     row.externalRecordsRefused = sceneStats.externalRecordsRefused;
+    row.externalNonGeometryLinks = sceneStats.externalNonGeometryLinks;
     row.externalBytes = sceneStats.externalBytes;
     row.fileEntries = sceneStats.fileEntries;
     row.version13Objects = sceneStats.version13Objects;
@@ -1227,6 +1229,7 @@ struct Report {
     uint32_t linkLevelsGrounded = 0;
     uint64_t linkRecordsResolved = 0;
     uint64_t linkRecordsRefused = 0;
+    uint64_t linkNonGeometryLinks = 0;  // visual links skipped because their key names only non-geometry records
     uint64_t linkBytes = 0;
     uint64_t linkResourcesRead = 0;
     uint64_t linkKeysAbsent = 0;
@@ -1304,6 +1307,7 @@ struct Report {
         ++linkLevelsAttempted;
         linkRecordsResolved += row.externalRecordsResolved;
         linkRecordsRefused += row.externalRecordsRefused;
+        linkNonGeometryLinks += row.externalNonGeometryLinks;
         linkBytes += row.externalBytes;
         linkResourcesRead += stats.resourcesRead;
         linkKeysAbsent += stats.missingIndexKey;
@@ -1592,6 +1596,7 @@ struct Report {
         o << "    \"levels_grounded\": " << linkLevelsGrounded << ",\n";
         o << "    \"records_resolved\": " << linkRecordsResolved << ",\n";
         o << "    \"records_refused\": " << linkRecordsRefused << ",\n";
+        o << "    \"non_geometry_links_skipped\": " << linkNonGeometryLinks << ",\n";
         o << "    \"external_decoded_bytes\": " << linkBytes << ",\n";
         o << "    \"external_resources_read\": " << linkResourcesRead << ",\n";
         o << "    \"keys_absent_from_archive\": " << linkKeysAbsent << ",\n";
@@ -2479,6 +2484,7 @@ void runLinkPass(TmntBig42Reader& reader, const TmntBig42Index& index, Report& r
 
     TmntBig42ResourceFetcher fetcher(reader, index, &recordKeys);
     TmntPcCrossResourceLinker linker(fetcher);
+    linker.setRecordTypes(&recordKeys);
     for (const Row& row : report.rows) {
         if (row.stage != "geometry" || !row.wowNamed) continue;
         if (row.refusalShape != kGeometryKeyAbsentHere) continue;
@@ -3024,14 +3030,17 @@ int runSelfTest() {
     REQUIRE(report.linkLevelsAssembled == 1);
     REQUIRE(report.linkLevelsGrounded == 1);
     REQUIRE(report.linkRecordsResolved == 2);
-    REQUIRE(report.linkRecordsRefused == 1);
+    // The key the refused link names is held only by a record that is not geometry (the fixture's holder lacks a
+    // type-1 record). Ray1Map's GeometricObject can name a PAG, CAM or STR, so the link is skipped and counted, not
+    // refused; the resolver is never asked for it.
+    REQUIRE(report.linkRecordsRefused == 0);
+    REQUIRE(report.linkNonGeometryLinks == 1);
     REQUIRE(report.linkBytes == 2ull * selfTestGeometryPayload().size());
-    REQUIRE(report.linkHolderLacksType == 1);
-    REQUIRE(report.linkTypeUnderAnotherKey == 1);
-    // the fixture's holder keeps exactly one geometry record, which is the case a rule could take without
-    // choosing; a real archive where this is smaller than the count above would need a selection rule first
-    REQUIRE(report.linkTypeUniqueInHolder == 1);
-    REQUIRE(report.linkResourcesRead == 3);
+    REQUIRE(report.linkHolderLacksType == 0);
+    REQUIRE(report.linkTypeUnderAnotherKey == 0);
+    REQUIRE(report.linkTypeUniqueInHolder == 0);
+    // The holder of the skipped link is not read any more: nothing about it needs a read to be decided.
+    REQUIRE(report.linkResourcesRead == 2);
     REQUIRE(report.linkKeysAbsent == 0);
     REQUIRE(report.linkKeysAmbiguous == 0);
     // neither of the resolver's two per-level caps bound anything on the fixture, which is the property the
@@ -3043,7 +3052,9 @@ int runSelfTest() {
                                              report.linkRefusalsFromCache + report.linkEmptyRecords);
     // the file-link candidate, measured per level: the first level recovers on the spot, the second is the
     // shape a rule that follows a link to a file rather than to a record would take
-    REQUIRE(report.linkLevelsRecoverableByFileLink == 1);
+    // the file-link candidate was the refused link to a non-geometry holder, which is now skipped and counted as such,
+    // so no level is left for a file-link rule to recover
+    REQUIRE(report.linkLevelsRecoverableByFileLink == 0);
     REQUIRE(report.linkMapKeys == 8); // 0x1009: the second GAO's own key joins the map too
     REQUIRE(report.linkMapAmbiguousKeys == 0);
     REQUIRE(report.linkMapRefusedResources == 4);

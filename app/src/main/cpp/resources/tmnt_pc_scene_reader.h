@@ -31,6 +31,18 @@ public:
      */
     virtual bool findRecord(uint32_t key, uint32_t type, std::vector<uint8_t>& payload,
                             std::string& error) = 0;
+
+    /**
+     * The types of the records the archive holds under `key`, when the implementation can say. A key held only by
+     * records of other types names a non-geometry object (a particle generator, a camera, a string), which the static
+     * geometry path does not draw; the reader tells that apart from a key that should have named geometry. The default
+     * answers nothing, which keeps the refusal.
+     */
+    virtual bool typesHeldBy(uint32_t key, std::vector<uint32_t>& types) {
+        (void)key;
+        types.clear();
+        return false;
+    }
 };
 
 struct TmntPcSceneDiagnostics {
@@ -159,6 +171,9 @@ struct TmntPcSceneDiagnostics {
     size_t geometryRecordsNamedHere = 0;
     size_t externalRecordsResolved = 0;
     size_t externalRecordsRefused = 0;
+    // Visual links whose geometry key is held in the archive only by non-geometry records. They are skipped and
+    // counted, not refused: the static path draws geometry, and these name something else.
+    size_t externalNonGeometryLinks = 0;
     size_t externalBytes = 0;
 };
 

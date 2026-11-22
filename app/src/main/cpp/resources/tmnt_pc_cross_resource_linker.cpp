@@ -35,6 +35,7 @@ void TmntPcRecordKeyMap::add(uint32_t key, size_t entryIndex) {
 void TmntPcRecordKeyMap::buildFromIndex(const TmntBig42Index& index) {
     entries_.clear();
     ambiguousKeys_ = 0;
+    types_.clear();
     for (size_t i = 0; i < index.entries.size(); ++i) {
         if (index.entries[i].key != 0) add(index.entries[i].key, i);
     }
@@ -62,11 +63,29 @@ size_t TmntPcRecordKeyMap::buildFromRecords(TmntBig42Reader& archive, const Tmnt
             continue;
         }
         for (const auto& record : records) {
-            if (record.key != 0) add(record.key, i);
+            if (record.key != 0) addRecord(record.key, i, record.type);
         }
     }
     error = read == 0 ? "no resource in this archive could be read for the key map" : std::string();
     return refused;
+}
+
+void TmntPcRecordKeyMap::addRecord(uint32_t key, size_t entryIndex, uint32_t type) {
+    add(key, entryIndex);
+    types_[key].insert(type);
+}
+
+const std::set<uint32_t>* TmntPcRecordKeyMap::typesOf(uint32_t key) const {
+    const auto found = types_.find(key);
+    return found == types_.end() ? nullptr : &found->second;
+}
+
+bool TmntPcCrossResourceLinker::typesHeldBy(uint32_t key, std::vector<uint32_t>& types) {
+    types.clear();
+    const std::set<uint32_t>* held = recordTypes_ == nullptr ? nullptr : recordTypes_->typesOf(key);
+    if (held == nullptr) return false;
+    types.assign(held->begin(), held->end());
+    return true;
 }
 
 bool TmntPcRecordKeyMap::find(uint32_t key, size_t& entryIndex, size_t& candidateCount) const {

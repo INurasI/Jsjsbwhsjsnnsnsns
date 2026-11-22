@@ -365,5 +365,27 @@ int main() {
         assert(linker.stats().resourcesRead == 1);
     }
 
+    {
+        // A key held by a PAG (type 11) and nothing else names a non-geometry object: the linker says which types the
+        // archive holds under it, and the scene reader skips such a link instead of refusing it. A key that also has
+        // a geometry record under it reports both types, so it is not skipped.
+        TmntPcRecordKeyMap types;
+        types.addRecord(0x9000, 0, 11);
+        types.addRecord(0x9001, 0, 11);
+        types.addRecord(0x9001, 1, kGeometryType);
+        assert(types.typesOf(0x9000) != nullptr);
+        assert(types.typesOf(0x9000)->size() == 1 && *types.typesOf(0x9000)->begin() == 11u);
+        assert(types.typesOf(0x9001) != nullptr && types.typesOf(0x9001)->count(kGeometryType) == 1);
+        assert(types.typesOf(0x9002) == nullptr);
+        FakeFetcher fetcher;
+        TmntPcCrossResourceLinker linker(fetcher);
+        std::vector<uint32_t> held;
+        assert(!linker.typesHeldBy(0x9000, held));  // no table attached: nothing is answered
+        linker.setRecordTypes(&types);
+        assert(linker.typesHeldBy(0x9000, held) && held.size() == 1 && held[0] == 11u);
+        assert(linker.typesHeldBy(0x9001, held) && held.size() == 2);
+        assert(!linker.typesHeldBy(0x9002, held) && held.empty());
+    }
+
     std::cout << "TMNT PC cross-resource linker tests passed\n";
 }

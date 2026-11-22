@@ -375,6 +375,13 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             } else if (external != nullptr) {
                 // Asked only when this resource cannot answer for itself, which is the measured shape of the
                 // 284 refusals: the key is not duplicated here, it is absent here.
+                std::vector<uint32_t> holderTypes;
+                if (external->typesHeldBy(geometryKey, holderTypes) && !holderTypes.empty() &&
+                    std::find(holderTypes.begin(), holderTypes.end(), TmntPcGeometryReader::kPayloadType) ==
+                        holderTypes.end()) {
+                    ++diagnostics.externalNonGeometryLinks;
+                    continue;
+                }
                 std::string externalError;
                 if (!external->findRecord(geometryKey, TmntPcGeometryReader::kPayloadType,
                                           externalGeometry, externalError) || externalGeometry.empty()) {

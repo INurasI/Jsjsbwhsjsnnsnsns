@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,12 @@ public:
     // the caller must report, because nothing in the archive chooses between the candidates.
     bool find(uint32_t key, size_t& entryIndex, size_t& candidateCount) const;
 
+    // Adds one record of `type` under `key`, held by resource `entryIndex`. The types are kept per key so a caller can
+    // ask what kinds of record a key names, which is the question a link to a non-geometry object raises.
+    void addRecord(uint32_t key, size_t entryIndex, uint32_t type);
+    // The distinct types of the records under `key` across the archive, or null when none were recorded for it.
+    const std::set<uint32_t>* typesOf(uint32_t key) const;
+
     size_t keyCount() const noexcept { return entries_.size(); }
     size_t ambiguousKeyCount() const noexcept { return ambiguousKeys_; }
 
@@ -59,6 +66,7 @@ private:
 
     std::map<uint32_t, std::vector<uint32_t>> entries_;
     size_t ambiguousKeys_ = 0;
+    std::map<uint32_t, std::set<uint32_t>> types_;
 };
 
 // The archive-backed fetcher: the key is resolved to a resource by the map when one is given, and by the
@@ -99,6 +107,11 @@ public:
     static constexpr uint64_t kMaxDecodedBytesPerLevel = 64ull * 1024 * 1024;
 
     explicit TmntPcCrossResourceLinker(TmntPcResourceFetcher& fetcher);
+
+    // The record-type table the link question is answered from. Without one, typesHeldBy answers nothing and the
+    // reader keeps the refusal it had before.
+    void setRecordTypes(const TmntPcRecordKeyMap* types) noexcept { recordTypes_ = types; }
+    bool typesHeldBy(uint32_t key, std::vector<uint32_t>& types) override;
 
     void beginLevel() noexcept;
     bool findRecord(uint32_t key, uint32_t type, std::vector<uint8_t>& payload,
@@ -145,6 +158,7 @@ private:
     const CachedResource* load(uint32_t key, std::string& error);
 
     TmntPcResourceFetcher& fetcher_;
+    const TmntPcRecordKeyMap* recordTypes_ = nullptr;
     std::map<uint32_t, CachedResource> cache_;
     Stats stats_;
 };
