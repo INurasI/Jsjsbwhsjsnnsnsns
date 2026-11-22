@@ -59,16 +59,18 @@ bool validName(const uint8_t* p, size_t bytes) {
     return true;
 }
 
-bool readPlacement(const uint8_t* object, size_t objectBytes, uint32_t nameBytes,
-                   uint32_t flags, float matrix[16]) {
+enum class PlacementRefusal { kNone, kUnreadable, kNonFinite, kNotAffine };
+
+PlacementRefusal readPlacement(const uint8_t* object, size_t objectBytes, uint32_t nameBytes,
+                                uint32_t flags, float matrix[16]) {
     const size_t matrixOffset = static_cast<size_t>(nameBytes) + 30;
     const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
         ((flags & kGaoExtendedLinkFlag) ? 24 : 0);
     if (!checkedRange(matrixOffset, kGaoMatrixBytes, objectBytes) ||
-        !checkedRange(linkOffset, 8, objectBytes)) return false;
+        !checkedRange(linkOffset, 8, objectBytes)) return PlacementRefusal::kUnreadable;
     for (size_t i = 0; i < 16; ++i) {
         matrix[i] = readLeFloat(object + matrixOffset + i * 4);
-        if (!std::isfinite(matrix[i])) return false;
+        if (!std::isfinite(matrix[i])) return PlacementRefusal::kNonFinite;
     }
     // The observed PC static placement is a column-major affine 3x4 matrix.
     // Some static GAOs serialize a zero in the unused final homogeneous lane;
@@ -78,8 +80,8 @@ bool readPlacement(const uint8_t* object, size_t objectBytes, uint32_t nameBytes
         std::fabs(matrix[7]) > kAffineTolerance ||
         std::fabs(matrix[11]) > kAffineTolerance ||
         (std::fabs(matrix[15]) > kAffineTolerance &&
-         std::fabs(matrix[15] - 1.0f) > kAffineTolerance)) return false;
-    return true;
+         std::fabs(matrix[15] - 1.0f) > kAffineTolerance)) return PlacementRefusal::kNotAffine;
+    return PlacementRefusal::kNone;
 }
 
 bool transformPoint(const float matrix[16], const float in[3], float out[3]) {
@@ -371,7 +373,12 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             const bool materialUniqueLocally = materialEntry != nullptr;
 
             float matrix[16]{};
-            if (!readPlacement(object, objectBytes, nameBytes, flags, matrix)) continue;
+            switch (readPlacement(object, objectBytes, nameBytes, flags, matrix)) {
+            case PlacementRefusal::kNone: break;
+            case PlacementRefusal::kUnreadable: ++diagnostics.placementUnreadable; continue;
+            case PlacementRefusal::kNonFinite: ++diagnostics.placementNonFinite; continue;
+            case PlacementRefusal::kNotAffine: ++diagnostics.placementNotAffine; continue;
+            }
             ++diagnostics.linkedObjects;
             if (!materialUniqueLocally && !namesNoMaterial) ++diagnostics.materialReferencesUnresolvedLocally;
             ObjMesh sourceMesh;

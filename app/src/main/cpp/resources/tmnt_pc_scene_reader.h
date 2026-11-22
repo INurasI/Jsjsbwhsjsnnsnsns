@@ -142,6 +142,12 @@ struct TmntPcSceneDiagnostics {
     // "no geometry record here" of which several had asked nothing at all.
     size_t gaoLinkBytesUnreadable = 0;
     size_t geometryKeyMissingHere = 0;
+    // A visual GAO whose placement matrix was refused, by the first check it failed. Counted because a refused
+    // placement is skipped without a word, which is how 26 levels with a resolved geometry key came out as refusals
+    // with no reason attached.
+    size_t placementUnreadable = 0;
+    size_t placementNonFinite = 0;
+    size_t placementNotAffine = 0;
     /// Type-1 records this stream holds, and how many of them at least one version-13 GAO names. A refused
     /// level whose unnamed count is non-zero is refusing a naming question inside its own resource, not a
     /// cross-resource one; the two need different fixes and the archive is the only witness.

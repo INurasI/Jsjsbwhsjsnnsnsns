@@ -285,6 +285,8 @@ struct Row {
     size_t gaoWithoutMaterialLink = 0;
     size_t gaoWithoutVisual = 0;
     size_t gaoLinkBytesUnreadable = 0;
+    size_t placementRefused = 0;  // visual GAOs whose placement matrix was refused, all three causes
+    size_t placementNotAffine = 0;
     size_t geometryKeyMissingHere = 0;
     // Type-1 records this resource holds, and how many of them a version-13 GAO names. These two settle the
     // question the cross-resource counters cannot: whether a refused level is missing geometry *bytes* or
@@ -396,6 +398,8 @@ std::string rowJson(const Row& row) {
       << ", \"gao_without_material_link\": " << row.gaoWithoutMaterialLink
       << ", \"gao_without_visual\": " << row.gaoWithoutVisual
       << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
+      << ", \"placement_refused\": " << row.placementRefused
+      << ", \"placement_not_affine\": " << row.placementNotAffine
       << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
       << ", \"external_records_resolved\": " << row.externalRecordsResolved
       << ", \"external_bytes\": " << row.externalBytes
@@ -1013,7 +1017,10 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
                                    ? kGeometryKeyAbsentHere
                                    : sceneStats.gaoWithoutGeometryLink == sceneStats.visualObjects
                                        ? "visual GAOs whose geometry link is empty"
-                                       : "visual GAOs whose placement or geometry was rejected here")
+                                       : sceneStats.placementNotAffine > 0 || sceneStats.placementUnreadable > 0 ||
+                                                 sceneStats.placementNonFinite > 0
+                                           ? "visual GAOs whose placement matrix is refused"
+                                           : "visual GAOs whose geometry was rejected here")
                           :                                    "linked objects, no triangle inside the bounds";
     }
     row.linkedObjects = sceneStats.linkedObjects;
@@ -1022,6 +1029,8 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.gaoWithoutMaterialLink = sceneStats.gaoWithoutMaterialLink;
     row.gaoWithoutVisual = sceneStats.gaoWithoutVisual;
     row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
+    row.placementRefused = sceneStats.placementUnreadable + sceneStats.placementNonFinite + sceneStats.placementNotAffine;
+    row.placementNotAffine = sceneStats.placementNotAffine;
     row.geometryKeyMissingHere = sceneStats.geometryKeyMissingHere;
     row.geometryRecordsHere = sceneStats.geometryRecordsHere;
     row.geometryRecordsNamedHere = sceneStats.geometryRecordsNamedHere;
@@ -1248,6 +1257,9 @@ struct Report {
     std::map<std::string, uint64_t> gaoUnresolvedHolderTypes;  // "visual|" or "no_visual|" then the record type
     std::map<std::string, uint64_t> gaoUnresolvedGroVersion;
     std::map<size_t, uint64_t> gaoUnresolvedHolderLinks;  // 3 stands for three or more
+    // Per unresolved link, the set of holder record types it names, so "this link points at a PAG and never at
+    // geometry" is a countable fact rather than a sum over holders.
+    std::map<std::string, uint64_t> gaoUnresolvedLinkTypeSets;
     std::map<std::string, uint64_t> gaoUnresolvedRefs;    // keys named by those holders: geometry, other record, absent
     // Every link class again, split by whether the GAO has a visual: Ray1Map reads a GeometricObject only when the
     // object has both BaseObject (0x1000) and Visu (0x4000) identity flags.
@@ -1631,6 +1643,14 @@ struct Report {
                 bool first = true;
                 for (const auto& [pair, n] : gaoUnresolvedGroVersion) {
                     o << (first ? "" : ", ") << "\"" << pair << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "}, \"link_type_sets\": {";
+            {
+                bool first = true;
+                for (const auto& [set, n] : gaoUnresolvedLinkTypeSets) {
+                    o << (first ? "" : ", ") << "\"" << set << "\": " << n;
                     first = false;
                 }
             }
@@ -2203,6 +2223,8 @@ struct Report {
               << ", \"geometry_records_named_here\": " << row.geometryRecordsNamedHere
               << ", \"gao_without_geometry_link\": " << row.gaoWithoutGeometryLink
               << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
+      << ", \"placement_refused\": " << row.placementRefused
+      << ", \"placement_not_affine\": " << row.placementNotAffine
               << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
               // The two counts that say how far a refused level got *after* a link resolved: a level with
               // named records and no linked object lost them at placement, and one with linked objects and no
@@ -2410,6 +2432,13 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                         const auto sigs = holderSignatures.find(linkKey);
                         if (sigs != holderSignatures.end()) {
                             ++report.gaoUnresolvedHolderLinks[std::min<size_t>(sigs->second.size(), 3)];
+                            {
+                                std::set<std::string> typeNames;
+                                for (const Holder& holder : sigs->second) typeNames.insert(std::to_string(holder.type));
+                                std::string joined;
+                                for (const auto& name : typeNames) joined += (joined.empty() ? "" : "+") + name;
+                                ++report.gaoUnresolvedLinkTypeSets[(visual ? "visual|" : "no_visual|") + joined];
+                            }
                             for (const Holder& holder : sigs->second) {
                                 ++report.gaoUnresolvedHolderTypes[(visual ? "visual|" : "no_visual|") + std::to_string(holder.type)];
                                 ++report.gaoUnresolvedGroVersion[std::to_string(holder.word0) + "/" + std::to_string(holder.word1)];
