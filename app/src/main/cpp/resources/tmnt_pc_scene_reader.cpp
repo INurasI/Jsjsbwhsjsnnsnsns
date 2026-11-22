@@ -308,6 +308,7 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
                 ++diagnostics.gaoWithoutVisual;
                 continue;
             }
+            ++diagnostics.visualObjects;
 
             const size_t linkOffset = static_cast<size_t>(nameBytes) + 122 +
                 ((flags & kGaoExtendedLinkFlag) ? 24 : 0);

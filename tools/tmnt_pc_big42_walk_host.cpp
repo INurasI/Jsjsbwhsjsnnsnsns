@@ -1007,15 +1007,13 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     if (!geometryOk) {
         row.refusalShape = sceneStats.fileEntries == 0     ? "no FileEntry chain in the decoded stream"
                           : sceneStats.version13Objects == 0 ? "FileEntry chain without a version-13 GAO"
+                          : sceneStats.visualObjects == 0 ? "version-13 GAOs without a visual: nothing to draw"
                           : sceneStats.linkedObjects == 0
                             ? (sceneStats.geometryKeyMissingHere > 0
                                    ? kGeometryKeyAbsentHere
-                                   : sceneStats.gaoWithoutGeometryLink +
-                                                 sceneStats.gaoWithoutMaterialLink +
-                                                 sceneStats.gaoWithoutVisual ==
-                                             sceneStats.version13Objects
-                                       ? "version-13 GAOs whose links name no resource at all"
-                                       : "version-13 GAOs whose records are too short to name a link")
+                                   : sceneStats.gaoWithoutGeometryLink == sceneStats.visualObjects
+                                       ? "visual GAOs whose geometry link is empty"
+                                       : "visual GAOs whose placement or geometry was rejected here")
                           :                                    "linked objects, no triangle inside the bounds";
     }
     row.linkedObjects = sceneStats.linkedObjects;

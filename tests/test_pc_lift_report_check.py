@@ -541,7 +541,7 @@ class InvariantTests(unittest.TestCase):
                 "FileEntry chain without a version-13 GAO": {
                     "levels": 3, "gao_records": 0, "gao_records_version13": 0, "record_types": {},
                     "gao_versions": {}},
-                "version-13 GAOs whose links name no resource at all": {
+                "visual GAOs whose geometry link is empty": {
                     "levels": 2, "gao_records": 6, "gao_records_version13": 6, "record_types": {"1": 4},
                     "gao_versions": {"13": 6}},
             }}
@@ -572,7 +572,7 @@ class InvariantTests(unittest.TestCase):
 
     def test_a_gao_version_count_cannot_exceed_its_gao_count(self):
         _, seen = self.naming_block(lambda d: d["refused_record_types"]["shapes"][
-            "version-13 GAOs whose links name no resource at all"].update({"gao_records_version13": 9}))
+            "visual GAOs whose geometry link is empty"].update({"gao_records_version13": 9}))
         self.assertTrue(any("more version-13 GAO records" in s for s in seen), seen)
 
     def palette_block(self, mutate=None):

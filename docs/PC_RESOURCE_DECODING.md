@@ -582,7 +582,7 @@ this:
 
   What is *not* claimed: the app's level-load path does not attach the resolver — and the archive run says
   that is where it stays: re-attempting the 53 refused levels whose geometry key has no record in their own
-  resource, the resolver recovers 0 of the 53 it re-attempts (`cross_resource.levels_assembled`, recomputable),
+  resource, the resolver recovers 0 of the 52 it re-attempts (`cross_resource.levels_assembled`, recomputable),
   with no key resolving to a foreign record anywhere in the pass. Attaching it would ship a full-archive scan
   per level load for a measured return of nothing, so the resolver stays a tool-side instrument and the parity
   question is closed by that number, not by argument. The 180 (no version-13
