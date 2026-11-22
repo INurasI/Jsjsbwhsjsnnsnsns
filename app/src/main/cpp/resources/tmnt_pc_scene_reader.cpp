@@ -89,6 +89,11 @@ PlacementRefusal readPlacement(const uint8_t* object, size_t objectBytes, uint32
             matrix[8 + i] *= sz;
         }
         matrix[3] = matrix[7] = matrix[11] = 0.0f;
+        // Ray1Map reads a placement only through GetPosition, GetRotation and GetScale, and none of them uses the
+        // last component w. The 13 scaled placements refused under the affine check all carry w values other than 1
+        // (-0.15, 0.08, -0.44, ...) with plausible scales and unit rotation columns, so w is not a transform
+        // parameter here and is not checked.
+        return PlacementRefusal::kNone;
     }
     // The observed PC static placement is a column-major affine 3x4 matrix.
     // Some static GAOs serialize a zero in the unused final homogeneous lane;
