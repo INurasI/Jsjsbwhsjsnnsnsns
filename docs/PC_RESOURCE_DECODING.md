@@ -534,6 +534,20 @@ this:
   * The next question this points at: Ray1Map's `GeometricObject` admits PAG, CAM and STR as a visual, so the 15
     levels may be object sets whose visual is a particle, camera or string rather than a level mesh. That is a
     hypothesis for the next measurement, not a finding.
+  * Version 12 against version 13, measured on the real archive (CI `pc_real_archive`, run 45017504322, artifact
+    `docs/artifacts/pc_big42_walk_host.json`, key `gao_version12_census`). The reader refuses a level whose GAOs are
+    all version 12 (180 levels hold 11 such GAOs, none version 13). The census asks whether a version-12 GAO's
+    visual link, read at the version-13 offset, names a geometry record. Of the 98 named version-12 GAOs in the
+    archive, none names a geometry record at that offset. Seven carry the visual flag (5 absent from the archive,
+    2 with no geometry record); 91 do not (72 absent, 18 with no geometry record, 1 link outside the object). The
+    census draws nothing and changes no classification. Read against the same offset, the version gate is not
+    what hides these levels' geometry, and the 0 `levels_assembled` stays as measured.
+  * Ray1Map's Jade code, read on its `master` at commit `a619c0d` (not run). `OBJ_GameObject_Visual` reads the
+    version-13 block only inside `if (!Loader.IsBinaryData)`, so a binary TMNT archive does not read it. The FAT
+    entry is an 8-byte record, with the offset at +0 and the key at +4 (`BIG_FatFile.cs`). Its `LevelInfo` list
+    holds 952 entries: 748 `WOW` and 204 `WOL`. The 748 `WOW` names match, one for one, the 748 levels in
+    `docs/artifacts/pc_big42_levels.json`. The repository has no licence file at its root, only `README.md`, so
+    its list is read from the clone and not copied into this repository.
   * The probe ran, on data the phone itself produced rather than on a fixture. A single captured resource
     (`tmnt-bf-entry-13.bin`, 485 376 bytes, BIG v42 entry 13 as read off the device) is accepted by the shipped
     `TmntPcResourceDecoder` once its capture's own 4-byte stored-size prefix is skipped — that prefix is
