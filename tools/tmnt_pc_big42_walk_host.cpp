@@ -1270,6 +1270,8 @@ struct Report {
     // Every link class again, split by whether the GAO has a visual: Ray1Map reads a GeometricObject only when the
     // object has both BaseObject (0x1000) and Visu (0x4000) identity flags.
     std::map<std::string, uint64_t> gaoLinkKeyTypesByVisual;
+    uint64_t gaoVersion12Objects = 0;  // census only: version-12 named GAOs, not read by the level classification
+    std::map<std::string, uint64_t> gaoVersion12LinkKeyTypesByVisual;
     uint64_t fileKeyLevels = 0;
     uint64_t fileKeyNamed = 0;
     uint64_t fileKeyIndexKeys = 0;
@@ -1689,6 +1691,15 @@ struct Report {
                 }
             }
             o << "},\n";
+            o << "  \"gao_version12_census\": {\"objects\": " << gaoVersion12Objects << ", \"link_key_types_by_visual\": {";
+            {
+                bool first = true;
+                for (const auto& [kind, n] : gaoVersion12LinkKeyTypesByVisual) {
+                    o << (first ? "" : ", ") << "\"" << kind << "\": " << n;
+                    first = false;
+                }
+            }
+            o << "}},\n";
             o << "  \"gao_link_key_types\": {";
             bool firstKind = true;
             for (const auto& [kind, n] : gaoLinkKeyTypes) {
@@ -2413,10 +2424,34 @@ void gaoKeyScan(TmntBig42Reader& reader, const TmntBig42Index& index, Report& re
                 continue;
             const uint8_t* object = decoded.data() + record.payloadOffset;
             const size_t size = record.payloadSize;
-            if (le32At(object + 4) != 13) continue;
+            const uint32_t gaoVersion = le32At(object + 4);
+            if (gaoVersion != 12 && gaoVersion != 13) continue;
             const uint32_t flags = le32At(object + 12);
             const uint32_t nameBytes = le32At(object + 16);
             if (nameBytes == 0 || 20ull + nameBytes > size) continue;
+            if (gaoVersion == 12) {
+                // Census only: is the visual link of a version-12 GAO a key that some geometry record carries,
+                // under the offset the version-13 reader uses? Nothing is drawn from it, and the level
+                // classification does not read this table.
+                ++report.gaoVersion12Objects;
+                const bool v12Visual = (flags & 0x4000u) != 0;
+                const size_t v12At = size_t(nameBytes) + 122 + ((flags & 0x00080000u) ? 24 : 0);
+                const std::string prefix = v12Visual ? "visual|" : "no_visual|";
+                if (v12At + 4 > size) {
+                    ++report.gaoVersion12LinkKeyTypesByVisual[prefix + "link_outside_object"];
+                    continue;
+                }
+                const uint32_t v12Key = le32At(object + v12At);
+                const auto v12Geo = geometryKeyCount.find(v12Key);
+                const auto v12Any = anyKeyCount.find(v12Key);
+                const uint32_t v12GeoCount = v12Geo == geometryKeyCount.end() ? 0 : v12Geo->second;
+                const uint32_t v12AnyCount = v12Any == anyKeyCount.end() ? 0 : v12Any->second;
+                const std::string kind = v12AnyCount == 0 ? std::string("absent_from_archive")
+                    : v12GeoCount == 0 ? std::string("no_geometry_record")
+                    : "geometry_" + std::to_string(v12GeoCount);
+                ++report.gaoVersion12LinkKeyTypesByVisual[prefix + kind];
+                continue;
+            }
             const bool extended = (flags & 0x00080000u) != 0;
             ++report.gaoScanObjects;
             const size_t existing = size_t(nameBytes) + 122 + (extended ? 24 : 0);
