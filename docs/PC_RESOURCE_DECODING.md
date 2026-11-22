@@ -581,8 +581,8 @@ this:
     (`tools/pc_lift_report_check.py`), so an index and a report from different archives cannot both stand.
 
   What is *not* claimed: the app's level-load path does not attach the resolver — and the archive run says
-  that is where it stays: re-attempting the 35 refused levels whose geometry key has no record in their own
-  resource, the resolver recovers 0 of the 35 it re-attempts (`cross_resource.levels_assembled`, recomputable),
+  that is where it stays: re-attempting the 15 refused levels whose geometry key has no record in their own
+  resource, the resolver recovers 0 of the 15 it re-attempts (`cross_resource.levels_assembled`, recomputable),
   with no key resolving to a foreign record anywhere in the pass. Attaching it would ship a full-archive scan
   per level load for a measured return of nothing, so the resolver stays a tool-side instrument and the parity
   question is closed by that number, not by argument. The 180 (no version-13
@@ -592,7 +592,7 @@ this:
 * **The comparison and the palette measurement** (introduced at schema 7, second block). The walk now also aggregates the
   grounded population's record types and GAO versions, so "no level hides its geometry under a record type the
   assembler has never been shown" is answered by two histograms beside each other rather than by the refused
-  one alone — and the answer is now measured rather than inferred: the grounded rows hold 13,170 type-1 records against 65 across the whole refused population, and the type keys refused resources do carry (0, 4, 5, 52,
+  one alone — and the answer is now measured rather than inferred: the grounded rows hold 13,217 type-1 records against 18 across the whole refused population, and the type keys refused resources do carry (0, 4, 5, 52,
   56, 60, 64, …) all appear in grounded resources too. No record type is abundant in refused rows and absent
   from grounded ones, so "some other type hides level geometry here" has no byte behind it, and version-12 GAOs
   turn up inside working levels as well (80 of them), which closes the other half: v12 records are not a level
@@ -600,8 +600,8 @@ this:
   `palette_channels` measures the palettes the scene reader retained for the levels that *do*
   assemble: per-channel counts of zero and `0xFF` bytes, per-channel means, how many retained candidates have
   exactly one constant channel and at which position — the fact that settles which of the four diagnostic
-  byte orders the GLES path keeps: of 1173 retained candidates, 1141 have a palette filling the reader's
-  1024-byte array, and of those 806 have exactly one constant channel and it is at byte 3, which is 0xFF in 87.9% of the measured entries at mean 238. Alpha-last is the archive's own statement, so ARGB and ABGR are
+  byte orders the GLES path keeps: of 1203 retained candidates, 1171 have a palette filling the reader's
+  1024-byte array, and of those 823 have exactly one constant channel and it is at byte 3, which is 0xFF in 87.8% of the measured entries at mean 238. Alpha-last is the archive's own statement, so ARGB and ABGR are
   out of the on-device cycle entirely (`g_paletteChannelMode ^= 1` in `tmnt_jni.cpp`, and the mode button now
   offers RGBA/BGRA only); whether byte 0 is R or B is *not* settled by this measurement — the per-channel means
   97.4/107/113 are colorimetry, not order, and 298 palettes have no single constant channel at all — so the
