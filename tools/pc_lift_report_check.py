@@ -407,7 +407,10 @@ def check_walk_host(r, fail):
     # are checked here: a run that measured nothing and a run that broke its own budget look the same apart.
     if link and r.get("schema", 1) >= 4:
         attempted = link.get("levels_attempted", 0)
-        resolved = link.get("records_resolved", 0) + link.get("records_refused", 0)
+        # A link whose key names only non-geometry records is not asked of the resolver's geometry path: it is
+        # skipped and counted, so it is part of what the pass reached.
+        resolved = (link.get("records_resolved", 0) + link.get("records_refused", 0) +
+                    link.get("non_geometry_links_skipped", 0))
         if resolved < attempted:
             fail(f"{attempted} refused levels were re-walked against the archive's key map but only {resolved} "
                  "links were asked of the resolver: a level in that bucket has an unresolved link by "
@@ -427,7 +430,8 @@ def check_walk_host(r, fail):
                  "holders, wrong type in the one holder, cached refusal, empty record): a refused link that no "
                  "class claims is the report saying the resolver failed without knowing why")
         accounted = (link.get("records_resolved", 0) + link.get("keys_ambiguous", 0) +
-                     link.get("unique_holder_without_that_record_type", 0))
+                     link.get("unique_holder_without_that_record_type", 0) +
+                     link.get("non_geometry_links_skipped", 0))
         if link.get("levels_attempted", 0) and accounted < link["levels_attempted"]:
             fail(f"{link['levels_attempted']} levels were re-walked but only {accounted} links are accounted "
                  "for by resolved, ambiguous-or-missing-record and wrong-type refusals: every level in that "

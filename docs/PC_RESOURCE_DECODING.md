@@ -515,6 +515,13 @@ this:
   been shown to carry. That is a question for a probe that dumps one of the 8 levels' holding resources and
   lists its records — what order, what counts, whether one is flagged — not for another counter, and until it
   answers, the resolver stays unattached and coverage stays 269 of 748.
+  * The non-geometry rule (`e3e5940`). A visual link whose geometry key is held in the archive only by records of
+    other types is not a refusal. Ray1Map's `GeometricObject` allows PAG, CAM, STR and other objects under a visual,
+    so such a link names an object the static geometry path does not draw. The walk-host now counts those links in
+    `cross_resource.non_geometry_links_skipped`: **177** on the real archive, where `records_refused` is **0** (it was
+    177 before the rule, split across `keys_ambiguous` 24, `unique_holder_without_that_record_type` 114 and
+    `refusals_from_cache` 39). The count is a classification, not recovered geometry: `levels_assembled` stays
+    **0** and `levels_grounded` stays **0**. The 15 levels in that bucket still have no geometry to draw.
   * The probe ran, on data the phone itself produced rather than on a fixture. A single captured resource
     (`tmnt-bf-entry-13.bin`, 485 376 bytes, BIG v42 entry 13 as read off the device) is accepted by the shipped
     `TmntPcResourceDecoder` once its capture's own 4-byte stored-size prefix is skipped — that prefix is
