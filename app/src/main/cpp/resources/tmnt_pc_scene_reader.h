@@ -148,6 +148,10 @@ struct TmntPcSceneDiagnostics {
     size_t placementUnreadable = 0;
     size_t placementNonFinite = 0;
     size_t placementNotAffine = 0;
+    // The first refused placement of this resource, written out in full: its flags, the matrix Type word, the
+    // homogeneous lane and the rotation column lengths. One sample, because the question it answers is what the
+    // refused matrices have in common, not how many there are.
+    std::string firstPlacementRefusal;
     /// Type-1 records this stream holds, and how many of them at least one version-13 GAO names. A refused
     /// level whose unnamed count is non-zero is refusing a naming question inside its own resource, not a
     /// cross-resource one; the two need different fixes and the archive is the only witness.

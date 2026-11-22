@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -390,11 +391,27 @@ bool TmntPcSceneReader::decodeStaticGeometry(const uint8_t* decodedEntries,
             const bool materialUniqueLocally = materialEntry != nullptr;
 
             float matrix[16]{};
-            switch (readPlacement(object, objectBytes, nameBytes, flags, matrix)) {
-            case PlacementRefusal::kNone: break;
-            case PlacementRefusal::kUnreadable: ++diagnostics.placementUnreadable; continue;
-            case PlacementRefusal::kNonFinite: ++diagnostics.placementNonFinite; continue;
-            case PlacementRefusal::kNotAffine: ++diagnostics.placementNotAffine; continue;
+            const PlacementRefusal placement = readPlacement(object, objectBytes, nameBytes, flags, matrix);
+            if (placement != PlacementRefusal::kNone) {
+                if (placement == PlacementRefusal::kUnreadable) ++diagnostics.placementUnreadable;
+                else if (placement == PlacementRefusal::kNonFinite) ++diagnostics.placementNonFinite;
+                else ++diagnostics.placementNotAffine;
+                if (diagnostics.firstPlacementRefusal.empty() && placement == PlacementRefusal::kNotAffine) {
+                    // The raw lane and columns, read again so the sample is the bytes and not the folded matrix.
+                    const size_t mo = static_cast<size_t>(nameBytes) + 30;
+                    const uint32_t rawType = objectBytes >= mo + kGaoMatrixBytes + 4 ? readLe32(object + mo + 64) : 0;
+                    float raw[16]{};
+                    for (size_t i = 0; i < 16 && mo + i * 4 + 4 <= objectBytes; ++i) raw[i] = readLeFloat(object + mo + i * 4);
+                    char text[256];
+                    std::snprintf(text, sizeof text,
+                        "flags=0x%08x nameBytes=%u type=0x%08x lanes=(%g,%g,%g) w=%g |I|=%g |J|=%g |K|=%g",
+                        flags, nameBytes, rawType, raw[3], raw[7], raw[11], raw[15],
+                        std::sqrt(raw[0]*raw[0]+raw[1]*raw[1]+raw[2]*raw[2]),
+                        std::sqrt(raw[4]*raw[4]+raw[5]*raw[5]+raw[6]*raw[6]),
+                        std::sqrt(raw[8]*raw[8]+raw[9]*raw[9]+raw[10]*raw[10]));
+                    diagnostics.firstPlacementRefusal = text;
+                }
+                continue;
             }
             ++diagnostics.linkedObjects;
             if (!materialUniqueLocally && !namesNoMaterial) ++diagnostics.materialReferencesUnresolvedLocally;

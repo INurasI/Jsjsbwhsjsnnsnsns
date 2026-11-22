@@ -287,6 +287,7 @@ struct Row {
     size_t gaoLinkBytesUnreadable = 0;
     size_t placementRefused = 0;  // visual GAOs whose placement matrix was refused, all three causes
     size_t placementNotAffine = 0;
+    std::string placementSample;  // the first refused matrix, written out (see the scene reader)
     size_t geometryKeyMissingHere = 0;
     // Type-1 records this resource holds, and how many of them a version-13 GAO names. These two settle the
     // question the cross-resource counters cannot: whether a refused level is missing geometry *bytes* or
@@ -400,6 +401,7 @@ std::string rowJson(const Row& row) {
       << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
       << ", \"placement_refused\": " << row.placementRefused
       << ", \"placement_not_affine\": " << row.placementNotAffine
+      << ", \"placement_sample\": \"" << row.placementSample << "\""
       << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
       << ", \"external_records_resolved\": " << row.externalRecordsResolved
       << ", \"external_bytes\": " << row.externalBytes
@@ -1031,6 +1033,7 @@ Row measureOne(TmntBig42Reader& reader, const TmntBig42Entry& entry,
     row.gaoLinkBytesUnreadable = sceneStats.gaoLinkBytesUnreadable;
     row.placementRefused = sceneStats.placementUnreadable + sceneStats.placementNonFinite + sceneStats.placementNotAffine;
     row.placementNotAffine = sceneStats.placementNotAffine;
+    row.placementSample = sceneStats.firstPlacementRefusal;
     row.geometryKeyMissingHere = sceneStats.geometryKeyMissingHere;
     row.geometryRecordsHere = sceneStats.geometryRecordsHere;
     row.geometryRecordsNamedHere = sceneStats.geometryRecordsNamedHere;
@@ -2225,6 +2228,7 @@ struct Report {
               << ", \"gao_link_bytes_unreadable\": " << row.gaoLinkBytesUnreadable
       << ", \"placement_refused\": " << row.placementRefused
       << ", \"placement_not_affine\": " << row.placementNotAffine
+      << ", \"placement_sample\": \"" << row.placementSample << "\""
               << ", \"geometry_key_missing_here\": " << row.geometryKeyMissingHere
               // The two counts that say how far a refused level got *after* a link resolved: a level with
               // named records and no linked object lost them at placement, and one with linked objects and no
