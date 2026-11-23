@@ -101,9 +101,11 @@ bool TmntPcGeometryReader::parse(const uint8_t* data, size_t size, ObjMesh& out,
 /* Ray1Map's Montreal record layout, read in the order GEO_GeometricObject serializes it and accepted only when the
  * walk ends exactly at the record's end (optionally followed by the optimized PC object, see above). The header
  * words are: vertex count at 16, colour count at 20, colour flag at 24, UV count at 28, element count at 32 and the
- * code word at 36. A code with the 0xC0DE2002 bits set carries a skinning ponderation before the normal flag at 40;
- * this reader reads the bind-pose geometry and skips the weights. Strips (strip flag bit 0) are refused rather than
- * guessed at: their layout is not read here. */
+ * code word at 36. A code with the 0xC0DE2002 bits set carries a skinning ponderation before the normal flag at 40.
+ * Each list is one bone: bone i16, weight count u16, a 68-byte bind matrix, then one u32 per weight with the vertex
+ * index in the low 16 bits and the upper 16 bits of a float32 weight in the high half (the layout the ponderation
+ * probe measured on 139 records). The weights are kept per expanded vertex when every drawn vertex has one. Strips
+ * (strip flag bit 0) are refused rather than guessed at: their layout is not read here. */
 bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& out,
                                      TmntPcGeometryDiagnostics& diagnostics,
                                      std::string& error, bool allowColorSection) const {
@@ -162,16 +164,38 @@ bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& 
     }
 
     size_t at = 40;
-    if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
+    struct Influence {
+        uint16_t bone;
+        float weight;
+    };
+    const bool ponderated = (code & 0xC0DE2002u) == 0xC0DE2002u;
+    std::vector<std::vector<Influence>> influences;
+    if (ponderated) {
         if (at + 4 > size) return refuse("truncated PC geometry ponderation");
         const uint16_t lists = readLe16(data + at + 2);
         at += 4;
+        influences.assign(vertexCount, {});
         for (uint16_t i = 0; i < lists; ++i) {
             if (at + 4 + 68 > size) return refuse("truncated PC geometry ponderation");
+            const uint16_t bone = readLe16(data + at);
             const uint16_t weights = readLe16(data + at + 2);
             at += 4 + 68;
             if (size_t(weights) * 4 > size - at) return refuse("truncated PC geometry ponderation");
+            for (uint16_t w = 0; w < weights; ++w) {
+                const uint32_t raw = readLe32(data + at + size_t(w) * 4);
+                const uint32_t vertex = raw & 0xFFFFu;
+                const uint32_t floatBits = raw & 0xFFFF0000u;
+                float weight = 0.0f;
+                std::memcpy(&weight, &floatBits, sizeof(weight));
+                if (vertex >= vertexCount) return refuse("PC geometry ponderation vertex is out of range");
+                if (!std::isfinite(weight) || weight < 0.0f)
+                    return refuse("PC geometry ponderation weight is not a non-negative number");
+                influences[vertex].push_back({bone, weight});
+            }
             at += size_t(weights) * 4;
+        }
+        for (const auto& vertexInfluences : influences) {
+            if (vertexInfluences.size() > 4) return refuse("PC geometry vertex has more than four bone influences");
         }
     }
     if (at + 4 > size) return refuse("PC geometry normal flag is missing");
@@ -261,6 +285,15 @@ bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& 
         }
 
         out.vertices.reserve(size_t(totalTriangles) * 3 * 6);
+        // Per expanded vertex, the four slots of the skin. A drawn vertex with no positive weight leaves the skin
+        // unset rather than inventing a bone for it.
+        std::vector<std::array<uint16_t, 4>> cornerBones;
+        std::vector<std::array<float, 4>> cornerWeights;
+        bool skinComplete = ponderated;
+        if (ponderated) {
+            cornerBones.reserve(size_t(totalTriangles) * 3);
+            cornerWeights.reserve(size_t(totalTriangles) * 3);
+        }
         if (uvCount != 0) out.textureCoordinates.reserve(size_t(totalTriangles) * 3);
         if (hasColours) out.colors.reserve(size_t(totalTriangles) * 3);
         size_t triangleAt = trianglesAt;
@@ -290,11 +323,29 @@ bool TmntPcGeometryReader::parseInto(const uint8_t* data, size_t size, ObjMesh& 
                                         {p[0], p[1], p[2], normal[0], normal[1], normal[2]});
                     if (uvCount != 0) out.textureCoordinates.push_back(uvs[ti[corner]]);
                     if (hasColours) out.colors.push_back(colours[vi[corner]]);
+                    if (ponderated) {
+                        std::array<uint16_t, 4> bones{};
+                        std::array<float, 4> weights{};
+                        size_t slot = 0;
+                        for (const auto& influence : influences[vi[corner]]) {
+                            if (influence.weight <= 0.0f) continue;
+                            bones[slot] = influence.bone;
+                            weights[slot] = influence.weight;
+                            ++slot;
+                        }
+                        if (slot == 0) skinComplete = false;
+                        cornerBones.push_back(bones);
+                        cornerWeights.push_back(weights);
+                    }
                     includeBounds(out, p.data(), out.vertices.size() == 6);
                 }
             }
             out.geometryGroups.push_back({firstTriangle, triangleCounts[e], static_cast<int32_t>(materialIds[e])});
             firstTriangle += triangleCounts[e];
+        }
+        if (ponderated && skinComplete) {
+            out.boneIndices = std::move(cornerBones);
+            out.boneWeights = std::move(cornerWeights);
         }
         out.hasVertexColors = hasColours;
         out.sourceVertexCount = vertexCount;

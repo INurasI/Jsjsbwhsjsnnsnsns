@@ -342,6 +342,70 @@ static void testSkinnedRecord() {
     expectRefused(cut, 0);
 }
 
+// The ponderation weights are kept per expanded vertex: bone i16, weight count u16, a 68-byte matrix, then one u32
+// per weight with the vertex index in the low half and the upper half of a float32 weight in the high half.
+static uint32_t weightWord(uint32_t vertex, uint32_t floatBits) {
+    return (floatBits & 0xFFFF0000u) | (vertex & 0xFFFFu);
+}
+
+static void putList(std::vector<uint8_t>& out, uint16_t bone, const std::vector<uint32_t>& words) {
+    put16(out, bone);
+    put16(out, uint16_t(words.size()));
+    for (int i = 0; i < 68; ++i) out.push_back(0);
+    for (uint32_t w : words) put32(out, w);
+}
+
+static void testSkinWeights() {
+    // Three vertices, one triangle. Bone 5 weights vertices 0 and 1 (1.0 and 0.25); bone 7 weights vertices 1
+    // and 2 (0.75 and 1.0). Every drawn corner therefore keeps its own influences in list order.
+    const uint32_t one = 0x3F800000u, quarter = 0x3E800000u, threeQuarters = 0x3F400000u;
+    RecordSpec weighted;
+    weighted.code = 0xC0DE2002u;
+    put16(weighted.ponderation, 0);  // flags
+    put16(weighted.ponderation, 2);  // two lists
+    putList(weighted.ponderation, 5, {weightWord(0, one), weightWord(1, quarter)});
+    putList(weighted.ponderation, 7, {weightWord(1, threeQuarters), weightWord(2, one)});
+    TmntPcGeometryDiagnostics diagnostics;
+    const ObjMesh plain = parseOk(geometryPayload(), diagnostics);
+    // Vertex 2 has no weight, so the skin stays unset and the geometry is still read as the plain record.
+    RecordSpec unweighted = weighted;
+    unweighted.ponderation.clear();
+    put16(unweighted.ponderation, 0);
+    put16(unweighted.ponderation, 1);
+    putList(unweighted.ponderation, 5, {weightWord(0, one), weightWord(1, quarter)});
+    const ObjMesh partial = parseOk(buildRecord(unweighted), diagnostics);
+    CHECK(partial.vertices == plain.vertices);
+    CHECK(partial.boneIndices.empty());
+    CHECK(partial.boneWeights.empty());
+
+    const ObjMesh skinned = parseOk(buildRecord(weighted), diagnostics);
+    CHECK(skinned.vertices == plain.vertices);
+    CHECK(skinned.boneIndices.size() == 3);
+    CHECK(skinned.boneWeights.size() == 3);
+    if (skinned.boneIndices.size() == 3 && skinned.boneWeights.size() == 3) {
+        CHECK((skinned.boneIndices[0] == std::array<uint16_t, 4>{5, 0, 0, 0}));
+        CHECK((skinned.boneWeights[0] == std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f}));
+        CHECK((skinned.boneIndices[1] == std::array<uint16_t, 4>{5, 7, 0, 0}));
+        CHECK((skinned.boneWeights[1] == std::array<float, 4>{0.25f, 0.75f, 0.0f, 0.0f}));
+        CHECK((skinned.boneIndices[2] == std::array<uint16_t, 4>{7, 0, 0, 0}));
+        CHECK((skinned.boneWeights[2] == std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f}));
+    }
+
+    // A weight that names a vertex the record does not have, or is not a number, refuses the record.
+    RecordSpec outOfRange = weighted;
+    outOfRange.ponderation.clear();
+    put16(outOfRange.ponderation, 0);
+    put16(outOfRange.ponderation, 1);
+    putList(outOfRange.ponderation, 5, {weightWord(9, one)});
+    expectRefused(buildRecord(outOfRange), 0);
+    RecordSpec notNumber = outOfRange;
+    notNumber.ponderation.clear();
+    put16(notNumber.ponderation, 0);
+    put16(notNumber.ponderation, 1);
+    putList(notNumber.ponderation, 5, {weightWord(0, 0x7FC00000u)});
+    expectRefused(buildRecord(notNumber), 0);
+}
+
 static std::vector<uint8_t> gaoPayload(uint32_t geometryKey, uint32_t materialKey) {
     const std::string name = "Triangle.gao";
     const uint32_t nameBytes = static_cast<uint32_t>(name.size() + 1);
@@ -690,6 +754,7 @@ int main() {
     testPostHeaderRefusals();
     testOptimizedTail();
     testSkinnedRecord();
+    testSkinWeights();
     testScene();
     testSceneExternal();
     std::cout << "TMNT PC geometry/scene reader tests passed\n";
