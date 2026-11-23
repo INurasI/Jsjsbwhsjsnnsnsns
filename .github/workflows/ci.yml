@@ -190,7 +190,7 @@ jobs:
             # apksigner names the signer when it is on the runner; otherwise read the v1 signature file with openssl.
             signers=""
             if [ -n "$apksigner" ] && [ -s /tmp/apksigner.txt ]; then
-              signers=$(grep -i 'signer #' /tmp/apksigner.txt || true)
+              signers=$(grep -i 'certificate DN' /tmp/apksigner.txt || true)
             fi
             if [ -z "$signers" ]; then
               signers=$(unzip -p "$apk" META-INF/CERT.RSA 2>/dev/null | openssl pkcs7 -inform DER -print_certs 2>/dev/null | grep -E '^(subject|issuer)=' || true)
