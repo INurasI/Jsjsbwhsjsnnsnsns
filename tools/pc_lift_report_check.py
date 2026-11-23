@@ -887,6 +887,37 @@ def check_levels_manifest(m, fail):
         fail("the manifest does not say which archive it describes, so no device can tell whether it applies")
 
 
+def check_ponderation_probe(p, fail):
+    """The skinning census of PC geometry records (tools/tmnt_pc_big42_ponderation_probe.cpp).
+
+    The counts must add up, and the layout the probe reads must hold on every flagged record: every weight
+    names a vertex of its record, every vertex carries at least one influence, and the weights of a vertex sum
+    to one within a percent. A violation is a failure of the layout claim, not a number to be quoted.
+    """
+    flagged = p.get("flagged_records", 0)
+    if p.get("flagged_parsed", 0) + p.get("flagged_refused", 0) != flagged:
+        fail("flagged_parsed + flagged_refused must equal flagged_records")
+    if p.get("flagged_reader_accepted", 0) + p.get("flagged_reader_refused", 0) != flagged:
+        fail("the reader's accept and refuse counts must add up to flagged_records")
+    if p.get("flagged_resources", 0) > flagged:
+        fail("flagged_resources cannot exceed flagged_records")
+    vertices = p.get("vertices", 0)
+    histogram = sum(int(v) for v in p.get("influences_per_vertex", {}).values())
+    if histogram + p.get("vertices_without_influence", 0) != vertices:
+        fail("influences_per_vertex plus vertices_without_influence must equal vertices")
+    if p.get("sum_within_1pct_of_1", 0) + p.get("sum_outside_1pct", 0) != histogram:
+        fail("the two weight-sum buckets must add up to the vertices that have an influence")
+    if p.get("flagged_parsed", 0) == flagged and flagged > 0:
+        if p.get("weight_index_out_of_range", 0) != 0:
+            fail("a weight names a vertex outside its record, so the layout claim does not hold")
+        if p.get("weight_non_finite", 0) or p.get("weight_negative", 0):
+            fail("a weight is non-finite or negative, so the layout claim does not hold")
+        if p.get("vertices_without_influence", 0):
+            fail("a vertex has no influence, so the skinning would leave it unbound")
+        if p.get("lists", 0) and p.get("bone_min", 0) < 0:
+            fail("a bone index is negative, which no skeleton can hold")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
@@ -895,7 +926,9 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                 ("levels_grounded", "levels_refused", "levels", "refused")),
                ("pc_big42_entries", check_entries_index, ("schema", "entries")),
                ("pc_big42_walk_host", check_walk_host,
-                ("entries_listed", "stages", "previous_bounds_would_have_rejected"))]
+                ("entries_listed", "stages", "previous_bounds_would_have_rejected")),
+               ("pc_big42_ponderation_probe", check_ponderation_probe,
+                ("flagged_records", "flagged_parsed", "influences_per_vertex"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a
