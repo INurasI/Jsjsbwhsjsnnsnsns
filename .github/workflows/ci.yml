@@ -508,6 +508,62 @@ jobs:
           fi
 
 
+  ponderation_probe:
+    # Counts the skinning weights that the PC geometry reader skips, over every resource in the real archive.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-ponderation]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_ponderation_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/ponderation_probe"
+          "$RUNNER_TEMP/ponderation_probe" --self-test
+      - name: Count the ponderation weights over the archive
+        run: |
+          set +e
+          "$RUNNER_TEMP/ponderation_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/ponderation.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### Skinning ponderation over the real archive"
+            echo '```json'
+            cat "$RUNNER_TEMP/ponderation.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,298 @@
+// Measures the skinning ponderation blocks of PC geometry records in a BIG v42 archive.
+//
+// Layout (Ray1Map, GEO_GeometricObject_Ponderation / VertexPonderation, at Jade a619c0d):
+//   flags i16 at 40, list count u16 at 42; then per list: bone index i16, weight count u16, a 64-byte bind
+//   matrix, and one u32 per weight: vertex index in the low 16 bits, the upper 16 bits of a float32 in the high
+//   16 bits (the low 16 mantissa bits are zero).
+//
+// The app's PC geometry reader reads the bind pose and skips these weights. This probe only counts them, so the
+// next decision (keep the weights, or not) rests on the archive rather than on the sample of 1,702 resources.
+// It writes nothing into the app and it never prints payload bytes: only counts, bone indices, and resource names
+// that are already in docs/artifacts/pc_big42_entries.json.
+//
+// Build: the same command as the walk host in .github/workflows/ci.yml (pc_real_archive), with this file as the
+// main source. Run: probe <turtles.bf> [--out file.json] [--source-sha256 H] [--source-bytes N] | probe --self-test
+
+#include "resources/tmnt_big42_reader.h"
+#include "resources/tmnt_pc_file_entry_reader.h"
+#include "resources/tmnt_pc_geometry_reader.h"
+#include "resources/tmnt_pc_resource_decoder.h"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace tmnt::resources;
+
+namespace {
+
+uint32_t le32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+uint16_t le16(const uint8_t* p) { return uint16_t(p[0] | (p[1] << 8)); }
+int32_t le16s(const uint8_t* p) { return int32_t(int16_t(le16(p))); }
+
+struct PonderationStats {
+    uint64_t lists = 0;
+    uint64_t weights = 0;
+    uint64_t weightIndexOutOfRange = 0;
+    uint64_t weightNonFinite = 0;
+    uint64_t weightNegative = 0;
+    uint64_t duplicateVertexInList = 0;
+    uint64_t duplicateBoneInRecord = 0;
+    uint64_t verticesTotal = 0;
+    uint64_t verticesWithoutInfluence = 0;
+    uint64_t sumWithinOnePercentOfOne = 0;
+    uint64_t sumOutsideOnePercent = 0;
+    double maxSumDeviation = 0.0;
+    std::map<uint32_t, uint64_t> influencesPerVertex;  // capped at 8
+    std::set<int32_t> bones;
+    int32_t minBone = std::numeric_limits<int32_t>::max();
+    int32_t maxBone = std::numeric_limits<int32_t>::min();
+};
+
+// Returns false with `why` set when the block does not walk to a consistent end. The caller counts it as refused.
+bool parsePonderation(const uint8_t* payload, size_t size, uint32_t vertexCount, PonderationStats& s,
+                      std::string& why) {
+    if (size < 44) { why = "record shorter than the ponderation header"; return false; }
+    const uint16_t lists = le16(payload + 42);
+    size_t at = 44;
+    std::vector<float> sum(vertexCount, 0.0f);
+    std::vector<uint8_t> count(vertexCount, 0);
+    std::set<int32_t> recordBones;
+    for (uint16_t i = 0; i < lists; ++i) {
+        if (at + 68 > size) { why = "truncated list header"; return false; }
+        const int32_t bone = le16s(payload + at);
+        const uint16_t weights = le16(payload + at + 2);
+        at += 68;
+        if (size_t(weights) * 4 > size - at) { why = "truncated weights"; return false; }
+        if (!recordBones.insert(bone).second) ++s.duplicateBoneInRecord;
+        s.bones.insert(bone);
+        s.minBone = std::min(s.minBone, bone);
+        s.maxBone = std::max(s.maxBone, bone);
+        ++s.lists;
+        std::set<uint32_t> seenVertices;
+        for (uint16_t w = 0; w < weights; ++w) {
+            const uint32_t raw = le32(payload + at + 4 * size_t(w));
+            const uint32_t vertex = raw & 0xFFFFu;
+            const uint32_t floatBits = raw & 0xFFFF0000u;
+            float weight = 0.0f;
+            std::memcpy(&weight, &floatBits, sizeof weight);
+            ++s.weights;
+            if (vertex >= vertexCount) { ++s.weightIndexOutOfRange; continue; }
+            if (!std::isfinite(weight)) { ++s.weightNonFinite; continue; }
+            if (weight < 0.0f) ++s.weightNegative;
+            if (!seenVertices.insert(vertex).second) ++s.duplicateVertexInList;
+            sum[vertex] += weight;
+            if (count[vertex] < 255) ++count[vertex];
+        }
+        at += size_t(weights) * 4;
+    }
+    for (uint32_t v = 0; v < vertexCount; ++v) {
+        ++s.verticesTotal;
+        if (count[v] == 0) { ++s.verticesWithoutInfluence; continue; }
+        ++s.influencesPerVertex[std::min<uint32_t>(count[v], 8)];
+        const double deviation = std::fabs(double(sum[v]) - 1.0);
+        s.maxSumDeviation = std::max(s.maxSumDeviation, deviation);
+        if (deviation <= 0.01) ++s.sumWithinOnePercentOfOne; else ++s.sumOutsideOnePercent;
+    }
+    return true;
+}
+
+std::string histogramJson(const std::map<uint32_t, uint64_t>& h) {
+    std::ostringstream out;
+    out << "{";
+    bool first = true;
+    for (const auto& [key, value] : h) {
+        out << (first ? "" : ",") << "\"" << key << "\":" << value;
+        first = false;
+    }
+    out << "}";
+    return out.str();
+}
+
+int runSelfTest() {
+    // One record-sized buffer: flags, two lists, the weights, and the bind matrices (zeros are fine here).
+    auto put32 = [](std::vector<uint8_t>& b, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) b[at + i] = uint8_t(v >> (8 * i));
+    };
+    auto putWeight = [&](std::vector<uint8_t>& b, size_t at, uint32_t vertex, float weight) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &weight, sizeof bits);
+        put32(b, at, (bits & 0xFFFF0000u) | (vertex & 0xFFFFu));
+    };
+    auto build = [&](uint32_t extraVertex) {
+        std::vector<uint8_t> b(44 + 68 + 2 * 4 + 68 + 1 * 4, 0);
+        b[42] = 2;  // two lists
+        size_t at = 44;
+        b[at] = 3;  b[at + 2] = 2;  // bone 3, two weights
+        at += 68;
+        putWeight(b, at, 0, 0.25f);
+        putWeight(b, at + 4, extraVertex, 0.75f);
+        at += 8;
+        b[at] = 5; b[at + 2] = 1;   // bone 5, one weight
+        at += 68;
+        putWeight(b, at, 1, 0.5f);
+        return b;
+    };
+    int failures = 0;
+    auto check = [&](bool ok, const char* what) {
+        if (!ok) { ++failures; std::cerr << "self-test failed: " << what << "\n"; }
+    };
+    {
+        PonderationStats s;
+        std::string why;
+        const auto b = build(1);
+        check(parsePonderation(b.data(), b.size(), 2, s, why), "well-formed block parses");
+        check(s.lists == 2 && s.weights == 3, "two lists and three weights are counted");
+        check(s.weightIndexOutOfRange == 0, "no index is out of range");
+        check(s.minBone == 3 && s.maxBone == 5, "bone indices are read from the list headers");
+        check(s.verticesWithoutInfluence == 0, "both vertices have influences");
+        // v0 = 0.25 and v1 = 0.75 + 0.5 = 1.25: both sums are outside one percent of one.
+        check(s.sumOutsideOnePercent == 2 && s.sumWithinOnePercentOfOne == 0,
+              "sums 0.25 and 1.25 are both outside one percent of one");
+    }
+    {
+        PonderationStats s;
+        std::string why;
+        const auto b = build(7);  // vertex 7 is outside a two-vertex record
+        check(parsePonderation(b.data(), b.size(), 2, s, why), "out-of-range index does not refuse the block");
+        check(s.weightIndexOutOfRange == 1, "out-of-range index is counted");
+    }
+    {
+        PonderationStats s;
+        std::string why;
+        auto b = build(1);
+        b.resize(b.size() - 8);  // cut into the last weights
+        check(!parsePonderation(b.data(), b.size(), 2, s, why), "a truncated block is refused");
+    }
+    if (failures == 0) std::cout << "self-test ok\n";
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    bool selfTest = false;
+    std::string archive, outPath, sourceSha = "not supplied", sourceBytes = "0";
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--self-test") selfTest = true;
+        else if (a == "--out" && i + 1 < argc) outPath = argv[++i];
+        else if (a == "--source-sha256" && i + 1 < argc) sourceSha = argv[++i];
+        else if (a == "--source-bytes" && i + 1 < argc) sourceBytes = argv[++i];
+        else if (archive.empty()) archive = a;
+    }
+    if (selfTest) return runSelfTest();
+    if (archive.empty()) { std::cerr << "usage: probe <turtles.bf> [--out f] | --self-test\n"; return 2; }
+
+    const int fd = ::open(archive.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { std::cerr << "cannot open archive\n"; return 2; }
+    TmntBig42Reader reader;
+    std::string error;
+    const bool opened = reader.openFd(fd, UINT64_MAX, error);
+    ::close(fd);
+    if (!opened) { std::cerr << "archive rejected: " << error << "\n"; return 2; }
+    TmntBig42Index index;
+    if (!reader.readIndex(index, error)) { std::cerr << "index rejected: " << error << "\n"; return 2; }
+
+    PonderationStats stats;
+    uint64_t geometryRecords = 0, flaggedRecords = 0, flaggedParsed = 0, flaggedRefused = 0;
+    uint64_t flaggedReaderAccepted = 0, flaggedReaderRefused = 0, flaggedEntries = 0;
+    std::map<std::string, uint64_t> refusals;
+    std::map<std::string, uint64_t> flaggedByName;
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        TmntPcDecodeStats decodeStats;
+        std::vector<TmntPcFileEntry> records;
+        if (!reader.readPayload(entry, stored, error)) continue;
+        if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error))
+            continue;
+        if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
+        bool entryFlagged = false;
+        for (const auto& record : records) {
+            if (record.type != TmntPcGeometryReader::kPayloadType) continue;
+            ++geometryRecords;
+            if (record.payloadSize < 44 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* payload = decoded.data() + record.payloadOffset;
+            const uint32_t code = le32(payload + 36);
+            if ((code & 0xC0DE2002u) != 0xC0DE2002u) continue;
+            ++flaggedRecords;
+            entryFlagged = true;
+            ++flaggedByName[entry.name.empty() ? entry.path : entry.name];
+            const uint32_t vertexCount = le32(payload + 16);
+            std::string why;
+            if (parsePonderation(payload, record.payloadSize, vertexCount, stats, why)) ++flaggedParsed;
+            else { ++flaggedRefused; ++refusals[why]; }
+            ObjMesh mesh;
+            TmntPcGeometryDiagnostics diagnostics;
+            std::string readerError;
+            if (TmntPcGeometryReader().parse(payload, record.payloadSize, mesh, diagnostics, readerError))
+                ++flaggedReaderAccepted;
+            else
+                ++flaggedReaderRefused;
+        }
+        if (entryFlagged) ++flaggedEntries;
+    }
+
+    std::vector<std::pair<uint64_t, std::string>> top;
+    for (const auto& [name, count] : flaggedByName) top.push_back({count, name});
+    std::sort(top.rbegin(), top.rend());
+
+    std::ostringstream out;
+    out << "{\n  \"schema\": 1,\n  \"source_sha256\": \"" << sourceSha << "\",\n  \"source_bytes\": " << sourceBytes
+        << ",\n  \"entries_listed\": " << index.entries.size()
+        << ",\n  \"geometry_records\": " << geometryRecords
+        << ",\n  \"flagged_records\": " << flaggedRecords
+        << ",\n  \"flagged_resources\": " << flaggedEntries
+        << ",\n  \"flagged_parsed\": " << flaggedParsed
+        << ",\n  \"flagged_refused\": " << flaggedRefused
+        << ",\n  \"flagged_reader_accepted\": " << flaggedReaderAccepted
+        << ",\n  \"flagged_reader_refused\": " << flaggedReaderRefused
+        << ",\n  \"lists\": " << stats.lists
+        << ",\n  \"weights\": " << stats.weights
+        << ",\n  \"weight_index_out_of_range\": " << stats.weightIndexOutOfRange
+        << ",\n  \"weight_non_finite\": " << stats.weightNonFinite
+        << ",\n  \"weight_negative\": " << stats.weightNegative
+        << ",\n  \"duplicate_vertex_in_list\": " << stats.duplicateVertexInList
+        << ",\n  \"duplicate_bone_in_record\": " << stats.duplicateBoneInRecord
+        << ",\n  \"vertices\": " << stats.verticesTotal
+        << ",\n  \"vertices_without_influence\": " << stats.verticesWithoutInfluence
+        << ",\n  \"sum_within_1pct_of_1\": " << stats.sumWithinOnePercentOfOne
+        << ",\n  \"sum_outside_1pct\": " << stats.sumOutsideOnePercent
+        << ",\n  \"max_sum_deviation\": " << stats.maxSumDeviation
+        << ",\n  \"influences_per_vertex\": " << histogramJson(stats.influencesPerVertex)
+        << ",\n  \"distinct_bones\": " << stats.bones.size()
+        << ",\n  \"bone_min\": " << (stats.lists ? stats.minBone : 0)
+        << ",\n  \"bone_max\": " << (stats.lists ? stats.maxBone : 0)
+        << ",\n  \"refusals\": {";
+    bool first = true;
+    for (const auto& [why, count] : refusals) {
+        out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;
+        first = false;
+    }
+    out << "\n  },\n  \"top_resources\": [";
+    for (size_t i = 0; i < top.size() && i < 40; ++i)
+        out << (i ? "," : "") << "\n    {\"name\": \"" << top[i].second << "\", \"records\": " << top[i].first << "}";
+    out << "\n  ]\n}\n";
+
+    std::cout << out.str();
+    if (!outPath.empty()) {
+        std::ofstream file(outPath);
+        file << out.str();
+    }
+    return 0;
+}
