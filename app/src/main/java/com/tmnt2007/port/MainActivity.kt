@@ -1396,6 +1396,8 @@ class MainActivity : ComponentActivity() {
 
     private fun leaveNativePrototype(surface: NativeGameSurface) {
         recordDiagnosticEvent("Native viewer closed; last render FPS=${latestFpsSample}")
+        try { recordDiagnosticEvent("Viewer session: ${nativeGameSessionReport()}") }
+        catch (_: UnsatisfiedLinkError) { }
         gameControls?.clearActiveTouches()
         gameControls = null
         nativeGameSetSkeletonOverlay(false)
@@ -1405,6 +1407,8 @@ class MainActivity : ComponentActivity() {
         heldMoveKeys.clear()
         surface.onPause()
         gameSurface = null
+        try { nativeGameResetSession() }
+        catch (_: UnsatisfiedLinkError) { }
         setContentView(homeLayout)
     }
 
@@ -2307,6 +2311,8 @@ class MainActivity : ComponentActivity() {
     external fun nativeLoadPs2LevelFd(fd: Int, imageBytes: Long, levelResource: Int, turtleResource: Int, turtleGeoKey: Long): String
     external fun nativeGameSurfaceChanged(width: Int, height: Int)
     external fun nativeGameFrame()
+    external fun nativeGameSessionReport(): String
+    external fun nativeGameResetSession()
     external fun nativeGameSurfaceDestroyed()
 
     // Stage 10 — input

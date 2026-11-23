@@ -130,6 +130,11 @@ static tmnt::game::FixedStepClock g_gameClock;
 static std::chrono::steady_clock::time_point g_lastGameFrameTime{};
 static bool g_gameClockStarted = false;
 static bool g_audioInit = false;
+// Per-viewer session counters. They reset when a GL surface is created, and the viewer reads them when it closes
+// (nativeGameSessionReport), so a black screen on a later open can be told from a scene that drew nothing.
+static uint64_t g_framesThisSurface = 0;
+static uint64_t g_lastFrameInstancesDrawn = 0;
+static bool g_lastFrameOriginalMeshDrawn = false;
 
 // Clear rig-dependent diagnostics whenever a non-rigged asset replaces the ISO GEO.
 static void clearBindDiagnostics() {
@@ -405,6 +410,9 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceCreated(JNIEnv*, jobject) {
         g_gameClock.reset();
         g_gameClockStarted = false;
         g_paletteChannelMode = 0;
+        g_framesThisSurface = 0;
+        g_lastFrameInstancesDrawn = 0;
+        g_lastFrameOriginalMeshDrawn = false;
 #ifdef __ANDROID__
         clearSceneGpuBuffers();
         clearIndexedTextureGpu();
@@ -751,6 +759,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameSurfaceChanged(JNIEnv*, jobject, j
 JNIEXPORT void JNICALL
 Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_gameMutex);
+    ++g_framesThisSurface;
     const tmnt::input::InputState state = g_input.tick();
     g_gameInputEdges.observe(state);
     const auto now = std::chrono::steady_clock::now();
@@ -807,7 +816,10 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
     glClearColor(0.025f, 0.03f, 0.04f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!g_levelSceneLoaded && g_sceneGpuGeneration != 0) clearSceneGpuBuffers();
+    g_lastFrameInstancesDrawn = 0;
+    g_lastFrameOriginalMeshDrawn = false;
     if (g_originalMeshLoaded && g_gameProgram && !g_originalMesh.vertices.empty()) {
+        g_lastFrameOriginalMeshDrawn = true;
         const tmnt::game::Vec3 cameraEye = g_nativeGameplay.cameraEye();
         const tmnt::game::Vec3 cameraTarget = g_nativeGameplay.cameraTarget();
         const float target[3] = {cameraTarget.x, cameraTarget.y, cameraTarget.z};
@@ -934,6 +946,7 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
                 const std::array<float, 3> meshMax{
                     mesh.mesh.boundsMax[0], mesh.mesh.boundsMax[1], mesh.mesh.boundsMax[2]};
                 if (tmnt::renderer::aabbOutsideClip(meshMin, meshMax, objectMvp)) continue;
+                ++g_lastFrameInstancesDrawn;
                 glUniformMatrix4fv(g_gameMvp, 1, GL_FALSE, objectMvp);
                 uploadNormalMatrix(model);
                 glFrontFace(tmnt::renderer::reversesWinding(model) ? GL_CW : GL_CCW);
@@ -1125,6 +1138,48 @@ Java_com_tmnt2007_port_MainActivity_nativeGameFrame(JNIEnv*, jobject) {
         if (g_gameVertexColor >= 0) glDisableVertexAttribArray(static_cast<GLuint>(g_gameVertexColor));
     }
 #endif
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameSessionReport(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    std::ostringstream out;
+    out << "frames=" << g_framesThisSurface
+        << " originalMeshVertices=" << (g_originalMeshLoaded ? g_originalMesh.vertices.size() / 6 : 0)
+        << " levelLoaded=" << (g_levelSceneLoaded ? 1 : 0)
+        << " levelInstancesLastFrame=" << g_lastFrameInstancesDrawn
+        << " originalMeshDrawnLastFrame=" << (g_lastFrameOriginalMeshDrawn ? 1 : 0)
+        << " walkMode=" << (g_pcWalkMode ? 1 : 0)
+        << " walkBounds=" << (g_pcWalkHasBounds ? 1 : 0);
+    return env->NewStringUTF(out.str().c_str());
+}
+
+// Called when a viewer closes. Every viewer is opened only after a level load, so clearing the session here
+// means the next load starts from the same state a fresh process has, instead of inheriting walk bounds,
+// ground triangles, camera and player from the previous session.
+JNIEXPORT void JNICALL
+Java_com_tmnt2007_port_MainActivity_nativeGameResetSession(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_gameMutex);
+    g_originalMeshLoaded = false;
+    g_originalMesh = {};
+    g_levelSceneLoaded = false;
+    g_levelScene = {};
+    ++g_sceneContentGeneration;
+    g_pcWalkMode = false;
+    g_pcWalkHasBounds = false;
+    g_playerProxy = {};
+    g_nativeGameplay.setGroundTriangles({});
+    g_nativeGameplay.resetPlayer();
+    g_showCandidateAnimation = false;
+    g_candidateAnimationReady = false;
+    g_candidateAnimatedMesh = {};
+    g_candidateSkeletonSegments.clear();
+    g_showSkeletonOverlay = false;
+    g_showBindSkinning = false;
+    g_bindSkinningReady = false;
+    g_bindSkinnedMesh = {};
+    g_bindSkeletonSegments.clear();
+    g_gameClockStarted = false;
 }
 
 JNIEXPORT void JNICALL
