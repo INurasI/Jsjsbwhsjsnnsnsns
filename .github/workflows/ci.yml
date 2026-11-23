@@ -578,6 +578,78 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
+  action_probe:
+    # Asks whether the PS2 ActionKit reader understands PC action kits, over every resource in the real archive.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-actions]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_action_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/action_probe"
+          "$RUNNER_TEMP/action_probe" --self-test
+      - name: Ask the PS2 ActionKit reader about the PC records
+        run: |
+          set +e
+          "$RUNNER_TEMP/action_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/action.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### PC action kits read by the PS2 reader"
+            echo '```json'
+            cat "$RUNNER_TEMP/action.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/action.json" docs/artifacts/pc_big42_action_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_action_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the action-kit census of the real archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 5

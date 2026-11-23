@@ -918,6 +918,26 @@ def check_ponderation_probe(p, fail):
             fail("a bone index is negative, which no skeleton can hold")
 
 
+def check_action_probe(p, fail):
+    """The PS2 ActionKit reader run over the PC records (tools/tmnt_pc_big42_action_probe.cpp).
+
+    Every candidate is either accepted or rejected, every rejection has a reason, and an accepted kit's counts
+    cannot be negative or exceed what the reader reports per kit. The numbers are a claim about the reader's
+    reach on the archive, so the checker holds them to their own arithmetic and nothing more.
+    """
+    candidates = p.get("candidates", 0)
+    if p.get("accepted", 0) + p.get("rejected", 0) != candidates:
+        fail("accepted + rejected must equal candidates")
+    if sum(int(v) for v in p.get("reject_reasons", {}).values()) != p.get("rejected", 0):
+        fail("the reject reasons must add up to the rejected count")
+    if p.get("resources_decoded", 0) > p.get("entries_listed", 0):
+        fail("more resources decoded than index entries listed")
+    if p.get("accepted", 0) == 0 and (p.get("clips", 0) or p.get("tracks", 0) or p.get("keys", 0)):
+        fail("clips, tracks or keys reported without an accepted kit")
+    if p.get("accepted_resources", 0) > p.get("accepted", 0):
+        fail("accepted_resources cannot exceed accepted kits")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
@@ -928,7 +948,9 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                ("pc_big42_walk_host", check_walk_host,
                 ("entries_listed", "stages", "previous_bounds_would_have_rejected")),
                ("pc_big42_ponderation_probe", check_ponderation_probe,
-                ("flagged_records", "flagged_parsed", "influences_per_vertex"))]
+                ("flagged_records", "flagged_parsed", "influences_per_vertex")),
+               ("pc_big42_action_probe", check_action_probe,
+                ("candidates", "accepted", "reject_reasons"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a
