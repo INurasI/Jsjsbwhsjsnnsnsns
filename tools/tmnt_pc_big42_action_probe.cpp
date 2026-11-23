@@ -26,6 +26,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -39,6 +40,20 @@ uint32_t le32(const uint8_t* p) {
 
 struct ActionStats {
     uint64_t resources = 0;
+    // Structural census of Ray1Map's Montreal ACT_Action: byte 0 is the item count (1..32), byte 1 the loop item,
+    // then 50-byte items whose first eight u32 words are EVE list references. Null references are allowed.
+    uint64_t records = 0;
+    uint64_t actShaped = 0;
+    uint64_t actShapedExact = 0;
+    uint64_t actShapedLonger = 0;
+    uint64_t actRefs = 0;
+    uint64_t actRefsResolved = 0;
+    uint64_t actResolved = 0;
+    uint64_t actKits = 0;
+    uint64_t actKitAccepted = 0;
+    uint64_t actKitRejected = 0;
+    std::map<std::string, uint64_t> actKitRejectReasons;
+    std::map<uint32_t, uint64_t> actItemCounts;
     uint64_t candidates = 0;
     uint64_t accepted = 0;
     uint64_t rejected = 0;
@@ -126,11 +141,54 @@ int main(int argc, char** argv) {
         std::unordered_set<uint32_t> keys;
         for (const auto& record : records) keys.insert(record.key);
         const std::string name = entry.name.empty() ? entry.path : entry.name;
+        // Structural pass: which records have the ACT_Action shape, and whose track-list references all resolve.
+        std::unordered_map<uint32_t, size_t> indexByKey;
+        for (size_t i = 0; i < records.size(); ++i) indexByKey.emplace(records[i].key, i);
+        std::vector<char> actResolved(records.size(), 0);
+        for (size_t i = 0; i < records.size(); ++i) {
+            const auto& record = records[i];
+            ++stats.records;
+            if (record.payloadSize < 2 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* p = decoded.data() + record.payloadOffset;
+            const uint32_t count = p[0];
+            if (count == 0 || count > 32 || record.payloadSize < 2 + 50 * size_t(count)) continue;
+            ++stats.actShaped;
+            ++stats.actItemCounts[count];
+            if (record.payloadSize == 2 + 50 * size_t(count)) ++stats.actShapedExact;
+            else ++stats.actShapedLonger;
+            uint64_t refs = 0, resolved = 0;
+            for (uint32_t item = 0; item < count; ++item) {
+                for (size_t slot = 0; slot < 8; ++slot) {
+                    const uint32_t word = le32(p + 2 + size_t(item) * 50 + slot * 4);
+                    if (word == 0 || word == 0xffffffffu) continue;
+                    ++refs;
+                    if (indexByKey.count(word)) ++resolved;
+                }
+            }
+            stats.actRefs += refs;
+            stats.actRefsResolved += resolved;
+            if (refs > 0 && refs == resolved) {
+                actResolved[i] = 1;
+                ++stats.actResolved;
+            }
+        }
         for (const auto& record : records) {
             if (record.payloadSize == 0 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
             const uint8_t* payload = decoded.data() + record.payloadOffset;
             if (!looksLikeActionKit(payload, record.payloadSize, keys)) continue;
             ++stats.candidates;
+            // A kit of actions: every non-null word names a record that has the ACT_Action shape with resolved references.
+            bool kitOfActs = true;
+            uint64_t kitWords = 0;
+            for (size_t at = 0; at + 4 <= record.payloadSize; at += 4) {
+                const uint32_t word = le32(payload + at);
+                if (word == 0 || word == 0xffffffffu) continue;
+                ++kitWords;
+                const auto it = indexByKey.find(word);
+                if (it == indexByKey.end() || !actResolved[it->second]) { kitOfActs = false; break; }
+            }
+            const bool structuralKit = kitOfActs && kitWords > 0;
+            if (structuralKit) ++stats.actKits;
             Ps2AnimationLoadReport report;
             ObjMesh mesh;
             std::string why;
@@ -141,9 +199,14 @@ int main(int argc, char** argv) {
                 stats.keys += report.keys;
                 stats.unresolvedActions += report.unresolvedActions;
                 ++stats.acceptedByName[name];
+                if (structuralKit) ++stats.actKitAccepted;
             } else {
                 ++stats.rejected;
                 ++stats.rejectReasons[why];
+                if (structuralKit) {
+                    ++stats.actKitRejected;
+                    ++stats.actKitRejectReasons[why];
+                }
             }
         }
     }
@@ -164,7 +227,29 @@ int main(int argc, char** argv) {
         << ",\n  \"tracks\": " << stats.tracks
         << ",\n  \"keys\": " << stats.keys
         << ",\n  \"unresolved_actions\": " << stats.unresolvedActions
-        << ",\n  \"reject_reasons\": {";
+        << ",\n  \"records\": " << stats.records
+        << ",\n  \"act_shaped\": " << stats.actShaped
+        << ",\n  \"act_shaped_exact\": " << stats.actShapedExact
+        << ",\n  \"act_shaped_longer\": " << stats.actShapedLonger
+        << ",\n  \"act_refs\": " << stats.actRefs
+        << ",\n  \"act_refs_resolved\": " << stats.actRefsResolved
+        << ",\n  \"act_resolved\": " << stats.actResolved
+        << ",\n  \"act_kits\": " << stats.actKits
+        << ",\n  \"act_kit_accepted\": " << stats.actKitAccepted
+        << ",\n  \"act_kit_rejected\": " << stats.actKitRejected
+        << ",\n  \"act_item_counts\": {";
+    bool firstCount = true;
+    for (const auto& [count, n] : stats.actItemCounts) {
+        out << (firstCount ? "" : ",") << "\n    \"" << count << "\": " << n;
+        firstCount = false;
+    }
+    out << "\n  },\n  \"act_kit_reject_reasons\": {";
+    bool firstKitReason = true;
+    for (const auto& [why, count] : stats.actKitRejectReasons) {
+        out << (firstKitReason ? "" : ",") << "\n    \"" << why << "\": " << count;
+        firstKitReason = false;
+    }
+    out << "\n  },\n  \"reject_reasons\": {";
     bool first = true;
     for (const auto& [why, count] : stats.rejectReasons) {
         out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;

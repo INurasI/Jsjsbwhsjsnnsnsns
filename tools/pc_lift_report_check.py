@@ -936,6 +936,21 @@ def check_action_probe(p, fail):
         fail("clips, tracks or keys reported without an accepted kit")
     if p.get("accepted_resources", 0) > p.get("accepted", 0):
         fail("accepted_resources cannot exceed accepted kits")
+    # The structural ACT_Action census: every act-shaped record is exact or longer, every reference is counted once,
+    # the per-item-count histogram adds up, and every structural kit is either accepted or rejected.
+    shaped = p.get("act_shaped", 0)
+    if p.get("act_shaped_exact", 0) + p.get("act_shaped_longer", 0) != shaped:
+        fail("act_shaped_exact and act_shaped_longer must add up to act_shaped")
+    if sum(int(v) for v in p.get("act_item_counts", {}).values()) != shaped:
+        fail("act_item_counts must add up to act_shaped")
+    if p.get("act_refs_resolved", 0) > p.get("act_refs", 0):
+        fail("act_refs_resolved cannot exceed act_refs")
+    if p.get("act_resolved", 0) > shaped:
+        fail("act_resolved cannot exceed act_shaped")
+    if p.get("act_kit_accepted", 0) + p.get("act_kit_rejected", 0) != p.get("act_kits", 0):
+        fail("act_kit_accepted and act_kit_rejected must add up to act_kits")
+    if sum(int(v) for v in p.get("act_kit_reject_reasons", {}).values()) != p.get("act_kit_rejected", 0):
+        fail("act_kit_reject_reasons must add up to act_kit_rejected")
 
 
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
