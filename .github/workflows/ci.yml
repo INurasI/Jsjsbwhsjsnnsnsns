@@ -516,7 +516,7 @@ jobs:
       (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-ponderation]'))
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     timeout-minutes: 60
     steps:
       - name: Checkout current branch
@@ -563,6 +563,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/ponderation.json" docs/artifacts/pc_big42_ponderation_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_ponderation_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the skinning ponderation census of the real archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
   validate:
     runs-on: ubuntu-latest
