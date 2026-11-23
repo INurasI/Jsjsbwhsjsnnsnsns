@@ -217,6 +217,12 @@ int main(int argc, char** argv) {
     // animation data lives: the names carry no animation resource, so the records have to be counted.
     std::map<std::string, uint64_t> recordKinds;
     std::map<uint32_t, uint64_t> recordTypes;
+    // The first record seen for each key: what a 4-byte reference to that key points at.
+    std::map<uint32_t, std::pair<uint32_t, uint32_t>> keyTarget;
+    // Pass two: every .gao record, each 4-byte aligned word that names a key of the archive, grouped by the
+    // target's type and first payload word. Random words match a key only by chance, so the mass decides.
+    std::map<std::string, uint64_t> gaoReferenceTargets;  // target kind -> number of .gao records naming it
+    uint64_t gaoRecords = 0;
     for (const auto& entry : index.entries) {
         if (!entry.dataRangeValid) continue;
         std::vector<uint8_t> stored, decoded, opaqueTail;
@@ -229,6 +235,10 @@ int main(int argc, char** argv) {
         bool entryFlagged = false;
         for (const auto& record : records) {
             ++recordTypes[record.type];
+            if (record.key != 0 && !keyTarget.count(record.key) && record.payloadSize >= 4 &&
+                uint64_t(record.payloadOffset) + 4 <= decoded.size()) {
+                keyTarget[record.key] = {record.type, le32(decoded.data() + record.payloadOffset)};
+            }
             if (record.payloadSize >= 4 && uint64_t(record.payloadOffset) + 4 <= decoded.size()) {
                 ++recordKinds["type=" + std::to_string(record.type) + " head=" +
                               std::to_string(le32(decoded.data() + record.payloadOffset))];
@@ -255,6 +265,32 @@ int main(int argc, char** argv) {
                 ++flaggedReaderRefused;
         }
         if (entryFlagged) ++flaggedEntries;
+    }
+
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        TmntPcDecodeStats decodeStats;
+        std::vector<TmntPcFileEntry> records;
+        if (!reader.readPayload(entry, stored, error)) continue;
+        if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error))
+            continue;
+        if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
+        for (const auto& record : records) {
+            if (record.payloadSize < 8 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* payload = decoded.data() + record.payloadOffset;
+            if (le32(payload) != 0x6f61672eu) continue;  // the .gao tag
+            ++gaoRecords;
+            std::set<std::string> targets;
+            for (size_t at = 4; at + 4 <= record.payloadSize; at += 4) {
+                const uint32_t word = le32(payload + at);
+                const auto it = keyTarget.find(word);
+                if (word == 0 || it == keyTarget.end()) continue;
+                targets.insert("type=" + std::to_string(it->second.first) + " head=" +
+                               std::to_string(it->second.second));
+            }
+            for (const auto& t : targets) ++gaoReferenceTargets[t];
+        }
     }
 
     std::vector<std::pair<uint64_t, std::string>> top;
@@ -300,6 +336,15 @@ int main(int argc, char** argv) {
     first = true;
     for (const auto& [type, count] : recordTypes) {
         out << (first ? "" : ",") << "\n    \"" << type << "\": " << count;
+        first = false;
+    }
+    out << "\n  },\n  \"gao_records\": " << gaoRecords << ",\n  \"gao_reference_targets\": {";
+    first = true;
+    std::vector<std::pair<uint64_t, std::string>> targetRows;
+    for (const auto& [kind, count] : gaoReferenceTargets) targetRows.push_back({count, kind});
+    std::sort(targetRows.rbegin(), targetRows.rend());
+    for (size_t i = 0; i < targetRows.size() && i < 60; ++i) {
+        out << (first ? "" : ",") << "\n    \"" << targetRows[i].second << "\": " << targetRows[i].first;
         first = false;
     }
     out << "\n  },\n  \"record_kinds\": {";
