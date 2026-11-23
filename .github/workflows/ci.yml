@@ -176,6 +176,16 @@ jobs:
           else
             echo "apksigner not found under ANDROID_HOME; the structural check above still ran"
           fi
+          if [ -z "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+            # The per-build test key must be the signer. Without this, a debug-key fallback would pass unnoticed.
+            # Read the signer from the v1 signature file, which openssl can parse on any runner.
+            subjects=$(unzip -p "$apk" META-INF/CERT.RSA | openssl pkcs7 -inform DER -print_certs | grep -E '^(subject|issuer)=' || true)
+            echo "$subjects" | tee /tmp/apk-signer.txt
+            if ! echo "$subjects" | grep -qF "TMNT 2007 per-build test key"; then
+              echo "::error title=Release signer::the release APK is not signed with the per-build test key this job generated"
+              exit 1
+            fi
+          fi
           {
             echo "### Release APK contents"
             echo
