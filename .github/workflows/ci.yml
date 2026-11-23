@@ -113,9 +113,18 @@ jobs:
             echo "which the app prints on its diagnostics screen and in its first log line."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build arm64-v8a release APK (debug-key signed until a release keystore exists)
+      - name: Build arm64-v8a release APK (release-keystore signed when the secrets exist, otherwise debug-key signed)
+        env:
+          TMNT_RELEASE_KEYSTORE_B64: ${{ secrets.TMNT_RELEASE_KEYSTORE_B64 }}
+          TMNT_RELEASE_STORE_PASSWORD: ${{ secrets.TMNT_RELEASE_STORE_PASSWORD }}
+          TMNT_RELEASE_KEY_ALIAS: ${{ secrets.TMNT_RELEASE_KEY_ALIAS }}
+          TMNT_RELEASE_KEY_PASSWORD: ${{ secrets.TMNT_RELEASE_KEY_PASSWORD }}
         run: |
           set -e
+          if [ -n "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+            printf '%s' "$TMNT_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tmnt-release.jks"
+            export TMNT_RELEASE_KEYSTORE="$RUNNER_TEMP/tmnt-release.jks"
+          fi
           ./gradlew :app:assembleRelease --no-daemon --stacktrace \
             -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
             -Ptmnt.versionCode="${GITHUB_RUN_NUMBER}" > /tmp/release.log 2>&1 || {

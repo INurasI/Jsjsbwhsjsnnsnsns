@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android") version "1.9.22"
 }
 
+// Release signing reads four environment variables. When TMNT_RELEASE_KEYSTORE is unset or blank,
+// the release build falls back to the debug key, so an unconfigured build still produces an installable APK.
+val releaseKeystorePath: String? = System.getenv("TMNT_RELEASE_KEYSTORE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.tmnt2007.port"
     compileSdk = 34
@@ -37,13 +41,25 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (releaseKeystorePath != null) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("TMNT_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("TMNT_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("TMNT_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             isDebuggable = true
         }
         getByName("release") {
-            // Signed with the debug key until a release keystore exists: installable on a device, not a store build.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signed with the release keystore when TMNT_RELEASE_KEYSTORE is set; otherwise with the debug key,
+            // which installs on a device but is not a store-signed build.
+            signingConfig = if (releaseKeystorePath != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
