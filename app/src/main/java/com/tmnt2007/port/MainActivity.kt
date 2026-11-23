@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -607,6 +608,86 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private lateinit var gameMenuLayout: LinearLayout
+    private lateinit var gameMenuArchiveText: TextView
+    private val gamePrefs by lazy { getSharedPreferences("tmnt_game", MODE_PRIVATE) }
+
+    private fun rememberBfArchive(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "turtles.bf grant could not be persisted; it will be asked for again", e)
+        }
+        gamePrefs.edit().putString("bf_uri", uri.toString()).apply()
+    }
+
+    /** The remembered archive, if the app still holds read access to it; otherwise null. */
+    private fun savedBfArchive(): Uri? {
+        val text = gamePrefs.getString("bf_uri", null) ?: return null
+        val uri = Uri.parse(text)
+        val held = contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        if (!held) gamePrefs.edit().remove("bf_uri").apply()
+        return if (held) uri else null
+    }
+
+    private fun showGameMenu() {
+        val saved = savedBfArchive()
+        gameMenuArchiveText.text = if (saved == null) {
+            "Архив turtles.bf не выбран. Выбери файл один раз — приложение его запомнит."
+        } else {
+            "Архив выбран: ${saved.lastPathSegment ?: "turtles.bf"}"
+        }
+        setContentView(gameMenuLayout)
+    }
+
+    private fun buildGameMenu(): LinearLayout {
+        gameMenuArchiveText = TextView(this).apply {
+            textSize = 14f
+            setPadding(8, 0, 8, 16)
+        }
+        val title = TextView(this).apply {
+            text = "TMNT 2007 — PC-порт"
+            textSize = 26f
+            setPadding(8, 24, 8, 4)
+        }
+        val version = TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"
+            textSize = 13f
+            setPadding(8, 0, 8, 16)
+        }
+        val play = Button(this).apply {
+            text = "Играть"
+            textSize = 20f
+            setOnClickListener {
+                val saved = savedBfArchive()
+                if (saved == null) pickBfArchive.launch(arrayOf("*/*")) else openBfArchive(saved)
+            }
+        }
+        val choose = Button(this).apply {
+            text = "Выбрать turtles.bf"
+            setOnClickListener { pickBfArchive.launch(arrayOf("*/*")) }
+        }
+        val tools = Button(this).apply {
+            text = "Инструменты разработчика"
+            setOnClickListener { setContentView(homeLayout) }
+        }
+        val quit = Button(this).apply {
+            text = "Выход"
+            setOnClickListener { finishAffinity() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+            addView(title)
+            addView(version)
+            addView(gameMenuArchiveText)
+            addView(play)
+            addView(choose)
+            addView(tools)
+            addView(quit)
+        }
+    }
+
     private val pickRarArchive = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -628,7 +709,14 @@ class MainActivity : ComponentActivity() {
         if (uri == null) {
             Log.i(TAG, "BF picker cancelled")
         } else {
-            reportView.text = "Проверяю индекс BIG v42 и составляю список ресурсов…"
+            rememberBfArchive(uri)
+            openBfArchive(uri)
+        }
+    }
+
+    private fun openBfArchive(uri: Uri) {
+        gameMenuArchiveText.text = "Читаю индекс архива…"
+        reportView.text = "Проверяю индекс BIG v42 и составляю список ресурсов…"
             scanExecutor.execute {
                 val result = try {
                     contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -655,6 +743,7 @@ class MainActivity : ComponentActivity() {
                                 "manifest-grounded levels matched"
                         )
                         if (entries.isEmpty()) {
+                            setContentView(homeLayout)
                             appendReport("\nСписок ресурсов недоступен: ${result.second.take(400)}")
                         } else if (levelEntries != null) {
                             showPcBig42ResourcePicker(uri, levelEntries, entries, true)
@@ -664,7 +753,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
+
     }
 
     /**
@@ -786,7 +875,7 @@ class MainActivity : ComponentActivity() {
         }
         val back = Button(this).apply {
             text = "← Главное меню"
-            setOnClickListener { setContentView(homeLayout) }
+            setOnClickListener { showGameMenu() }
         }
         if (levelsOnly) title.text = "Уровни BIG v42, собранные нативным декодером — ${entries.size}"
         root.addView(title)
@@ -838,7 +927,7 @@ class MainActivity : ComponentActivity() {
                             .setTitle("Геометрию не удалось показать")
                             .setMessage(result)
                             .setPositiveButton("К списку") { _, _ -> showPcBig42ResourcePicker(archive, allEntries) }
-                            .setNegativeButton("Главное меню") { _, _ -> setContentView(homeLayout) }
+                            .setNegativeButton("Главное меню") { _, _ -> showGameMenu() }
                             .show()
                     }
                 }
@@ -848,7 +937,7 @@ class MainActivity : ComponentActivity() {
                             .setTitle("По полу пройти не удалось")
                             .setMessage(result)
                             .setPositiveButton("К списку") { _, _ -> showPcBig42ResourcePicker(archive, allEntries) }
-                            .setNegativeButton("Главное меню") { _, _ -> setContentView(homeLayout) }
+                            .setNegativeButton("Главное меню") { _, _ -> showGameMenu() }
                             .show()
                     }
                 }
@@ -883,7 +972,7 @@ class MainActivity : ComponentActivity() {
                     } else if (onFailure != null) {
                         onFailure(result)
                     } else {
-                        setContentView(homeLayout)
+                        showGameMenu()
                     }
                 }
             }
@@ -921,7 +1010,7 @@ class MainActivity : ComponentActivity() {
                     } else if (onFailure != null) {
                         onFailure(result)
                     } else {
-                        setContentView(homeLayout)
+                        showGameMenu()
                     }
                 }
             }
@@ -1164,6 +1253,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val backToGameMenu = Button(this).apply {
+            text = "← Игровое меню"
+            setOnClickListener { showGameMenu() }
+        }
         val bfButton = Button(this).apply {
             text = "PC BIG v42: выбрать turtles.bf"
             setOnClickListener {
@@ -1193,6 +1286,7 @@ class MainActivity : ComponentActivity() {
         homeLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 12)
+            addView(backToGameMenu)
             addView(bfButton)
             addView(bfHint)
             addView(folderAnalysisButton)
@@ -1208,7 +1302,8 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             ))
         }
-        setContentView(homeLayout)
+        gameMenuLayout = buildGameMenu()
+        showGameMenu()
 
         val dm = resources.displayMetrics
         try { nativeInputSetScreen(dm.widthPixels, dm.heightPixels) }
@@ -1409,7 +1504,7 @@ class MainActivity : ComponentActivity() {
         gameSurface = null
         try { nativeGameResetSession() }
         catch (_: UnsatisfiedLinkError) { }
-        setContentView(homeLayout)
+        showGameMenu()
     }
 
     override fun onPause() {
