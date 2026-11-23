@@ -33,3 +33,35 @@ Nothing on this list is finished. Each item is a multi-step decoding task, and s
 measurement on the user's `turtles.bf` before code is written. The archive is not in the sandbox; it is
 available only on Google Drive, and the connector cannot transfer it (100 MB limit), so those measurements
 depend on the CI job `pc_real_archive` or on a file the user provides.
+
+## What the real archive index shows (measured, not assumed)
+
+Source: `docs/artifacts/pc_big42_entries.json` (1855 index entries, the committed names from `turtles.bf`,
+SHA-256 `f7f8e7ec1b4f058f…`). The archive itself is on Google Drive (`turtles.bf`, 757 573 632 bytes) and is
+read only on an ephemeral CI runner by the `pc_real_archive` job (`gdown`, then discarded), so the bytes of
+these resources are not in this repository and are not measured here.
+
+| Measure | Value |
+|---|---|
+| Index entries | 1855 (`.bin` 1709, `.mgb` 104, `.mft` 40, `.ico` 1, `.grs` 1) |
+| Resource names containing `_SND_` | 162, all `wow` variant; 161 distinct level prefixes |
+| Resource names containing `anim`, `anm`, `skin`, `script`, `trig`, `save`, `mission`, `music`, `wav`, `vag` | 0 each |
+| Names containing `cam` | 26 (camera resources) |
+| Names containing `ai` | 24 (AI/level-logic resources; names only, not parsed) |
+
+**Animation, scripts, triggers and save data have no resource of their own in this index.** They must be
+found inside the object records, so they can only be measured by parsing. Earlier notes that treated them as
+separate files were wrong.
+
+**Defect candidate: sound resources reach the level list.** Of the 347 grounded levels, 6 have `_SND_` names:
+`1104_SND_wow_ff0edc37.bin` (572 ground triangles, 2 linked objects), `1202_SND_…` (751, 1), `1207_SND_…` (404, 1),
+`1804_SND_…` (133, 2), `0309_SND_…` (2304, 23), `0805_SND_…` (40, 5). The pipeline classifies them as
+geometry because their bytes decode to triangles, but the name suggests sound. Whether those triangles are real
+level geometry or misread bytes is not known. Next step: a targeted census of these six on the archive (CI
+`pc_pipeline`), comparing their geometry records with the same-prefix level records. Until then nothing in the
+app is changed on this basis.
+
+**Next measurement:** count, on the archive, the object records that carry a skin/animation-graph reference
+(the PC geometry reader currently skips the 0xC0DE2002 skinning flag), and the `_SND_` payload layout. Both need
+a census change in `tools/tmnt_pc_big42_walk_host.cpp` and one CI run each. That change is not made in this
+commit.
