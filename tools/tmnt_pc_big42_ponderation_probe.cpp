@@ -1,8 +1,8 @@
 // Measures the skinning ponderation blocks of PC geometry records in a BIG v42 archive.
 //
 // Layout (Ray1Map, GEO_GeometricObject_Ponderation / VertexPonderation, at Jade a619c0d):
-//   flags i16 at 40, list count u16 at 42; then per list: bone index i16, weight count u16, a 64-byte bind
-//   matrix, and one u32 per weight: vertex index in the low 16 bits, the upper 16 bits of a float32 in the high
+//   flags i16 at 40, list count u16 at 42; then per list: bone index i16, weight count u16, a 68-byte bind
+//   matrix (a 72-byte list header in all), and one u32 per weight: vertex index in the low 16 bits, the upper 16 bits of a float32 in the high
 //   16 bits (the low 16 mantissa bits are zero).
 //
 // The app's PC geometry reader reads the bind pose and skips these weights. This probe only counts them, so the
@@ -73,10 +73,10 @@ bool parsePonderation(const uint8_t* payload, size_t size, uint32_t vertexCount,
     std::vector<uint8_t> count(vertexCount, 0);
     std::set<int32_t> recordBones;
     for (uint16_t i = 0; i < lists; ++i) {
-        if (at + 68 > size) { why = "truncated list header"; return false; }
+        if (at + 72 > size) { why = "truncated list header"; return false; }
         const int32_t bone = le16s(payload + at);
         const uint16_t weights = le16(payload + at + 2);
-        at += 68;
+        at += 72;
         if (size_t(weights) * 4 > size - at) { why = "truncated weights"; return false; }
         if (!recordBones.insert(bone).second) ++s.duplicateBoneInRecord;
         s.bones.insert(bone);
@@ -134,16 +134,16 @@ int runSelfTest() {
         put32(b, at, (bits & 0xFFFF0000u) | (vertex & 0xFFFFu));
     };
     auto build = [&](uint32_t extraVertex) {
-        std::vector<uint8_t> b(44 + 68 + 2 * 4 + 68 + 1 * 4, 0);
+        std::vector<uint8_t> b(44 + 72 + 2 * 4 + 72 + 1 * 4, 0);
         b[42] = 2;  // two lists
         size_t at = 44;
         b[at] = 3;  b[at + 2] = 2;  // bone 3, two weights
-        at += 68;
+        at += 72;
         putWeight(b, at, 0, 0.25f);
         putWeight(b, at + 4, extraVertex, 0.75f);
         at += 8;
         b[at] = 5; b[at + 2] = 1;   // bone 5, one weight
-        at += 68;
+        at += 72;
         putWeight(b, at, 1, 0.5f);
         return b;
     };
