@@ -49,9 +49,27 @@ these resources are not in this repository and are not measured here.
 | Names containing `cam` | 26 (camera resources) |
 | Names containing `ai` | 24 (AI/level-logic resources; names only, not parsed) |
 
-**Animation, scripts, triggers and save data have no resource of their own in this index.** They must be
-found inside the object records, so they can only be measured by parsing. Earlier notes that treated them as
-separate files were wrong.
+**Animation, scripts, triggers and save data cannot be found by resource name in this index.** The names carry
+no marker for them. Their records have to be identified by type and payload, which is not done yet.
+
+## Measured on the archive: skinning weights (CI `ponderation_probe`, `docs/artifacts/pc_big42_ponderation_probe.json`)
+
+- 139 PC geometry records in 86 resources carry the 0xC0DE2002 skinning code. All 139 parse with the Ray1Map layout
+  (72-byte list header, then one u32 per weight: vertex index low 16 bits, float upper 16 bits high).
+- Across them: 2 812 bone lists, 87 807 weights, 59 685 vertices. Every weight names a vertex of its record, no weight
+  is negative or non-finite, every vertex has at least one influence (1: 34 754, 2: 21 740, 3: 3 191), and every
+  vertex's weights sum to one within 0.6%. Bone indices run 0–40 (41 distinct).
+- The reader accepts 135 of the 139. It skips these weights today. Keeping them is the first concrete step to
+  skinned characters (turtles, enemies, bosses). The bones still need per-frame matrices from an animation record,
+  which is not yet identified.
+
+## Measured: what the .gao records reference
+
+`gao_reference_targets` counts, for each .gao record, the archive keys its 4-byte words name, grouped by the target's
+type and first word. The most-named targets are type 5 (MAT_MTT, 11 048 records), `0x8300387A` (6 159), type 1 (GEO,
+5 801), `0x6F61672E` (3 717), type 4 (MAT_MSM, 3 632), type 2 (LIGHT, 2 621). The animation-graph target is not
+among the named types yet: its first word has to be matched to a Ray1Map AG_AnimGraphFile record head before it
+can be called animation.
 
 **Defect candidate: sound resources reach the level list.** Of the 347 grounded levels, 6 have `_SND_` names:
 `1104_SND_wow_ff0edc37.bin` (572 ground triangles, 2 linked objects), `1202_SND_…` (751, 1), `1207_SND_…` (404, 1),
