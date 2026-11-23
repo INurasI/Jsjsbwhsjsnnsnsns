@@ -965,7 +965,7 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                ("pc_big42_ponderation_probe", check_ponderation_probe,
                 ("flagged_records", "flagged_parsed", "influences_per_vertex")),
                ("pc_big42_action_probe", check_action_probe,
-                ("candidates", "accepted", "reject_reasons"))]
+                ("candidates", "accepted", "reject_reasons", "act_shaped", "act_kits", "act_item_counts"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a

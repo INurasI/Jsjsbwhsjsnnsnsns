@@ -14,7 +14,7 @@ licence file is absent from the repository root.
 | Collision (walk on floor) | `game/pc_scene_collision`, `game/player_proxy`, `game/collision`; PC walk mode in `tmnt_jni.cpp` | Floor is "provisional": it takes near-horizontal faces, with no wall, slope, or step response measured on a device | Ray1Map does not decode collision; verify on device through the `Viewer session` diagnostic line |
 | Camera | `game/camera`, camera-relative movement in `game/gameplay` | Follow and bounds are tuned against the PC level bounds only; not checked on a device | Measure with the `Viewer session` line (frames, instances drawn) |
 | Controls | `input/input`, touch and gamepad mapping; on-screen controls visible in the user's screenshots | Attack, jump and dodge move only the placeholder box; no game action is bound to a PC asset | None needed for input; the actions need the animation and script systems below |
-| Animation | PS2 reader and skinning exist (`resources/ps2_animation_*`, `ps2_skinning`); PS2 is out of scope | No PC animation or skin decoder. The PC geometry reader skips skinned records (`tmnt_pc_geometry_reader.cpp`, the 0xC0DE2002 skinning flag) | `AG/AG_AnimGraph.cs`, `AG/AG_AnimGraphFile.cs`, `MDF/Modifiers/GAO/GAO_ModifierAnimatedGAO.cs` |
+| Animation | PS2 reader and skinning exist (`resources/ps2_animation_*`, `ps2_skinning`); PS2 is out of scope | PC action clips decode through the same reader (115 kits, see the measurement below), but no skeleton is attached and no object is linked to its action kit yet. The PC geometry reader keeps the skin weights (`tmnt_pc_geometry_reader.cpp`) | `AG/AG_AnimGraph.cs`, `AG/AG_AnimGraphFile.cs`, `MDF/Modifiers/GAO/GAO_ModifierAnimatedGAO.cs` |
 | Sound | `audio/audio_engine` (Oboe, PCM s16le only), `audio/sound_reader` (metadata only) | Compressed tracks from the PC sound archive are not decoded; the reader does not know the PC `sound` layout | `Serializable/DARE/DARE_SoundParam.cs`, `GameActions/Export/Jade_GameActions_ExportSounds.cs`, `MDF/Modifiers/GEN/GEN_ModifierSound.cs` |
 | Progress and saves | `game/save` stores a synthetic record (level id, position, turtle, checksum) | No mission, level-order or trigger data. The save format is not tied to any PC game state | `Serializable/AI/Scripting` and `AI/Links/*` for the AI and trigger structures |
 
@@ -59,9 +59,24 @@ no marker for them. Their records have to be identified by type and payload, whi
 - Across them: 2 812 bone lists, 87 807 weights, 59 685 vertices. Every weight names a vertex of its record, no weight
   is negative or non-finite, every vertex has at least one influence (1: 34 754, 2: 21 740, 3: 3 191), and every
   vertex's weights sum to one within 0.6%. Bone indices run 0–40 (41 distinct).
-- The reader accepts 135 of the 139. It skips these weights today. Keeping them is the first concrete step to
-  skinned characters (turtles, enemies, bosses). The bones still need per-frame matrices from an animation record,
-  which is not yet identified.
+- The reader accepts 135 of the 139. It now keeps the weights per drawn vertex (`tmnt_pc_geometry_reader.cpp`), and
+  leaves the skin empty when any drawn vertex has none. No skeleton is attached yet, so the skin is not applied.
+  The bones still need per-frame matrices from an animation record.
+
+## Measured: PC action kits (ACT_Action)
+
+`tools/tmnt_pc_big42_action_probe.cpp` now counts records by their structure before handing them to the PS2 reader.
+An ACT_Action record has a 1-byte item count (1 to 32), a loop byte, then 50-byte items whose first eight u32 words
+name EVE track lists. The same 50-byte layout as Ray1Map's Montreal `ACT_Action` (CI `action_probe`):
+
+- Records with the shape: 23 183, of which 1 342 hold exactly `2 + 50 × count` bytes. Most of them do not resolve
+  their references (below), so the shape alone is weak.
+- Track-list references that name a record of the same resource: 9 632 of 490 594.
+- Records whose every reference resolves: 3 227. Kits whose every key is one of them: 126, of which the PS2 reader
+  accepts 115 (3 177 clips, 142 955 tracks, 1 662 012 keys). The 11 rejections name the quaternion10 decoder.
+
+So the earlier "does not fit the 50-byte layout" count (11 014) came from loose candidates, not from the format.
+The PC action format is the Montreal one. What is still missing is the link from each game object to its kit.
 
 ## Measured: what the .gao records reference
 
@@ -79,7 +94,6 @@ level geometry or misread bytes is not known. Next step: a targeted census of th
 `pc_pipeline`), comparing their geometry records with the same-prefix level records. Until then nothing in the
 app is changed on this basis.
 
-**Next measurement:** count, on the archive, the object records that carry a skin/animation-graph reference
-(the PC geometry reader currently skips the 0xC0DE2002 skinning flag), and the `_SND_` payload layout. Both need
-a census change in `tools/tmnt_pc_big42_walk_host.cpp` and one CI run each. That change is not made in this
-commit.
+**Next measurement:** count, on the archive, the object records that carry an ActionData or skin reference to a
+kit, and the `_SND_` payload layout. Both need a census change in `tools/tmnt_pc_big42_walk_host.cpp` and one CI run
+each.
