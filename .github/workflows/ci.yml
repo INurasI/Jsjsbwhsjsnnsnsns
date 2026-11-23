@@ -113,7 +113,7 @@ jobs:
             echo "which the app prints on its diagnostics screen and in its first log line."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build arm64-v8a release APK (release-keystore signed when the secrets exist, otherwise debug-key signed)
+      - name: Build arm64-v8a release APK (release keystore from secrets, otherwise a per-build test key)
         env:
           TMNT_RELEASE_KEYSTORE_B64: ${{ secrets.TMNT_RELEASE_KEYSTORE_B64 }}
           TMNT_RELEASE_STORE_PASSWORD: ${{ secrets.TMNT_RELEASE_STORE_PASSWORD }}
@@ -122,8 +122,24 @@ jobs:
         run: |
           set -e
           if [ -n "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+            key_source="the release keystore from the TMNT_RELEASE_KEYSTORE_B64 secret"
             printf '%s' "$TMNT_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tmnt-release.jks"
             export TMNT_RELEASE_KEYSTORE="$RUNNER_TEMP/tmnt-release.jks"
+          else
+            # No release secrets are configured. Generate a key for this job only: it lives in the runner's temp
+            # directory, is never committed or printed, and expires in two days. Each build gets its own key, which is
+            # what the debug key already did on a fresh runner, so an earlier preview must be uninstalled first.
+            key_source="a per-build test key generated in this job (no release secrets are configured)"
+            export TMNT_RELEASE_STORE_PASSWORD="$(openssl rand -hex 24)"
+            export TMNT_RELEASE_KEY_PASSWORD="$TMNT_RELEASE_STORE_PASSWORD"
+            export TMNT_RELEASE_KEY_ALIAS=tmnt-test
+            openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=TMNT 2007 per-build test key" \
+              -keyout "$RUNNER_TEMP/tmnt-test.key" -out "$RUNNER_TEMP/tmnt-test.crt" 2>/dev/null
+            openssl pkcs12 -export -inkey "$RUNNER_TEMP/tmnt-test.key" -in "$RUNNER_TEMP/tmnt-test.crt" \
+              -name "$TMNT_RELEASE_KEY_ALIAS" -passout env:TMNT_RELEASE_STORE_PASSWORD \
+              -out "$RUNNER_TEMP/tmnt-test.p12"
+            rm -f "$RUNNER_TEMP/tmnt-test.key"
+            export TMNT_RELEASE_KEYSTORE="$RUNNER_TEMP/tmnt-test.p12"
           fi
           ./gradlew :app:assembleRelease --no-daemon --stacktrace \
             -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
@@ -140,11 +156,7 @@ jobs:
           {
             echo "### Release APK"
             echo
-            if [ -n "$TMNT_RELEASE_KEYSTORE_B64" ]; then
-              echo "\`app-release.apk\` is built with the release build type (not debuggable) and is signed with the release keystore from the TMNT_RELEASE_KEYSTORE_B64 secret."
-            else
-              echo "\`app-release.apk\` is built with the release build type (not debuggable). It is signed with the debug key, so it installs on a device but is not a store-signed build."
-            fi
+            echo "\`app-release.apk\` is built with the release build type (not debuggable) and is signed with $key_source."
             echo
             echo "sha256: \`$(cut -c1-64 /tmp/tmnt2007-release-arm64.sha256)\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -169,6 +181,7 @@ jobs:
             echo
             echo '```'
             cat /tmp/apk-contents.txt
+            grep -i 'certificate' /tmp/apksigner.txt 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
