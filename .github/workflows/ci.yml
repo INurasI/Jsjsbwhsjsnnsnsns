@@ -172,7 +172,16 @@ jobs:
           python3 tools/check_apk_contents.py "$apk" --require-signature | tee /tmp/apk-contents.txt
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$apksigner" ]; then
-            "$apksigner" verify --verbose --print-certs "$apk" | tee /tmp/apksigner.txt
+            # Keep apksigner's own exit status: a pipe into tee would hide a failed verification.
+            set +e
+            "$apksigner" verify --verbose --print-certs "$apk" > /tmp/apksigner.txt 2>&1
+            apksigner_rc=$?
+            set -e
+            cat /tmp/apksigner.txt
+            if [ "$apksigner_rc" -ne 0 ]; then
+              echo "::error title=apksigner::verify exited $apksigner_rc: $(tr '\n' ' ' < /tmp/apksigner.txt | cut -c1-400)"
+              exit 1
+            fi
           else
             echo "apksigner not found under ANDROID_HOME; the structural check above still ran"
           fi
@@ -190,7 +199,8 @@ jobs:
             if ! echo "$signers" | grep -qF "TMNT 2007 per-build test key"; then
               seen=$(echo "$signers" | tr '\n' ' ' | cut -c1-300)
               meta=$(unzip -Z1 "$apk" | grep '^META-INF/' | tr '\n' ' ' | cut -c1-200)
-              echo "::error title=Release signer::the release APK is not signed with the per-build test key; signers seen: [${seen}]; META-INF: [${meta}]"
+              apksigner_seen=$(tr '\n' ' ' < /tmp/apksigner.txt 2>/dev/null | cut -c1-300)
+              echo "::error title=Release signer::not signed with the per-build test key; apksigner=[${apksigner:-none}] signers seen: [${seen}]; apksigner output: [${apksigner_seen}]; META-INF: [${meta}]"
               exit 1
             fi
           fi
