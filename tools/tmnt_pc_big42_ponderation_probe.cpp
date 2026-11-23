@@ -213,6 +213,10 @@ int main(int argc, char** argv) {
     uint64_t flaggedReaderAccepted = 0, flaggedReaderRefused = 0, flaggedEntries = 0;
     std::map<std::string, uint64_t> refusals;
     std::map<std::string, uint64_t> flaggedByName;
+    // Every record of the archive by its FileEntry type and by the first payload word, to find where the
+    // animation data lives: the names carry no animation resource, so the records have to be counted.
+    std::map<std::string, uint64_t> recordKinds;
+    std::map<uint32_t, uint64_t> recordTypes;
     for (const auto& entry : index.entries) {
         if (!entry.dataRangeValid) continue;
         std::vector<uint8_t> stored, decoded, opaqueTail;
@@ -224,6 +228,11 @@ int main(int argc, char** argv) {
         if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
         bool entryFlagged = false;
         for (const auto& record : records) {
+            ++recordTypes[record.type];
+            if (record.payloadSize >= 4 && uint64_t(record.payloadOffset) + 4 <= decoded.size()) {
+                ++recordKinds["type=" + std::to_string(record.type) + " head=" +
+                              std::to_string(le32(decoded.data() + record.payloadOffset))];
+            }
             if (record.type != TmntPcGeometryReader::kPayloadType) continue;
             ++geometryRecords;
             if (record.payloadSize < 44 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
@@ -287,7 +296,22 @@ int main(int argc, char** argv) {
     out << "\n  },\n  \"top_resources\": [";
     for (size_t i = 0; i < top.size() && i < 40; ++i)
         out << (i ? "," : "") << "\n    {\"name\": \"" << top[i].second << "\", \"records\": " << top[i].first << "}";
-    out << "\n  ]\n}\n";
+    out << "\n  ],\n  \"record_types\": {";
+    first = true;
+    for (const auto& [type, count] : recordTypes) {
+        out << (first ? "" : ",") << "\n    \"" << type << "\": " << count;
+        first = false;
+    }
+    out << "\n  },\n  \"record_kinds\": {";
+    first = true;
+    std::vector<std::pair<uint64_t, std::string>> kinds;
+    for (const auto& [kind, count] : recordKinds) kinds.push_back({count, kind});
+    std::sort(kinds.rbegin(), kinds.rend());
+    for (size_t i = 0; i < kinds.size() && i < 80; ++i) {
+        out << (first ? "" : ",") << "\n    \"" << kinds[i].second << "\": " << kinds[i].first;
+        first = false;
+    }
+    out << "\n  }\n}\n";
 
     std::cout << out.str();
     if (!outPath.empty()) {
