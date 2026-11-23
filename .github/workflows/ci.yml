@@ -140,9 +140,36 @@ jobs:
           {
             echo "### Release APK"
             echo
-            echo "\`app-release.apk\` is built with the release build type (not debuggable). It is signed with the debug key, so it installs on a device but is not a store-signed build."
+            if [ -n "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+              echo "\`app-release.apk\` is built with the release build type (not debuggable) and is signed with the release keystore from the TMNT_RELEASE_KEYSTORE_B64 secret."
+            else
+              echo "\`app-release.apk\` is built with the release build type (not debuggable). It is signed with the debug key, so it installs on a device but is not a store-signed build."
+            fi
             echo
             echo "sha256: \`$(cut -c1-64 /tmp/tmnt2007-release-arm64.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the release APK contents and signature
+        # Proves what the package carries (manifest, dex, the arm64 library and the level manifest; no other ABI,
+        # no game data) and that it is signed. It needs no device. apksigner, when the runner ships it, also verifies
+        # the signature cryptographically; the structural check runs either way.
+        run: |
+          set -e
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          python3 tools/check_apk_contents.py "$apk" --require-signature | tee /tmp/apk-contents.txt
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$apksigner" ]; then
+            "$apksigner" verify --verbose --print-certs "$apk" | tee /tmp/apksigner.txt
+          else
+            echo "apksigner not found under ANDROID_HOME; the structural check above still ran"
+          fi
+          {
+            echo "### Release APK contents"
+            echo
+            echo '```'
+            cat /tmp/apk-contents.txt
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release APK artifact (best effort; quota may be full)
