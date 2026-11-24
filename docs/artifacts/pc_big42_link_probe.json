@@ -45,6 +45,9 @@
   "bind_rotation_first_match": 21,
   "bind_rotation_any_match": 76,
   "bind_non_orthonormal": 0,
+  "first_translation_zero": 4,
+  "first_rotation_identity": 86,
+  "bind_rotation_first_conj_match": 23,
   "act_ref_targets": [
     {"target": "type=5 head=5", "refs": 4979},
     {"target": "type=2197829754 head=2197829754", "refs": 4557},
