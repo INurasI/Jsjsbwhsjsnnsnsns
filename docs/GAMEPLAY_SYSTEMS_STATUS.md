@@ -156,3 +156,17 @@ The accepted action kits animate gizmo ids, and the skinned PC geometry weights 
 This is a count of matching ids, not a verified motion. It does say that the kit's tracks address the same joints the skin
 uses, which is the link the skinning needs. The keys are still the candidate decoding (Black Gator layout) and have not been
 evaluated against a skinned mesh.
+
+## Measured: kit keys against the bind pose (CI `link_probe`, reports `68e6a8c`, `bcb877f`)
+
+Each skin list carries a `Jade_Matrix` bind pose (columns I, J, K, T and a type word, 68 bytes). Compared with the first key of
+the kit's track for the same joint (joints named by both the skin and the kit of the same resource: 1 312):
+
+- First translation key equal to the bind translation: 3 of 755 joints with translation keys. Zero translation: 4.
+- First rotation key equal to the bind rotation: 21 of 1 312. Equal to its conjugate: 23. Identity (|w| > 0.999): 86.
+- No bind basis vector is off unit length (`bind_non_orthonormal` 0).
+
+So the first key of a joint does not hold the bind pose, and it is neither an absolute pose nor a plain delta from it. The
+likely reason is that the counts merge every clip of a kit into one first key per joint, so the first key is an arbitrary
+frame of an arbitrary action. Next measurement: per clip (`actionKey` of each clip), the frame-0 key of each joint, and whether
+some clip holds the bind pose at all. Until then, the key convention is not known and no skinned pose is applied.
