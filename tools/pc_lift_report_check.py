@@ -977,6 +977,10 @@ def check_link_probe(p, fail):
         if not (p.get("bind_rotation_first_match", 0) <= p.get("bind_rotation_any_match", 0)
                 <= p.get("bind_joints_with_rotation", 0)):
             fail("rotation matches must nest: first <= any <= joints with rotation")
+        if p.get("first_translation_zero", 0) > p.get("bind_joints_with_translation", 0):
+            fail("first_translation_zero cannot exceed bind_joints_with_translation")
+        if p.get("first_rotation_identity", 0) > p.get("bind_joints_with_rotation", 0):
+            fail("first_rotation_identity cannot exceed bind_joints_with_rotation")
         if p.get("bind_non_orthonormal", 0) > p["bind_joints"]:
             fail("bind_non_orthonormal cannot exceed bind_joints")
     # Joints: kit gizmos against skin bones. Checked only when the report carries them.

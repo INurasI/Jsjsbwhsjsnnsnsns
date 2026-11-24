@@ -122,6 +122,10 @@ struct LinkStats {
     uint64_t bindRotationFirstMatch = 0;     // first rotation key equals the bind rotation (|dot| > 0.999)
     uint64_t bindRotationAnyMatch = 0;
     uint64_t bindNonOrthonormal = 0;         // bind basis vectors are not unit length (scale in the matrix)
+    // Delta hypothesis: keys relative to the bind pose start at zero translation and identity rotation.
+    uint64_t firstTranslationZero = 0;       // first translation key has |t| < 1e-3 (over joints with translation)
+    uint64_t firstRotationIdentity = 0;      // first rotation key has |w| > 0.999 (over joints with rotation)
+    uint64_t bindRotationFirstConjMatch = 0; // first rotation key equals the conjugate of the bind rotation
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -384,6 +388,9 @@ int main(int argc, char** argv) {
             const KitJoint& k = joint->second;
             if (!k.translations.empty()) {
                 ++stats.bindJointsWithTranslation;
+                const auto& t0 = k.translations.front();
+                if (std::fabs(t0[0]) < 1e-3f && std::fabs(t0[1]) < 1e-3f && std::fabs(t0[2]) < 1e-3f)
+                    ++stats.firstTranslationZero;
                 const auto near = [&](const std::array<float, 3>& t) {
                     for (size_t c = 0; c < 3; ++c)
                         if (std::fabs(t[c] - bind.translation[c]) > 1e-3f) return false;
@@ -399,6 +406,12 @@ int main(int argc, char** argv) {
                     return std::fabs(dot) > 0.999f;
                 };
                 if (aligned(k.rotations.front())) ++stats.bindRotationFirstMatch;
+                if (std::fabs(k.rotations.front()[3]) > 0.999f) ++stats.firstRotationIdentity;
+                {
+                    const auto& q = k.rotations.front();
+                    const float dot = -q[0]*bind.rotation[0] - q[1]*bind.rotation[1] - q[2]*bind.rotation[2] + q[3]*bind.rotation[3];
+                    if (std::fabs(dot) > 0.999f) ++stats.bindRotationFirstConjMatch;
+                }
                 for (const auto& q : k.rotations) if (aligned(q)) { ++stats.bindRotationAnyMatch; break; }
             }
         }
@@ -544,6 +557,9 @@ int main(int argc, char** argv) {
         << ",\n  \"bind_rotation_first_match\": " << stats.bindRotationFirstMatch
         << ",\n  \"bind_rotation_any_match\": " << stats.bindRotationAnyMatch
         << ",\n  \"bind_non_orthonormal\": " << stats.bindNonOrthonormal
+        << ",\n  \"first_translation_zero\": " << stats.firstTranslationZero
+        << ",\n  \"first_rotation_identity\": " << stats.firstRotationIdentity
+        << ",\n  \"bind_rotation_first_conj_match\": " << stats.bindRotationFirstConjMatch
         << ",\n  \"act_ref_targets\": [";
     {
         std::vector<std::pair<uint64_t, std::string>> rows;
