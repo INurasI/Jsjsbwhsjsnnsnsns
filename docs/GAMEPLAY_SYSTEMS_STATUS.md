@@ -170,3 +170,17 @@ So the first key of a joint does not hold the bind pose, and it is neither an ab
 likely reason is that the counts merge every clip of a kit into one first key per joint, so the first key is an arbitrary
 frame of an arbitrary action. Next measurement: per clip (`actionKey` of each clip), the frame-0 key of each joint, and whether
 some clip holds the bind pose at all. Until then, the key convention is not known and no skinned pose is applied.
+
+## Measured: clip by clip, and the parent hypothesis (CI `link_probe`, reports `b3abd72`, `2244360`, `8e20757`, `c8fbf76`)
+
+- Clips of the kits in resources with skin: 2 734. Clips where at least 80% of the joints match the bind pose: 0. So no clip is
+  the rest pose in absolute terms. Joints that match the bind rotation in some clip: 53 (57 for the conjugate); translation: 5.
+- Parent hypothesis: each key is the local pose under a bone of the same skin, `inv(B_p) * B_j` (translation in the parent frame).
+  Rotation keys match this for 452 of 1 312 joints (19 739 clip-joint pairs). A control with pseudo-random parent rotations gives
+  97 joints (312 pairs). So the signal is real, and about a third of the joints are explained.
+- Translation: no parent-frame match (0). Without the parent rotation, 40 joints match, which is at chance level.
+
+Reading: the rotation keys are local to a parent bone. The joints that do not match probably have a parent that is not in the
+41-bone skin (a bone with no weights has no bind matrix in the skin), so the parent is unknown. The translation convention is
+still open. Next: take the parent set from the kit itself, not from the skin, and find the translation convention on the
+joints that do match the rotation.
