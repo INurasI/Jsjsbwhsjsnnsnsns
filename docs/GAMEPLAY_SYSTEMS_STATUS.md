@@ -142,3 +142,17 @@ object header has to be parsed before the reference can be found. Parsing the ob
 The Drive folder holds `turtles.zip` with `.z01` to `.z05` next to `turtles.bf`. Joined, the set has one member: `turtles.bf`,
 757 573 632 bytes, the same size as the archive the other jobs read. So no second archive exists there. Unresolved references
 cannot be explained by files outside `turtles.bf`; the cause is still open (the ACT layout, or a reference form not yet read).
+
+## Measured: kit joints are the skin bones (CI `link_probe`, report `9700802`)
+
+The accepted action kits animate gizmo ids, and the skinned PC geometry weights bones per vertex. Counted per resource:
+
+- Resources with skinned geometry: 85. Of those, 80 also hold an accepted kit.
+- Skin bones named by those resources: 1 448. Of them, 1 312 are gizmos of the kit in the same resource (90.6%).
+- Resources where every skin bone is a gizmo of the kit: 72 of 80.
+- Over the whole archive: 41 distinct skin bones (0 to 40), and 40 of them are gizmos of some kit (the largest gizmo is 39).
+  Bone 40 is the one that no kit animates.
+
+This is a count of matching ids, not a verified motion. It does say that the kit's tracks address the same joints the skin
+uses, which is the link the skinning needs. The keys are still the candidate decoding (Black Gator layout) and have not been
+evaluated against a skinned mesh.
