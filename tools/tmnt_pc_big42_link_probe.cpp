@@ -12,6 +12,7 @@
 #include "resources/ps2_animation_reader.h"
 #include "resources/tmnt_big42_reader.h"
 #include "resources/tmnt_pc_file_entry_reader.h"
+#include "resources/tmnt_pc_geometry_reader.h"
 #include "resources/tmnt_pc_resource_decoder.h"
 
 #include <fcntl.h>
@@ -97,6 +98,18 @@ struct LinkStats {
     uint64_t actRefsFatKey = 0;       // act track-list words that equal some FAT key
     uint64_t actShapedFatKeyAll = 0;  // act-shaped records whose every reference is a FAT key
     uint64_t gaoWordsFatKey = 0;      // .gao words that equal some FAT key
+    // Joints: the gizmo ids an accepted kit animates against the bones its resource's skinned geometry weights.
+    uint64_t skinGeometryRecords = 0;
+    uint64_t skinResources = 0;
+    uint64_t skinBonesTotal = 0;          // per resource, summed
+    uint64_t kitResources = 0;
+    uint64_t kitGizmosDistinctTotal = 0;  // per resource, summed
+    uint64_t skinAndKitResources = 0;
+    uint64_t skinBonesCoveredByResourceKit = 0;
+    uint64_t skinResourcesFullyCovered = 0;
+    uint64_t skinBonesGlobalDistinct = 0;
+    uint64_t skinBonesCoveredGlobal = 0;
+    uint64_t kitGizmoMax = 0;
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -183,6 +196,8 @@ int main(int argc, char** argv) {
     std::unordered_map<uint32_t, uint32_t> keyCount;
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> keyTarget;  // key -> (type, first payload word)
     std::unordered_map<uint32_t, std::string> acceptedKitKeys;              // kit key -> resource name
+    std::map<std::string, std::set<uint32_t>> kitGizmosByResource;          // resource -> gizmos of its accepted kits
+    std::map<std::string, std::set<uint32_t>> skinBonesByResource;          // resource -> bones its skin weights
     for (const auto& entry : index.entries) {
         if (!entry.dataRangeValid) continue;
         std::vector<uint8_t> stored, decoded, opaqueTail;
@@ -237,9 +252,51 @@ int main(int argc, char** argv) {
                 ++stats.acceptedKits;
                 stats.acceptedKitClips += report.clips;
                 acceptedKitKeys[record.key] = name;
+                for (const auto& clip : mesh.animations)
+                    for (const auto& track : clip.tracks)
+                        if (track.gizmo != 0xffff) {
+                            kitGizmosByResource[name].insert(track.gizmo);
+                            stats.kitGizmoMax = std::max<uint64_t>(stats.kitGizmoMax, track.gizmo);
+                        }
             }
         }
+        // The bones the skinned geometry of this resource weights (vertices with a positive weight only).
+        for (const auto& record : records) {
+            if (record.type != TmntPcGeometryReader::kPayloadType || record.payloadSize == 0 ||
+                uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const TmntPcGeometryReader geometryReader;
+            ObjMesh skin;
+            TmntPcGeometryDiagnostics skinDiag;
+            std::string skinError;
+            if (!geometryReader.parse(decoded.data() + record.payloadOffset, record.payloadSize, skin, skinDiag, skinError))
+                continue;
+            ++stats.skinGeometryRecords;
+            for (size_t v = 0; v < skin.boneIndices.size() && v < skin.boneWeights.size(); ++v)
+                for (size_t k = 0; k < 4; ++k)
+                    if (skin.boneWeights[v][k] > 0.0f) skinBonesByResource[name].insert(skin.boneIndices[v][k]);
+        }
     }
+    // Per resource: does the kit's gizmo set cover the bones the skin weights? Global: over all bones and kits.
+    std::set<uint32_t> allKitGizmos, allSkinBones;
+    for (const auto& [resource, gizmos] : kitGizmosByResource) {
+        ++stats.kitResources;
+        stats.kitGizmosDistinctTotal += gizmos.size();
+        allKitGizmos.insert(gizmos.begin(), gizmos.end());
+    }
+    for (const auto& [resource, bones] : skinBonesByResource) {
+        ++stats.skinResources;
+        stats.skinBonesTotal += bones.size();
+        allSkinBones.insert(bones.begin(), bones.end());
+        const auto kit = kitGizmosByResource.find(resource);
+        if (kit == kitGizmosByResource.end()) continue;
+        ++stats.skinAndKitResources;
+        size_t covered = 0;
+        for (uint32_t bone : bones) if (kit->second.count(bone)) ++covered;
+        stats.skinBonesCoveredByResourceKit += covered;
+        if (covered == bones.size()) ++stats.skinResourcesFullyCovered;
+    }
+    stats.skinBonesGlobalDistinct = allSkinBones.size();
+    for (uint32_t bone : allSkinBones) if (allKitGizmos.count(bone)) ++stats.skinBonesCoveredGlobal;
     std::vector<std::pair<uint32_t, uint32_t>> repeatedKeys;  // (records carrying the key, key)
     for (const auto& [key, count] : keyCount) {
         if (count <= 1) continue;
@@ -359,6 +416,17 @@ int main(int argc, char** argv) {
         << ",\n  \"act_refs_fat_key\": " << stats.actRefsFatKey
         << ",\n  \"act_shaped_fat_key_all\": " << stats.actShapedFatKeyAll
         << ",\n  \"gao_words_fat_key\": " << stats.gaoWordsFatKey
+        << ",\n  \"skin_geometry_records\": " << stats.skinGeometryRecords
+        << ",\n  \"skin_resources\": " << stats.skinResources
+        << ",\n  \"skin_bones_total\": " << stats.skinBonesTotal
+        << ",\n  \"kit_resources\": " << stats.kitResources
+        << ",\n  \"kit_gizmos_distinct_total\": " << stats.kitGizmosDistinctTotal
+        << ",\n  \"kit_gizmo_max\": " << stats.kitGizmoMax
+        << ",\n  \"skin_and_kit_resources\": " << stats.skinAndKitResources
+        << ",\n  \"skin_bones_covered_by_resource_kit\": " << stats.skinBonesCoveredByResourceKit
+        << ",\n  \"skin_resources_fully_covered\": " << stats.skinResourcesFullyCovered
+        << ",\n  \"skin_bones_global_distinct\": " << stats.skinBonesGlobalDistinct
+        << ",\n  \"skin_bones_covered_global\": " << stats.skinBonesCoveredGlobal
         << ",\n  \"act_ref_targets\": [";
     {
         std::vector<std::pair<uint64_t, std::string>> rows;

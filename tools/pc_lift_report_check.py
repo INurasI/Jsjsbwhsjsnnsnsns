@@ -963,6 +963,18 @@ def check_link_probe(p, fail):
         fail("gao_kit_same_resource and gao_kit_other_resource must add up to gao_kit_words")
     if p.get("gao_naming_kit", 0) > p.get("gao_records", 0):
         fail("more .gao records name a kit than there are .gao records")
+    # Joints: kit gizmos against skin bones. Checked only when the report carries them.
+    if "skin_resources" in p:
+        if p.get("skin_and_kit_resources", 0) > min(p["skin_resources"], p.get("kit_resources", 0)):
+            fail("skin_and_kit_resources cannot exceed either the skin or the kit resource count")
+        if p.get("skin_resources_fully_covered", 0) > p.get("skin_and_kit_resources", 0):
+            fail("skin_resources_fully_covered cannot exceed skin_and_kit_resources")
+        if p.get("skin_bones_covered_by_resource_kit", 0) > p.get("skin_bones_total", 0):
+            fail("skin_bones_covered_by_resource_kit cannot exceed skin_bones_total")
+        if p.get("skin_bones_covered_global", 0) > p.get("skin_bones_global_distinct", 0):
+            fail("skin_bones_covered_global cannot exceed skin_bones_global_distinct")
+        if p.get("kit_resources", 0) > 0 and p.get("kit_gizmos_distinct_total", 0) < p["kit_resources"]:
+            fail("every kit resource has at least one gizmo")
     # File-level keys (FAT). Added after the first report; checked only when the report carries them.
     if "fat_keys" in p:
         if p["fat_keys"] != p.get("entries_listed"):
