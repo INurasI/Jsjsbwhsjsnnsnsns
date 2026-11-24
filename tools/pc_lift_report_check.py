@@ -988,6 +988,8 @@ def check_link_probe(p, fail):
                 fail("joints_rotation_matched_any_clip cannot exceed bind_joints_with_kit")
             if p.get("joints_parent_rotation_any", 0) > p.get("joints_rotation_key", 0):
                 fail("joints_parent_rotation_any cannot exceed joints_rotation_key")
+            if p.get("control_joints_parent_rotation_any", 0) > p.get("joints_rotation_key", 0):
+                fail("control_joints_parent_rotation_any cannot exceed joints_rotation_key")
             if p.get("joints_parent_translation_any", 0) > p.get("bind_joints_with_translation", 0):
                 fail("joints_parent_translation_any cannot exceed bind_joints_with_translation")
             if p.get("joints_translation_matched_any_clip", 0) > p.get("bind_joints_with_kit", 0):

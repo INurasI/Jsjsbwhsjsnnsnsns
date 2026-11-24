@@ -141,6 +141,9 @@ struct LinkStats {
     uint64_t jointsParentRotationAny = 0;    // distinct (resource, joint) with a parent rotation hit
     uint64_t jointsParentTranslationAny = 0;
     uint64_t jointsRotationWithParentCandidates = 0;  // distinct (resource, joint) with a rotation key and a parent set
+    // Control: the same parent test with pseudo-random parent rotations that no bind pose produced. Chance agreement shows here.
+    uint64_t controlParentRotationHits = 0;
+    uint64_t controlJointsParentRotationAny = 0;
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -509,7 +512,7 @@ int main(int argc, char** argv) {
         stats.jointsTranslationMatchedAnyClip = transAny.size();
 
         // Parent test, per resource: every bind bone is a candidate parent of every other.
-        std::set<std::pair<std::string, uint32_t>> parentRotAny, parentTransAny, parentCandidates;
+        std::set<std::pair<std::string, uint32_t>> parentRotAny, parentTransAny, parentCandidates, controlRotAny;
         for (const auto& [resource, binds] : bindJointsByResource) {
             const auto clips = kitClipsByResource.find(resource);
             if (clips == kitClipsByResource.end()) continue;
@@ -533,6 +536,23 @@ int main(int argc, char** argv) {
                                 parentRotAny.insert({resource, gizmo});
                             }
                         }
+                        if (j.hasR) {
+                            std::array<float, 4> fake{std::sin(float(parentBone) * 12.9898f + 0.1f),
+                                                      std::cos(float(parentBone) * 78.233f + 0.7f),
+                                                      std::sin(float(parentBone) * 37.719f + 0.3f),
+                                                      std::cos(float(parentBone) * 4.1414f + 1.9f)};
+                            const float norm = std::sqrt(fake[0]*fake[0] + fake[1]*fake[1] + fake[2]*fake[2] + fake[3]*fake[3]);
+                            for (float& c : fake) c /= norm;
+                            const auto cl1 = qmul(qconj(fake), child.rotation);
+                            const auto cl2 = qmul(child.rotation, qconj(fake));
+                            const auto cdot = [&](const std::array<float, 4>& a) {
+                                return std::fabs(j.r[0]*a[0] + j.r[1]*a[1] + j.r[2]*a[2] + j.r[3]*a[3]);
+                            };
+                            if (cdot(cl1) > 0.999f || cdot(cl2) > 0.999f) {
+                                ++stats.controlParentRotationHits;
+                                controlRotAny.insert({resource, gizmo});
+                            }
+                        }
                         if (j.hasT) {
                             const std::array<float, 3> d{child.translation[0] - parent.translation[0],
                                                          child.translation[1] - parent.translation[1],
@@ -551,6 +571,7 @@ int main(int argc, char** argv) {
             }
         }
         stats.jointsParentRotationAny = parentRotAny.size();
+        stats.controlJointsParentRotationAny = controlRotAny.size();
         stats.jointsParentTranslationAny = parentTransAny.size();
         stats.jointsRotationWithParentCandidates = parentCandidates.size();
     }
@@ -707,6 +728,8 @@ int main(int argc, char** argv) {
         << ",\n  \"joints_parent_rotation_any\": " << stats.jointsParentRotationAny
         << ",\n  \"joints_parent_translation_any\": " << stats.jointsParentTranslationAny
         << ",\n  \"joints_rotation_key\": " << stats.jointsRotationWithParentCandidates
+        << ",\n  \"control_parent_rotation_hits\": " << stats.controlParentRotationHits
+        << ",\n  \"control_joints_parent_rotation_any\": " << stats.controlJointsParentRotationAny
         << ",\n  \"first_translation_zero\": " << stats.firstTranslationZero
         << ",\n  \"first_rotation_identity\": " << stats.firstRotationIdentity
         << ",\n  \"bind_rotation_first_conj_match\": " << stats.bindRotationFirstConjMatch
