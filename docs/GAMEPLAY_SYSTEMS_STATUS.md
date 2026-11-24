@@ -136,3 +136,9 @@ The `.gao` `ActionData` layout (Ray1Map `OBJ_GameObject_ActionData.cs`) names th
 the animation graph as a second one (`AnimGraph`, only for version 14 and up). Both are FAT-key references in Ray1Map's reader. The
 archive does not show them as FAT keys in a count of 247, so either the `.gao` version differs from that reader's assumption, or the
 object header has to be parsed before the reference can be found. Parsing the object header is the next measurement, not a guess.
+
+## Measured: the split turtles.zip (CI `zip_listing`, `docs/artifacts/pc_turtles_zip_listing.json`)
+
+The Drive folder holds `turtles.zip` with `.z01` to `.z05` next to `turtles.bf`. Joined, the set has one member: `turtles.bf`,
+757 573 632 bytes, the same size as the archive the other jobs read. So no second archive exists there. Unresolved references
+cannot be explained by files outside `turtles.bf`; the cause is still open (the ACT layout, or a reference form not yet read).
