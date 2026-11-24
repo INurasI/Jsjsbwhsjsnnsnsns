@@ -784,7 +784,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun playLevel(archive: Uri, levels: List<PcBig42Entry>, all: List<PcBig42Entry>) {
         val remembered = gamePrefs.getInt("last_level_index", -1)
-        val entry = levels.firstOrNull { it.index == remembered } ?: levels.first()
+        // A level with a spawn point in the manifest is the one a first run should land in.
+        val spawn = pcBig42SpawnLevelIndexes()
+        val candidates = levels.filter { spawn.contains(it.index) }.ifEmpty { levels }
+        val entry = candidates.firstOrNull { it.index == remembered } ?: candidates.first()
         gamePrefs.edit().putInt("last_level_index", entry.index).apply()
         recordDiagnosticEvent("Играть: уровень #${entry.index} ${entry.path}")
         loadPcBig42SceneWalkable(archive, entry) { result ->
@@ -794,6 +797,23 @@ class MainActivity : ComponentActivity() {
                 .setPositiveButton("К списку уровней") { _, _ -> showPcBig42ResourcePicker(archive, levels, all, true) }
                 .setNegativeButton("Главное меню") { _, _ -> showGameMenu() }
                 .show()
+        }
+    }
+
+    /** The levels whose manifest entry records a spawn point; empty if the manifest cannot be read. */
+    private fun pcBig42SpawnLevelIndexes(): Set<Int> {
+        return try {
+            val text = assets.open("pc_big42_levels.json").bufferedReader().use { it.readText() }
+            val levels = org.json.JSONObject(text).optJSONArray("levels") ?: return emptySet()
+            val indexes = mutableSetOf<Int>()
+            for (i in 0 until levels.length()) {
+                val level = levels.optJSONObject(i) ?: continue
+                if (level.optBoolean("has_spawn", false)) indexes += level.optInt("index", -1)
+            }
+            indexes
+        } catch (e: Exception) {
+            Log.i(TAG, "PC level spawn list unavailable: ${e.javaClass.simpleName}")
+            emptySet()
         }
     }
 
