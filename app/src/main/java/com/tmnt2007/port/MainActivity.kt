@@ -610,6 +610,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var gameMenuLayout: LinearLayout
     private lateinit var gameMenuArchiveText: TextView
+    // Set when «Играть» had to ask for turtles.bf first: the picked archive then starts the level directly.
+    private var autoPlayAfterPick = false
     private val gamePrefs by lazy { getSharedPreferences("tmnt_game", MODE_PRIVATE) }
 
     private fun rememberBfArchive(uri: Uri) {
@@ -660,7 +662,12 @@ class MainActivity : ComponentActivity() {
             textSize = 20f
             setOnClickListener {
                 val saved = savedBfArchive()
-                if (saved == null) pickBfArchive.launch(arrayOf("*/*")) else openBfArchive(saved)
+                if (saved == null) {
+                    autoPlayAfterPick = true
+                    pickBfArchive.launch(arrayOf("*/*"))
+                } else {
+                    openBfArchive(saved, autoPlay = true)
+                }
             }
         }
         val choose = Button(this).apply {
@@ -707,14 +714,17 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) {
+            autoPlayAfterPick = false
             Log.i(TAG, "BF picker cancelled")
         } else {
             rememberBfArchive(uri)
-            openBfArchive(uri)
+            val autoPlay = autoPlayAfterPick
+            autoPlayAfterPick = false
+            openBfArchive(uri, autoPlay)
         }
     }
 
-    private fun openBfArchive(uri: Uri) {
+    private fun openBfArchive(uri: Uri, autoPlay: Boolean = false) {
         gameMenuArchiveText.text = "Читаю индекс архива…"
         reportView.text = "Проверяю индекс BIG v42 и составляю список ресурсов…"
             scanExecutor.execute {
@@ -745,6 +755,8 @@ class MainActivity : ComponentActivity() {
                         if (entries.isEmpty()) {
                             setContentView(homeLayout)
                             appendReport("\nСписок ресурсов недоступен: ${result.second.take(400)}")
+                        } else if (autoPlay && levelEntries != null) {
+                            playLevel(uri, levelEntries, entries)
                         } else if (levelEntries != null) {
                             showPcBig42ResourcePicker(uri, levelEntries, entries, true)
                         } else {
@@ -754,6 +766,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+    }
+
+    /**
+     * «Играть»: walk the last level played, or the first grounded level when nothing was played yet. The level
+     * list is the one the CI walk measured, so every entry here decodes to walkable geometry. A failure goes back
+     * to the level list rather than to a dead end.
+     */
+    private fun playLevel(archive: Uri, levels: List<PcBig42Entry>, all: List<PcBig42Entry>) {
+        val remembered = gamePrefs.getInt("last_level_index", -1)
+        val entry = levels.firstOrNull { it.index == remembered } ?: levels.first()
+        gamePrefs.edit().putInt("last_level_index", entry.index).apply()
+        recordDiagnosticEvent("Играть: уровень #${entry.index} ${entry.path}")
+        loadPcBig42SceneWalkable(archive, entry) { result ->
+            AlertDialog.Builder(this)
+                .setTitle("Уровень не запустился")
+                .setMessage(result)
+                .setPositiveButton("К списку уровней") { _, _ -> showPcBig42ResourcePicker(archive, levels, all, true) }
+                .setNegativeButton("Главное меню") { _, _ -> showGameMenu() }
+                .show()
+        }
     }
 
     /**
