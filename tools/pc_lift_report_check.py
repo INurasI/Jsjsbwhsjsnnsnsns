@@ -1023,6 +1023,25 @@ def check_sound_probe(p, fail):
             fail(f"{key} holds at most 40 rows")
 
 
+def check_zip_listing(p, fail):
+    """The member list of the split turtles.zip (.github/workflows/ci.yml, job zip_listing).
+
+    The report is the central directory only: names, sizes and an extension census. Its counts must agree with
+    the names it prints, and the parts must be the six the job downloads.
+    """
+    if p.get("parts") != 6:
+        fail("turtles.zip is six parts (turtles.zip and .z01 to .z05)")
+    names = p.get("names", [])
+    if p.get("members") != len(names):
+        fail("members must equal the number of names printed")
+    if p.get("bf_members", 0) > p.get("members", 0):
+        fail("bf_members cannot exceed members")
+    if sum(p.get("extensions", {}).values()) != p.get("members"):
+        fail("the extension census must add up to members")
+    if sum(1 for n in names if n.lower().endswith(".bf")) != p.get("bf_members"):
+        fail("bf_members must count the printed names that end in .bf")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
@@ -1038,6 +1057,8 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                 ("candidates", "accepted", "reject_reasons", "act_shaped", "act_kits", "act_item_counts")),
                ("pc_big42_link_probe", check_link_probe,
                 ("gao_records", "gao_naming_kit", "gao_kit_words")),
+               ("pc_turtles_zip_listing", check_zip_listing,
+                ("members", "bf_members", "extensions", "names")),
                ("pc_big42_sound_probe", check_sound_probe,
                 ("records", "wave_records", "wave_with_format"))]
 

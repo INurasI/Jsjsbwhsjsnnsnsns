@@ -724,6 +724,80 @@ jobs:
             done
           fi
 
+  zip_listing:
+    # Lists the members of the split archive turtles.zip (+ .z01 to .z05) that sits next to turtles.bf on Google Drive.
+    # Only the central directory is read: names and sizes. Nothing is extracted, executed or uploaded. The report keeps
+    # member names and sizes, the same kind of record as the committed resource index.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-zip]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download the split archive parts on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/zip"
+          gdown --fuzzy "https://drive.google.com/file/d/1JBRb9NyVAWXrRTmmaJxMNFPLJYkWfRgX/view" --output "$RUNNER_TEMP/zip/turtles.z01"
+          gdown --fuzzy "https://drive.google.com/file/d/1ir7ZLcNTvYj7MLZjpC7KrVKobk-7LI3t/view" --output "$RUNNER_TEMP/zip/turtles.z02"
+          gdown --fuzzy "https://drive.google.com/file/d/1YpVf2ZxwuIIl3Btbk1cMaKiC4k-1jMDR/view" --output "$RUNNER_TEMP/zip/turtles.z03"
+          gdown --fuzzy "https://drive.google.com/file/d/1glUwZ24Xl_5wyvo4ktcnUtHKyEnIKVSf/view" --output "$RUNNER_TEMP/zip/turtles.z04"
+          gdown --fuzzy "https://drive.google.com/file/d/1dQABZtjf65ONe37qsqhbWfjF-sDCy9OZ/view" --output "$RUNNER_TEMP/zip/turtles.z05"
+          gdown --fuzzy "https://drive.google.com/file/d/1IG6qK_xKb_zWPMr7soGViKEanSg9NCHn/view" --output "$RUNNER_TEMP/zip/turtles.zip"
+          for part in z01 z02 z03 z04 z05; do test "$(stat -c '%s' "$RUNNER_TEMP/zip/turtles.$part")" = "104857600"; done
+          test "$(stat -c '%s' "$RUNNER_TEMP/zip/turtles.zip")" = "85514988"
+      - name: Join the parts and list the central directory only
+        run: |
+          command -v zip >/dev/null || sudo apt-get install -y -q zip
+          cd "$RUNNER_TEMP/zip"
+          zip -q -s 0 turtles.zip --out joined.zip
+          python3 - <<'PY' > "$RUNNER_TEMP/zip_listing.json"
+          import json, os, zipfile
+          path = os.path.join(os.environ["RUNNER_TEMP"], "zip", "joined.zip")
+          with zipfile.ZipFile(path) as z:
+              infos = z.infolist()
+          names = [i.filename for i in infos]
+          sizes = [i.file_size for i in infos]
+          extensions = {}
+          for n in names:
+              ext = os.path.splitext(n)[1].lower() or "(none)"
+              extensions[ext] = extensions.get(ext, 0) + 1
+          report = {
+              "schema": 1,
+              "parts": 6,
+              "part_bytes_each": 104857600,
+              "joined_bytes": os.path.getsize(path),
+              "members": len(names),
+              "member_bytes": sum(sizes),
+              "bf_members": sum(1 for n in names if n.lower().endswith(".bf")),
+              "extensions": dict(sorted(extensions.items(), key=lambda kv: -kv[1])),
+              "names": names,
+          }
+          print(json.dumps(report, indent=1, ensure_ascii=False))
+          PY
+          python3 -c "import json,os; d=json.load(open(os.environ['RUNNER_TEMP']+'/zip_listing.json')); print('members', d['members'], 'bf', d['bf_members'], 'extensions', list(d['extensions'].items())[:12])" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/zip/joined.zip"
+      - name: Commit the listing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/zip_listing.json" docs/artifacts/pc_turtles_zip_listing.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_turtles_zip_listing.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the member list of the split turtles.zip"
+            for attempt in 1 2 3; do
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+              sleep 5
+            done
+          fi
+
   sound_probe:
     # Measures the sound records of the real archive: which are RIFF/WAVE shaped, with what formats and chunks.
     # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
