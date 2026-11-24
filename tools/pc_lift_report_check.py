@@ -963,6 +963,22 @@ def check_link_probe(p, fail):
         fail("gao_kit_same_resource and gao_kit_other_resource must add up to gao_kit_words")
     if p.get("gao_naming_kit", 0) > p.get("gao_records", 0):
         fail("more .gao records name a kit than there are .gao records")
+    # Bind pose against the kit's first keys. Checked only when the report carries them.
+    if "bind_joints" in p:
+        if p.get("bind_joints_with_kit", 0) > p["bind_joints"]:
+            fail("bind_joints_with_kit cannot exceed bind_joints")
+        if p.get("bind_joints_with_translation", 0) > p.get("bind_joints_with_kit", 0):
+            fail("bind_joints_with_translation cannot exceed bind_joints_with_kit")
+        if p.get("bind_joints_with_rotation", 0) > p.get("bind_joints_with_kit", 0):
+            fail("bind_joints_with_rotation cannot exceed bind_joints_with_kit")
+        if not (p.get("bind_translation_first_match", 0) <= p.get("bind_translation_any_match", 0)
+                <= p.get("bind_joints_with_translation", 0)):
+            fail("translation matches must nest: first <= any <= joints with translation")
+        if not (p.get("bind_rotation_first_match", 0) <= p.get("bind_rotation_any_match", 0)
+                <= p.get("bind_joints_with_rotation", 0)):
+            fail("rotation matches must nest: first <= any <= joints with rotation")
+        if p.get("bind_non_orthonormal", 0) > p["bind_joints"]:
+            fail("bind_non_orthonormal cannot exceed bind_joints")
     # Joints: kit gizmos against skin bones. Checked only when the report carries them.
     if "skin_resources" in p:
         if p.get("skin_and_kit_resources", 0) > min(p["skin_resources"], p.get("kit_resources", 0)):

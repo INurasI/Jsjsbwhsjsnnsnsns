@@ -30,6 +30,8 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <array>
+#include <cmath>
 #include <vector>
 
 using namespace tmnt::resources;
@@ -110,6 +112,16 @@ struct LinkStats {
     uint64_t skinBonesGlobalDistinct = 0;
     uint64_t skinBonesCoveredGlobal = 0;
     uint64_t kitGizmoMax = 0;
+    // Bind pose against the kit's first keys, per joint that a resource's skin and kit both name.
+    uint64_t bindJoints = 0;            // (resource, bone) with a bind matrix in the skin
+    uint64_t bindJointsWithKit = 0;     // ... whose resource kit has a track for that gizmo
+    uint64_t bindJointsWithTranslation = 0;
+    uint64_t bindJointsWithRotation = 0;
+    uint64_t bindTranslationFirstMatch = 0;  // first translation key equals the bind translation (1e-3)
+    uint64_t bindTranslationAnyMatch = 0;    // any of the first 64 translation keys does
+    uint64_t bindRotationFirstMatch = 0;     // first rotation key equals the bind rotation (|dot| > 0.999)
+    uint64_t bindRotationAnyMatch = 0;
+    uint64_t bindNonOrthonormal = 0;         // bind basis vectors are not unit length (scale in the matrix)
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -198,6 +210,18 @@ int main(int argc, char** argv) {
     std::unordered_map<uint32_t, std::string> acceptedKitKeys;              // kit key -> resource name
     std::map<std::string, std::set<uint32_t>> kitGizmosByResource;          // resource -> gizmos of its accepted kits
     std::map<std::string, std::set<uint32_t>> skinBonesByResource;          // resource -> bones its skin weights
+    // Per resource and gizmo: the first keys of each kind, for the bind comparison.
+    struct KitJoint {
+        std::vector<std::array<float, 3>> translations;  // up to 64
+        std::vector<std::array<float, 4>> rotations;     // up to 64, (x, y, z, w)
+    };
+    std::map<std::string, std::map<uint32_t, KitJoint>> kitJointsByResource;
+    struct BindJoint {
+        std::array<float, 3> translation{};
+        std::array<float, 4> rotation{};
+        bool orthonormal = true;
+    };
+    std::map<std::string, std::map<uint32_t, BindJoint>> bindJointsByResource;
     for (const auto& entry : index.entries) {
         if (!entry.dataRangeValid) continue;
         std::vector<uint8_t> stored, decoded, opaqueTail;
@@ -257,6 +281,13 @@ int main(int argc, char** argv) {
                         if (track.gizmo != 0xffff) {
                             kitGizmosByResource[name].insert(track.gizmo);
                             stats.kitGizmoMax = std::max<uint64_t>(stats.kitGizmoMax, track.gizmo);
+                            KitJoint& joint = kitJointsByResource[name][track.gizmo];
+                            for (const auto& key : track.keys) {
+                                if (key.componentCount == 3 && joint.translations.size() < 64)
+                                    joint.translations.push_back({key.value[0], key.value[1], key.value[2]});
+                                if (key.componentCount == 4 && joint.rotations.size() < 64)
+                                    joint.rotations.push_back(key.value);
+                            }
                         }
             }
         }
@@ -271,6 +302,51 @@ int main(int argc, char** argv) {
             if (!geometryReader.parse(decoded.data() + record.payloadOffset, record.payloadSize, skin, skinDiag, skinError))
                 continue;
             ++stats.skinGeometryRecords;
+            // The bind matrix of each list: 68 bytes after the list header, a Jade_Matrix (I, J, K, T columns, then a type).
+            {
+                const uint8_t* g = decoded.data() + record.payloadOffset;
+                const size_t size = record.payloadSize;
+                if (size >= 44) {
+                    const uint32_t code = le32(g + 36);
+                    if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
+                        const uint16_t lists = uint16_t(g[42] | (g[43] << 8));
+                        size_t at = 44;
+                        for (uint16_t i = 0; i < lists && at + 72 <= size; ++i) {
+                            const uint16_t bone = uint16_t(g[at] | (g[at + 1] << 8));
+                            const uint16_t weights = uint16_t(g[at + 2] | (g[at + 3] << 8));
+                            const uint8_t* m = g + at + 4;
+                            auto f = [&](size_t idx) { float v; std::memcpy(&v, m + idx * 4, 4); return v; };
+                            BindJoint bind;
+                            bind.translation = {f(12), f(13), f(14)};
+                            // Columns I (0..2), J (4..6), K (8..10) form the rotation; scale sits in the 4th row entries.
+                            const std::array<float, 3> I{f(0), f(1), f(2)}, J{f(4), f(5), f(6)}, K{f(8), f(9), f(10)};
+                            auto len = [](const std::array<float, 3>& v) { return std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]); };
+                            bind.orthonormal = std::fabs(len(I) - 1.0f) < 1e-2f && std::fabs(len(J) - 1.0f) < 1e-2f &&
+                                               std::fabs(len(K) - 1.0f) < 1e-2f;
+                            // Rotation matrix R with columns I, J, K: R[r][c].
+                            const float R[3][3] = {{I[0], J[0], K[0]}, {I[1], J[1], K[1]}, {I[2], J[2], K[2]}};
+                            const float trace = R[0][0] + R[1][1] + R[2][2];
+                            float qx, qy, qz, qw;
+                            if (trace > 0.0f) {
+                                const float t = std::sqrt(trace + 1.0f) * 2.0f;
+                                qw = 0.25f * t; qx = (R[2][1] - R[1][2]) / t; qy = (R[0][2] - R[2][0]) / t; qz = (R[1][0] - R[0][1]) / t;
+                            } else if (R[0][0] > R[1][1] && R[0][0] > R[2][2]) {
+                                const float t = std::sqrt(1.0f + R[0][0] - R[1][1] - R[2][2]) * 2.0f;
+                                qw = (R[2][1] - R[1][2]) / t; qx = 0.25f * t; qy = (R[0][1] + R[1][0]) / t; qz = (R[0][2] + R[2][0]) / t;
+                            } else if (R[1][1] > R[2][2]) {
+                                const float t = std::sqrt(1.0f + R[1][1] - R[0][0] - R[2][2]) * 2.0f;
+                                qw = (R[0][2] - R[2][0]) / t; qx = (R[0][1] + R[1][0]) / t; qy = 0.25f * t; qz = (R[1][2] + R[2][1]) / t;
+                            } else {
+                                const float t = std::sqrt(1.0f + R[2][2] - R[0][0] - R[1][1]) * 2.0f;
+                                qw = (R[1][0] - R[0][1]) / t; qx = (R[0][2] + R[2][0]) / t; qy = (R[1][2] + R[2][1]) / t; qz = 0.25f * t;
+                            }
+                            bind.rotation = {qx, qy, qz, qw};
+                            bindJointsByResource[name][bone] = bind;
+                            at += 72 + size_t(weights) * 4;
+                        }
+                    }
+                }
+            }
             for (size_t v = 0; v < skin.boneIndices.size() && v < skin.boneWeights.size(); ++v)
                 for (size_t k = 0; k < 4; ++k)
                     if (skin.boneWeights[v][k] > 0.0f) skinBonesByResource[name].insert(skin.boneIndices[v][k]);
@@ -294,6 +370,38 @@ int main(int argc, char** argv) {
         for (uint32_t bone : bones) if (kit->second.count(bone)) ++covered;
         stats.skinBonesCoveredByResourceKit += covered;
         if (covered == bones.size()) ++stats.skinResourcesFullyCovered;
+    }
+    // Bind pose against the kit's first keys, for every joint a resource's skin and kit both name.
+    for (const auto& [resource, binds] : bindJointsByResource) {
+        const auto kitJoints = kitJointsByResource.find(resource);
+        for (const auto& [bone, bind] : binds) {
+            ++stats.bindJoints;
+            if (!bind.orthonormal) ++stats.bindNonOrthonormal;
+            if (kitJoints == kitJointsByResource.end()) continue;
+            const auto joint = kitJoints->second.find(bone);
+            if (joint == kitJoints->second.end()) continue;
+            ++stats.bindJointsWithKit;
+            const KitJoint& k = joint->second;
+            if (!k.translations.empty()) {
+                ++stats.bindJointsWithTranslation;
+                const auto near = [&](const std::array<float, 3>& t) {
+                    for (size_t c = 0; c < 3; ++c)
+                        if (std::fabs(t[c] - bind.translation[c]) > 1e-3f) return false;
+                    return true;
+                };
+                if (near(k.translations.front())) ++stats.bindTranslationFirstMatch;
+                for (const auto& t : k.translations) if (near(t)) { ++stats.bindTranslationAnyMatch; break; }
+            }
+            if (!k.rotations.empty()) {
+                ++stats.bindJointsWithRotation;
+                const auto aligned = [&](const std::array<float, 4>& q) {
+                    const float dot = q[0]*bind.rotation[0] + q[1]*bind.rotation[1] + q[2]*bind.rotation[2] + q[3]*bind.rotation[3];
+                    return std::fabs(dot) > 0.999f;
+                };
+                if (aligned(k.rotations.front())) ++stats.bindRotationFirstMatch;
+                for (const auto& q : k.rotations) if (aligned(q)) { ++stats.bindRotationAnyMatch; break; }
+            }
+        }
     }
     stats.skinBonesGlobalDistinct = allSkinBones.size();
     for (uint32_t bone : allSkinBones) if (allKitGizmos.count(bone)) ++stats.skinBonesCoveredGlobal;
@@ -427,6 +535,15 @@ int main(int argc, char** argv) {
         << ",\n  \"skin_resources_fully_covered\": " << stats.skinResourcesFullyCovered
         << ",\n  \"skin_bones_global_distinct\": " << stats.skinBonesGlobalDistinct
         << ",\n  \"skin_bones_covered_global\": " << stats.skinBonesCoveredGlobal
+        << ",\n  \"bind_joints\": " << stats.bindJoints
+        << ",\n  \"bind_joints_with_kit\": " << stats.bindJointsWithKit
+        << ",\n  \"bind_joints_with_translation\": " << stats.bindJointsWithTranslation
+        << ",\n  \"bind_joints_with_rotation\": " << stats.bindJointsWithRotation
+        << ",\n  \"bind_translation_first_match\": " << stats.bindTranslationFirstMatch
+        << ",\n  \"bind_translation_any_match\": " << stats.bindTranslationAnyMatch
+        << ",\n  \"bind_rotation_first_match\": " << stats.bindRotationFirstMatch
+        << ",\n  \"bind_rotation_any_match\": " << stats.bindRotationAnyMatch
+        << ",\n  \"bind_non_orthonormal\": " << stats.bindNonOrthonormal
         << ",\n  \"act_ref_targets\": [";
     {
         std::vector<std::pair<uint64_t, std::string>> rows;
