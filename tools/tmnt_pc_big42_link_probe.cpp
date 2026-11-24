@@ -126,6 +126,14 @@ struct LinkStats {
     uint64_t firstTranslationZero = 0;       // first translation key has |t| < 1e-3 (over joints with translation)
     uint64_t firstRotationIdentity = 0;      // first rotation key has |w| > 0.999 (over joints with rotation)
     uint64_t bindRotationFirstConjMatch = 0; // first rotation key equals the conjugate of the bind rotation
+    // Per clip: a clip near the bind pose has most of its joints' first keys at the bind pose.
+    uint64_t clipsInSkinResources = 0;
+    uint64_t clipsWithBindRotation = 0;
+    uint64_t restClipsRotation = 0;          // >= 80% of the clip's bind joints with rotation match the bind rotation
+    uint64_t restClipsTranslation = 0;       // same for translation
+    uint64_t jointsRotationMatchedAnyClip = 0;
+    uint64_t jointsRotationConjMatchedAnyClip = 0;
+    uint64_t jointsTranslationMatchedAnyClip = 0;
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -220,6 +228,14 @@ int main(int argc, char** argv) {
         std::vector<std::array<float, 4>> rotations;     // up to 64, (x, y, z, w)
     };
     std::map<std::string, std::map<uint32_t, KitJoint>> kitJointsByResource;
+    // Per clip of each resource's kits: the first translation and rotation key of each gizmo's track.
+    struct ClipJoint {
+        bool hasT = false;
+        std::array<float, 3> t{};
+        bool hasR = false;
+        std::array<float, 4> r{};
+    };
+    std::map<std::string, std::vector<std::map<uint32_t, ClipJoint>>> kitClipsByResource;
     struct BindJoint {
         std::array<float, 3> translation{};
         std::array<float, 4> rotation{};
@@ -280,6 +296,23 @@ int main(int argc, char** argv) {
                 ++stats.acceptedKits;
                 stats.acceptedKitClips += report.clips;
                 acceptedKitKeys[record.key] = name;
+                for (const auto& clip : mesh.animations) {
+                    std::map<uint32_t, ClipJoint> joints;
+                    for (const auto& track : clip.tracks) {
+                        if (track.gizmo == 0xffff || track.keys.empty()) continue;
+                        ClipJoint& j = joints[track.gizmo];
+                        const auto& first = track.keys.front();
+                        if (first.componentCount == 3 && !j.hasT) {
+                            j.hasT = true;
+                            j.t = {first.value[0], first.value[1], first.value[2]};
+                        }
+                        if (first.componentCount == 4 && !j.hasR) {
+                            j.hasR = true;
+                            j.r = first.value;
+                        }
+                    }
+                    kitClipsByResource[name].push_back(std::move(joints));
+                }
                 for (const auto& clip : mesh.animations)
                     for (const auto& track : clip.tracks)
                         if (track.gizmo != 0xffff) {
@@ -415,6 +448,43 @@ int main(int argc, char** argv) {
                 for (const auto& q : k.rotations) if (aligned(q)) { ++stats.bindRotationAnyMatch; break; }
             }
         }
+    }
+    // Per clip against the bind pose: how many joints' first keys agree with it, and which joints agree in any clip.
+    {
+        std::set<std::pair<std::string, uint32_t>> rotAny, rotConjAny, transAny;
+        for (const auto& [resource, binds] : bindJointsByResource) {
+            const auto clips = kitClipsByResource.find(resource);
+            if (clips == kitClipsByResource.end()) continue;
+            for (const auto& clip : clips->second) {
+                ++stats.clipsInSkinResources;
+                size_t withRot = 0, rotOk = 0, withT = 0, tOk = 0;
+                for (const auto& [gizmo, j] : clip) {
+                    const auto b = binds.find(gizmo);
+                    if (b == binds.end()) continue;
+                    const BindJoint& bind = b->second;
+                    if (j.hasR) {
+                        ++withRot;
+                        const float dot = j.r[0]*bind.rotation[0] + j.r[1]*bind.rotation[1] + j.r[2]*bind.rotation[2] + j.r[3]*bind.rotation[3];
+                        const float conj = -j.r[0]*bind.rotation[0] - j.r[1]*bind.rotation[1] - j.r[2]*bind.rotation[2] + j.r[3]*bind.rotation[3];
+                        if (std::fabs(dot) > 0.999f) { ++rotOk; rotAny.insert({resource, gizmo}); }
+                        if (std::fabs(conj) > 0.999f) rotConjAny.insert({resource, gizmo});
+                    }
+                    if (j.hasT) {
+                        ++withT;
+                        bool near = true;
+                        for (size_t c = 0; c < 3; ++c)
+                            if (std::fabs(j.t[c] - bind.translation[c]) > 1e-3f) near = false;
+                        if (near) { ++tOk; transAny.insert({resource, gizmo}); }
+                    }
+                }
+                if (withRot > 0) ++stats.clipsWithBindRotation;
+                if (withRot > 0 && rotOk * 5 >= withRot * 4) ++stats.restClipsRotation;
+                if (withT > 0 && tOk * 5 >= withT * 4) ++stats.restClipsTranslation;
+            }
+        }
+        stats.jointsRotationMatchedAnyClip = rotAny.size();
+        stats.jointsRotationConjMatchedAnyClip = rotConjAny.size();
+        stats.jointsTranslationMatchedAnyClip = transAny.size();
     }
     stats.skinBonesGlobalDistinct = allSkinBones.size();
     for (uint32_t bone : allSkinBones) if (allKitGizmos.count(bone)) ++stats.skinBonesCoveredGlobal;
@@ -557,6 +627,13 @@ int main(int argc, char** argv) {
         << ",\n  \"bind_rotation_first_match\": " << stats.bindRotationFirstMatch
         << ",\n  \"bind_rotation_any_match\": " << stats.bindRotationAnyMatch
         << ",\n  \"bind_non_orthonormal\": " << stats.bindNonOrthonormal
+        << ",\n  \"clips_in_skin_resources\": " << stats.clipsInSkinResources
+        << ",\n  \"clips_with_bind_rotation\": " << stats.clipsWithBindRotation
+        << ",\n  \"rest_clips_rotation\": " << stats.restClipsRotation
+        << ",\n  \"rest_clips_translation\": " << stats.restClipsTranslation
+        << ",\n  \"joints_rotation_matched_any_clip\": " << stats.jointsRotationMatchedAnyClip
+        << ",\n  \"joints_rotation_conj_matched_any_clip\": " << stats.jointsRotationConjMatchedAnyClip
+        << ",\n  \"joints_translation_matched_any_clip\": " << stats.jointsTranslationMatchedAnyClip
         << ",\n  \"first_translation_zero\": " << stats.firstTranslationZero
         << ",\n  \"first_rotation_identity\": " << stats.firstRotationIdentity
         << ",\n  \"bind_rotation_first_conj_match\": " << stats.bindRotationFirstConjMatch

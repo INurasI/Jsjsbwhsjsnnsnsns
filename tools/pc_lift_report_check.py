@@ -977,6 +977,17 @@ def check_link_probe(p, fail):
         if not (p.get("bind_rotation_first_match", 0) <= p.get("bind_rotation_any_match", 0)
                 <= p.get("bind_joints_with_rotation", 0)):
             fail("rotation matches must nest: first <= any <= joints with rotation")
+        if "clips_in_skin_resources" in p:
+            if p.get("clips_with_bind_rotation", 0) > p["clips_in_skin_resources"]:
+                fail("clips_with_bind_rotation cannot exceed clips_in_skin_resources")
+            if p.get("rest_clips_rotation", 0) > p.get("clips_with_bind_rotation", 0):
+                fail("rest_clips_rotation cannot exceed clips_with_bind_rotation")
+            if p.get("rest_clips_translation", 0) > p["clips_in_skin_resources"]:
+                fail("rest_clips_translation cannot exceed clips_in_skin_resources")
+            if p.get("joints_rotation_matched_any_clip", 0) > p.get("bind_joints_with_kit", 0):
+                fail("joints_rotation_matched_any_clip cannot exceed bind_joints_with_kit")
+            if p.get("joints_translation_matched_any_clip", 0) > p.get("bind_joints_with_kit", 0):
+                fail("joints_translation_matched_any_clip cannot exceed bind_joints_with_kit")
         if p.get("first_translation_zero", 0) > p.get("bind_joints_with_translation", 0):
             fail("first_translation_zero cannot exceed bind_joints_with_translation")
         if p.get("first_rotation_identity", 0) > p.get("bind_joints_with_rotation", 0):
