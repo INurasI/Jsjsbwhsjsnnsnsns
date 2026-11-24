@@ -57,6 +57,7 @@
   "joints_parent_rotation_any": 452,
   "joints_parent_translation_any": 0,
   "joints_rotation_key": 1312,
+  "parent_translation_unrotated_hits": 40,
   "control_parent_rotation_hits": 312,
   "control_joints_parent_rotation_any": 97,
   "first_translation_zero": 4,
