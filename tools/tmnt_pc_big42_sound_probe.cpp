@@ -115,6 +115,20 @@ struct BankEntry {
     std::string ext;
 };
 
+// Byte-level occurrences of each sound extension inside the decoded resources, not only at aligned record heads.
+// A bank or a sound file that names its extension inside a payload would show here even off the 8-byte grid.
+uint64_t countOccurrences(const std::vector<uint8_t>& data, const std::string& needle) {
+    uint64_t count = 0;
+    auto it = data.begin();
+    while (true) {
+        it = std::search(it, data.end(), needle.begin(), needle.end());
+        if (it == data.end()) break;
+        ++count;
+        ++it;
+    }
+    return count;
+}
+
 struct SoundStats {
     uint64_t banksPrefixed = 0;
     uint64_t banksBare = 0;
@@ -137,6 +151,7 @@ struct SoundStats {
     std::map<std::string, uint64_t> headAt8;      // "head|at8" pairs over all records, where both fit
     std::map<std::string, uint64_t> sndHeadAt8;   // the same, restricted to records of _SND_ resources
     std::map<std::string, uint64_t> chunkIds;     // chunk ids of WAVE records
+    std::map<std::string, uint64_t> soundExtBytes; // occurrences of each sound extension in decoded resources
     std::map<std::string, uint64_t> formats;      // "tag ch rate bits" of WAVE records
 };
 
@@ -204,6 +219,10 @@ int main(int argc, char** argv) {
         if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error)) continue;
         if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
         ++stats.resourcesDecoded;
+        for (const auto& ext : soundExtensions()) {
+            const uint64_t n = countOccurrences(decoded, ext);
+            if (n) stats.soundExtBytes[ext] += n;
+        }
         const std::string name = entry.name.empty() ? entry.path : entry.name;
         const bool sndResource = name.find("_SND_") != std::string::npos;
         for (const auto& record : records) {
@@ -314,6 +333,14 @@ int main(int argc, char** argv) {
     emit(out, "printable_bank_first_text", top(stats.printableBankFirstText, 30));
     emit(out, "resolved_wav_heads", top(stats.resolvedWavHeads, 40));
     emit(out, "resolved_wav_sizes", top(stats.resolvedWavSizes, 10));
+    out << ",\n  \"sound_ext_occurrences\": {";
+    bool firstExt = true;
+    for (const auto& ext : soundExtensions()) {
+        const auto it = stats.soundExtBytes.find(ext);
+        out << (firstExt ? "" : ",") << "\n    \"" << ext << "\": " << (it == stats.soundExtBytes.end() ? 0 : it->second);
+        firstExt = false;
+    }
+    out << "\n  }";
     emit(out, "wave_chunk_ids", top(stats.chunkIds, 40));
     emit(out, "wave_formats", top(stats.formats, 40));
     out << "\n}\n";

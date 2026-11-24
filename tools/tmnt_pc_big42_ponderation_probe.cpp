@@ -213,6 +213,8 @@ int main(int argc, char** argv) {
     uint64_t flaggedReaderAccepted = 0, flaggedReaderRefused = 0, flaggedEntries = 0;
     std::map<std::string, uint64_t> refusals;
     std::map<std::string, uint64_t> flaggedByName;
+    // Why the geometry reader refuses a flagged record, by its own message, and in which resources.
+    std::map<std::string, uint64_t> readerRefusals, readerRefusedByName;
     // Every record of the archive by its FileEntry type and by the first payload word, to find where the
     // animation data lives: the names carry no animation resource, so the records have to be counted.
     std::map<std::string, uint64_t> recordKinds;
@@ -259,10 +261,13 @@ int main(int argc, char** argv) {
             ObjMesh mesh;
             TmntPcGeometryDiagnostics diagnostics;
             std::string readerError;
-            if (TmntPcGeometryReader().parse(payload, record.payloadSize, mesh, diagnostics, readerError))
+            if (TmntPcGeometryReader().parse(payload, record.payloadSize, mesh, diagnostics, readerError)) {
                 ++flaggedReaderAccepted;
-            else
+            } else {
                 ++flaggedReaderRefused;
+                ++readerRefusals[readerError];
+                ++readerRefusedByName[entry.name.empty() ? entry.path : entry.name];
+            }
         }
         if (entryFlagged) ++flaggedEntries;
     }
@@ -329,7 +334,21 @@ int main(int argc, char** argv) {
         out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;
         first = false;
     }
-    out << "\n  },\n  \"top_resources\": [";
+    out << "\n  },\n  \"reader_refusals\": {";
+    first = true;
+    for (const auto& [why, count] : readerRefusals) {
+        out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;
+        first = false;
+    }
+    out << "\n  },\n  \"reader_refused_resources\": [";
+    {
+        std::vector<std::pair<uint64_t, std::string>> rows;
+        for (const auto& [name, count] : readerRefusedByName) rows.push_back({count, name});
+        std::sort(rows.rbegin(), rows.rend());
+        for (size_t i = 0; i < rows.size() && i < 10; ++i)
+            out << (i ? "," : "") << "\n    {\"name\": \"" << rows[i].second << "\", \"records\": " << rows[i].first << "}";
+    }
+    out << "\n  ],\n  \"top_resources\": [";
     for (size_t i = 0; i < top.size() && i < 40; ++i)
         out << (i ? "," : "") << "\n    {\"name\": \"" << top[i].second << "\", \"records\": " << top[i].first << "}";
     out << "\n  ],\n  \"record_types\": {";

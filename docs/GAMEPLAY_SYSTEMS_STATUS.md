@@ -184,3 +184,26 @@ Reading: the rotation keys are local to a parent bone. The joints that do not ma
 41-bone skin (a bone with no weights has no bind matrix in the skin), so the parent is unknown. The translation convention is
 still open. Next: take the parent set from the kit itself, not from the skin, and find the translation convention on the
 joints that do match the rotation.
+
+## Reference rules and archive checks (Ray1Map `a619c0d`, Drive metadata)
+
+- Source archive: `turtles.bf`, 757 573 632 bytes, sha256 `f7f8e7ec1b4f058f8a5cb583181c765f74e0d5eaf8877f02a691798274f0829d`
+  (Drive metadata, checked against the size the CI downloader enforces). The file is not stored in the sandbox or the repository;
+  CI downloads it to the runner and records the sha256 in every probe report (`source_sha256`).
+- Key lookup (Ray1Map `LOA_Loader.CreateFileDictionaries`, `Jade_Key`): a reference is a plain 32-bit key. The loader maps
+  `FileInfos[fat.Key]` for every FAT entry of every `.bf` (and every pak entry with `IsKeyID`). A lookup is exact equality.
+  Null is `0` or `0xFFFFFFFF`. Keys are not hashed or relocated when reading; relocation only applies when writing.
+  So a reference that does not match a FAT key of `turtles.bf` points to a file that is not in this archive.
+- Reference types: `Jade_GenericReference` = key (4 bytes) + `Jade_FileType` (4 characters). The fourcc `0x6F61672E` read
+  little-endian is `.gao`, which is the object type (`Jade_FileType.Types`). `0x8300387A` reads as bytes `7A 38 00 83`, which
+  is not a fourcc; it is not in Ray1Map. It is still unexplained.
+- Sound: `Jade_FileType.Types` lists `.wav`, `.wad`, `.wac`, `.wam`, `.waa` (sound), `.snk` (bank), `.msk` (metabank),
+  `.smd` (sound modifier). The probe found no 8-byte record whose second word is a sound extension, and the printable
+  8-byte records start only with `.ova`, `.txm`, `.wow` and `.ofc`. The new `sound_ext_occurrences` counter searches every
+  decoded resource byte for those extensions, on or off the record grid. Until it reports a non-zero count, the sound bank
+  is not in `turtles.bf`.
+- Version 13 `.gao` block (Ray1Map `OBJ_GameObject_Visual`): three UInt fields (`V13_Editor_UInt_0..2`) are read only when
+  `!Loader.IsBinaryData`, and the PC archive is read as binary data, so the block is not present there. The layout after
+  version 13 still has to be measured on real records.
+- Skinning rejects (`flagged_reader_refused` 4): the probe's own parser accepts all 139 flagged records; the reader
+  refuses 4. The probe now writes the reader's message per refusal (`reader_refusals`) and the resources (`reader_refused_resources`).

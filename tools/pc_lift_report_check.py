@@ -901,6 +901,10 @@ def check_ponderation_probe(p, fail):
         fail("the reader's accept and refuse counts must add up to flagged_records")
     if p.get("flagged_resources", 0) > flagged:
         fail("flagged_resources cannot exceed flagged_records")
+    if "reader_refusals" in p:
+        reasons = sum(int(v) for v in p.get("reader_refusals", {}).values())
+        if reasons != p.get("flagged_reader_refused", 0):
+            fail("reader_refusals must add up to flagged_reader_refused")
     vertices = p.get("vertices", 0)
     histogram = sum(int(v) for v in p.get("influences_per_vertex", {}).values())
     if histogram + p.get("vertices_without_influence", 0) != vertices:
@@ -1067,6 +1071,9 @@ def check_sound_probe(p, fail):
         fail("banks reported without entries")
     if sum(int(r.get("records", 0)) for r in p.get("resolved_wav_sizes", [])) > p.get("bank_entries_resolved", 0):
         fail("resolved_wav_sizes cannot count more targets than bank_entries_resolved")
+    occurrences = p.get("sound_ext_occurrences", {})
+    if any(int(v) < 0 for v in occurrences.values()):
+        fail("sound_ext_occurrences cannot be negative")
     for key in ("head_at8", "snd_head_at8", "wave_chunk_ids", "wave_formats"):
         if len(p.get(key, [])) > 40:
             fail(f"{key} holds at most 40 rows")
