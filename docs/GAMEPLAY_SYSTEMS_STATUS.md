@@ -207,3 +207,13 @@ joints that do match the rotation.
   version 13 still has to be measured on real records.
 - Skinning rejects (`flagged_reader_refused` 4): the probe's own parser accepts all 139 flagged records; the reader
   refuses 4. The probe now writes the reader's message per refusal (`reader_refusals`) and the resources (`reader_refused_resources`).
+
+## Measured results of the reader-refusal and sound checks (`9a04d00`, `8466c8b`, CI `45393387663`)
+
+- Skinning records refused by the geometry reader: 4 of 139 flagged. All four give the same reason, `PC geometry has fewer
+  colours than vertices`, in `Leonardo_wow_ff0b7b76.bin`, `Leonardo_Cloak_wow_ff0d5b0d.bin`, `Ccarl_wow_ff0737ef.bin`,
+  `CHWii_Don01_PartA_wow_ff0d8f6b.bin`. The weight layout parses on all 139 records; the refusal is about the colour section
+  of those four records, not about the weights. Open: measure their colour count against the vertex count.
+- Sound extensions in decoded resources (`sound_ext_occurrences`): `.wav`, `.wad`, `.wac`, `.wam`, `.waa`, `.snk`, `.msk`,
+  `.smd` all 0 across the 1702 decoded resources. 153 of the 1855 FAT entries are not decoded by the current decoder, so
+  sound is not ruled out for them. Sound data for the game is not in the decoded part of `turtles.bf`.
