@@ -670,6 +670,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val levels = Button(this).apply {
+            text = "Выбрать уровень"
+            setOnClickListener {
+                // The list of levels the walk measured; it needs the archive, so it asks for one when none is saved.
+                val saved = savedBfArchive()
+                if (saved == null) pickBfArchive.launch(arrayOf("*/*")) else openBfArchive(saved)
+            }
+        }
         val choose = Button(this).apply {
             text = "Выбрать turtles.bf"
             setOnClickListener { pickBfArchive.launch(arrayOf("*/*")) }
@@ -689,6 +697,7 @@ class MainActivity : ComponentActivity() {
             addView(version)
             addView(gameMenuArchiveText)
             addView(play)
+            addView(levels)
             addView(choose)
             addView(tools)
             addView(quit)
