@@ -963,6 +963,20 @@ def check_link_probe(p, fail):
         fail("gao_kit_same_resource and gao_kit_other_resource must add up to gao_kit_words")
     if p.get("gao_naming_kit", 0) > p.get("gao_records", 0):
         fail("more .gao records name a kit than there are .gao records")
+    # File-level keys (FAT). Added after the first report; checked only when the report carries them.
+    if "fat_keys" in p:
+        if p["fat_keys"] != p.get("entries_listed"):
+            fail("fat_keys must equal entries_listed: one FAT key per index entry")
+        if p.get("fat_keys_unique", 0) > p["fat_keys"]:
+            fail("fat_keys_unique cannot exceed fat_keys")
+        if p.get("fat_keys_with_suffix", 0) > p["fat_keys"]:
+            fail("fat_keys_with_suffix cannot exceed fat_keys")
+        if p.get("fat_key_suffix_matches", 0) > p.get("fat_keys_with_suffix", 0):
+            fail("fat_key_suffix_matches cannot exceed fat_keys_with_suffix")
+        if p.get("act_refs_fat_key", 0) > p.get("act_refs", 0):
+            fail("act_refs_fat_key cannot exceed act_refs")
+        if p.get("act_shaped_fat_key_all", 0) > p.get("act_shaped", 0):
+            fail("act_shaped_fat_key_all cannot exceed act_shaped")
     if p.get("gao_kit_words", 0) < p.get("gao_naming_kit", 0):
         fail("every .gao record that names a kit contributes at least one kit word")
     if p.get("accepted_kits", 0) > p.get("structural_kits", 0):

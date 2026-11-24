@@ -88,15 +88,45 @@ struct LinkStats {
     uint64_t actRefsGlobal = 0;
     uint64_t actRefsGlobalResolved = 0;
     uint64_t actShapedAllGlobal = 0;
+    // File-level keys: the FAT key of each archive entry, which Jade references resolve through (Ray1Map
+    // Jade_Reference -> LOA_Loader.FileInfos). Measured separately from the inner-record keys above.
+    uint64_t fatKeys = 0;
+    uint64_t fatKeysUnique = 0;
+    uint64_t fatKeysWithSuffix = 0;   // names ending in _<8 hex>.<ext>
+    uint64_t fatKeySuffixMatches = 0; // ... whose hex equals the entry's FAT key
+    uint64_t actRefsFatKey = 0;       // act track-list words that equal some FAT key
+    uint64_t actShapedFatKeyAll = 0;  // act-shaped records whose every reference is a FAT key
+    uint64_t gaoWordsFatKey = 0;      // .gao words that equal some FAT key
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
 };
 
+// The 8 hex digits before the extension of names such as "Weapons_wow_ff0417cd.bin".
+bool hexSuffixKey(const std::string& name, uint32_t& out) {
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos || dot < 9 || name[dot - 9] != '_') return false;
+    uint32_t value = 0;
+    for (size_t i = dot - 8; i < dot; ++i) {
+        const char c = name[i];
+        uint32_t digit;
+        if (c >= '0' && c <= '9') digit = uint32_t(c - '0');
+        else if (c >= 'a' && c <= 'f') digit = uint32_t(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') digit = uint32_t(c - 'A' + 10);
+        else return false;
+        value = value * 16 + digit;
+    }
+    out = value;
+    return true;
+}
+
 int runSelfTest() {
     int failures = 0;
     if (prefixOf("Raphael_wow_ff0b9bc2.bin") != "Raphael") { ++failures; std::cerr << "prefix\n"; }
     if (prefixOf("plain.bin") != "plain.bin") { ++failures; std::cerr << "prefix without underscore\n"; }
+    uint32_t suffix = 0;
+    if (!hexSuffixKey("Weapons_wow_ff0417cd.bin", suffix) || suffix != 0xff0417cdu) { ++failures; std::cerr << "suffix\n"; }
+    if (hexSuffixKey("plain.bin", suffix)) { ++failures; std::cerr << "suffix without hex\n"; }
     // One record of two items that names an existing record; a second record names nothing.
     std::vector<uint8_t> decoded(2 + 50 + 4 + 2 + 50, 0);
     decoded[0] = 1;  // a single item at offset 0
@@ -217,10 +247,24 @@ int main(int argc, char** argv) {
         repeatedKeys.push_back({count, key});
     }
     std::sort(repeatedKeys.rbegin(), repeatedKeys.rend());
+    std::unordered_set<uint32_t> fatKeys;
+    for (const auto& entry : index.entries) {
+        ++stats.fatKeys;
+        fatKeys.insert(entry.key);
+        uint32_t suffix = 0;
+        if (hexSuffixKey(entry.name, suffix)) {
+            ++stats.fatKeysWithSuffix;
+            if (suffix == entry.key) ++stats.fatKeySuffixMatches;
+        }
+    }
+    stats.fatKeysUnique = fatKeys.size();
     for (const auto& words : actReferenceWords) {
         ++stats.actShapedGlobal;
         bool all = true;
+        bool allFat = !words.empty();
         for (uint32_t word : words) {
+            if (fatKeys.count(word)) ++stats.actRefsFatKey;
+            else allFat = false;
             ++stats.actRefsGlobal;
             if (keyCount.count(word)) {
                 ++stats.actRefsGlobalResolved;
@@ -233,6 +277,7 @@ int main(int argc, char** argv) {
             }
         }
         if (all && !words.empty()) ++stats.actShapedAllGlobal;
+        if (allFat) ++stats.actShapedFatKeyAll;
     }
 
     // Pass two: every .gao record, and the accepted kit keys it names.
@@ -256,6 +301,7 @@ int main(int argc, char** argv) {
             for (size_t at = 4; at + 4 <= record.payloadSize; at += 4) {
                 const uint32_t word = le32(payload + at);
                 if (word == 0 || word == 0xffffffffu) continue;
+                if (fatKeys.count(word)) ++stats.gaoWordsFatKey;
                 const auto kit = acceptedKitKeys.find(word);
                 if (kit != acceptedKitKeys.end()) {
                     ++kitWords;
@@ -306,6 +352,13 @@ int main(int argc, char** argv) {
         << ",\n  \"act_refs\": " << stats.actRefsGlobal
         << ",\n  \"act_refs_global_resolved\": " << stats.actRefsGlobalResolved
         << ",\n  \"act_shaped_all_global\": " << stats.actShapedAllGlobal
+        << ",\n  \"fat_keys\": " << stats.fatKeys
+        << ",\n  \"fat_keys_unique\": " << stats.fatKeysUnique
+        << ",\n  \"fat_keys_with_suffix\": " << stats.fatKeysWithSuffix
+        << ",\n  \"fat_key_suffix_matches\": " << stats.fatKeySuffixMatches
+        << ",\n  \"act_refs_fat_key\": " << stats.actRefsFatKey
+        << ",\n  \"act_shaped_fat_key_all\": " << stats.actShapedFatKeyAll
+        << ",\n  \"gao_words_fat_key\": " << stats.gaoWordsFatKey
         << ",\n  \"act_ref_targets\": [";
     {
         std::vector<std::pair<uint64_t, std::string>> rows;
