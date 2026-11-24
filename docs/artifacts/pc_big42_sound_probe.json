@@ -112,6 +112,16 @@
   ],
   "resolved_wav_sizes": [
   ],
+  "sound_ext_occurrences": {
+    ".msk": 0,
+    ".smd": 0,
+    ".snk": 0,
+    ".waa": 0,
+    ".wac": 0,
+    ".wad": 0,
+    ".wam": 0,
+    ".wav": 0
+  },
   "wave_chunk_ids": [
   ],
   "wave_formats": [
