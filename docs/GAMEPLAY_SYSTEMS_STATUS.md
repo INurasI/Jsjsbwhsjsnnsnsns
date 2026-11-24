@@ -15,7 +15,7 @@ licence file is absent from the repository root.
 | Camera | `game/camera`, camera-relative movement in `game/gameplay` | Follow and bounds are tuned against the PC level bounds only; not checked on a device | Measure with the `Viewer session` line (frames, instances drawn) |
 | Controls | `input/input`, touch and gamepad mapping; on-screen controls visible in the user's screenshots | Attack, jump and dodge move only the placeholder box; no game action is bound to a PC asset | None needed for input; the actions need the animation and script systems below |
 | Animation | PS2 reader and skinning exist (`resources/ps2_animation_*`, `ps2_skinning`); PS2 is out of scope | PC action clips decode through the same reader (115 kits, see the measurement below), but no skeleton is attached and no object is linked to its action kit yet. The PC geometry reader keeps the skin weights (`tmnt_pc_geometry_reader.cpp`) | `AG/AG_AnimGraph.cs`, `AG/AG_AnimGraphFile.cs`, `MDF/Modifiers/GAO/GAO_ModifierAnimatedGAO.cs` |
-| Sound | `audio/audio_engine` (Oboe, PCM s16le only), `audio/sound_reader` (metadata only) | Compressed tracks from the PC sound archive are not decoded; the reader does not know the PC `sound` layout | `Serializable/DARE/DARE_SoundParam.cs`, `GameActions/Export/Jade_GameActions_ExportSounds.cs`, `MDF/Modifiers/GEN/GEN_ModifierSound.cs` |
+| Sound | `audio/audio_engine` (Oboe, PCM s16le only), `audio/sound_reader` (metadata only) | The PC sound data is raw and its reference form is not identified: no RIFF/WAVE record and no 8-byte sound bank exists on the archive (`sound_probe`) | `Serializable/DARE/DARE_SoundParam.cs`, `GameActions/Export/Jade_GameActions_ExportSounds.cs`, `MDF/Modifiers/GEN/GEN_ModifierSound.cs` |
 | Progress and saves | `game/save` stores a synthetic record (level id, position, turtle, checksum) | No mission, level-order or trigger data. The save format is not tied to any PC game state | `Serializable/AI/Scripting` and `AI/Links/*` for the AI and trigger structures |
 
 ## Order of work, with the reason
@@ -77,6 +77,29 @@ name EVE track lists. The same 50-byte layout as Ray1Map's Montreal `ACT_Action`
 
 So the earlier "does not fit the 50-byte layout" count (11 014) came from loose candidates, not from the format.
 The PC action format is the Montreal one. What is still missing is the link from each game object to its kit.
+
+## Measured: which objects name those kits (CI `link_probe`, `docs/artifacts/pc_big42_link_probe.json`)
+
+- Of 47 329 `.gao` records, 69 name an accepted kit: 13 through a key of their own resource, 56 through one of another
+  resource. Named kits: 115 accepted, 126 structural. The names with kits are characters and enemies (`Leonardo`,
+  `Michelangelo`, `Turtles`, `Enemy`, `Boss`, `Gym`, `Nightwatcher`) and numbered level prefixes. Most character
+  objects name no kit in this census, so the object-to-kit link is not yet complete.
+- Track-list references of the 23 183 act-shaped records resolve against the whole archive in 15 153 of 490 594 cases
+  (3.1%), against their own resource in 9 632 (2.0%). Records whose every reference resolves: 3 227, the same count
+  either way. Most act-shaped records are therefore not ACT_Action records.
+- Keys are not unique: 15 239 keys belong to more than one record. The most repeated one (`0x66038e26`) appears in
+  1 507 records. Resolution by key alone is not enough to name a target.
+
+## Measured: sound records (CI `sound_probe`, `docs/artifacts/pc_big42_sound_probe.json`)
+
+- No record of the archive is RIFF/WAVE shaped (0 of 242 983). The PC sound data is raw. Ray1Map's Montreal `SND_Wave`
+  reads raw `WaveData` for the same reason.
+- The 162 `_SND_` resources hold 25 870 records. Their first bytes are not a recognisable format.
+- No bank of 8-byte references with a sound file type (`.wav`, `.wad`, `.wac`, `.wam`, `.waa`, `.snk`, `.msk`, `.smd`)
+  exists, with or without a count word. The 3 421 printable 8-byte tables are AI and text records (`.ova` 2 344,
+  `.txm` 748, `.wow` 204, `.ofc` 125).
+- So the sound references of the PC archive are not in the form Ray1Map reads for Montreal. The next measurement is
+  the header of a `_SND_` resource, not a format guess.
 
 ## Measured: what the .gao records reference
 
