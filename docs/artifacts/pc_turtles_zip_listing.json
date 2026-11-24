@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "parts": 6,
+ "part_bytes_each": 104857600,
+ "joined_bytes": 209715274,
+ "members": 1,
+ "member_bytes": 757573632,
+ "bf_members": 1,
+ "extensions": {
+  ".bf": 1
+ },
+ "names": [
+  "turtles.bf"
+ ]
+}
