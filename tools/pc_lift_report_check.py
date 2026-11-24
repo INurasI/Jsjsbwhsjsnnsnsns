@@ -969,11 +969,38 @@ def check_link_probe(p, fail):
         fail("accepted_kits cannot exceed structural_kits")
     if p.get("accepted_kits", 0) == 0 and p.get("gao_naming_kit", 0):
         fail(".gao records name kits without any accepted kit")
+    if p.get("act_refs_global_resolved", 0) > p.get("act_refs", 0):
+        fail("act_refs_global_resolved cannot exceed act_refs")
+    if p.get("act_shaped_all_global", 0) > p.get("act_shaped", 0):
+        fail("act_shaped_all_global cannot exceed act_shaped")
     rows = p.get("gao_naming_kit_by_prefix", [])
     if len(rows) > 60:
         fail("the prefix table holds at most 60 rows")
     if sum(int(r.get("gao", 0)) for r in rows) > p.get("gao_naming_kit", 0):
         fail("the prefix table cannot count more records than gao_naming_kit")
+
+
+def check_sound_probe(p, fail):
+    """The RIFF/WAVE shape of the sound records (tools/tmnt_pc_big42_sound_probe.cpp).
+
+    A WAVE record is one record; the subsets nest: WAVE records inside _SND_ resources, WAVE records with a readable
+    fmt chunk, and WAVE records whose data chunk fits. The top-40 tables cannot be summed, so they are only bounded.
+    """
+    records = p.get("records", 0)
+    waves = p.get("wave_records", 0)
+    if p.get("snd_resource_records", 0) > records:
+        fail("snd_resource_records cannot exceed records")
+    if waves > records:
+        fail("wave_records cannot exceed records")
+    if p.get("wave_records_in_snd_resources", 0) > waves:
+        fail("wave_records_in_snd_resources cannot exceed wave_records")
+    if p.get("wave_with_format", 0) > waves or p.get("wave_data_fits", 0) > waves:
+        fail("wave_with_format and wave_data_fits cannot exceed wave_records")
+    if p.get("snd_resources", 0) > p.get("resources_decoded", 0):
+        fail("snd_resources cannot exceed resources_decoded")
+    for key in ("head_at8", "snd_head_at8", "wave_chunk_ids", "wave_formats"):
+        if len(p.get(key, [])) > 40:
+            fail(f"{key} holds at most 40 rows")
 
 
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
@@ -990,7 +1017,9 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                ("pc_big42_action_probe", check_action_probe,
                 ("candidates", "accepted", "reject_reasons", "act_shaped", "act_kits", "act_item_counts")),
                ("pc_big42_link_probe", check_link_probe,
-                ("gao_records", "gao_naming_kit", "gao_kit_words"))]
+                ("gao_records", "gao_naming_kit", "gao_kit_words")),
+               ("pc_big42_sound_probe", check_sound_probe,
+                ("records", "wave_records", "wave_with_format"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a

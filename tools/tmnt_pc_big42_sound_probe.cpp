@@ -1,0 +1,216 @@
+// Measures the sound records of the PC archive: which of them are RIFF/WAVE-shaped, and what their formats are.
+//
+// Ray1Map reads Jade sound waves as a 4-byte magic, a 4-byte original size, a 4-byte file type (WAVE), then a
+// chunk list (fmt, data, cue, LIST, labl, ltxt, ...). The probe asks the same question of every record of the real
+// archive: the first four bytes and the bytes at offset 8, the chunk ids of the records that carry WAVE at offset 8,
+// the format tag, channels, sample rate and bit depth of their fmt chunk, and whether their data chunk fits the
+// record. Only counts and resource names are written; no payload byte is printed.
+//
+// Build: the CI build command for the action probe with this file as the main source.
+// Run: probe <turtles.bf> [--out file.json] [--source-sha256 H] [--source-bytes N] | probe --self-test
+
+#include "resources/tmnt_big42_reader.h"
+#include "resources/tmnt_pc_file_entry_reader.h"
+#include "resources/tmnt_pc_resource_decoder.h"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace tmnt::resources;
+
+namespace {
+
+uint32_t le32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+uint16_t le16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+
+// A four-character code as text, with non-printable bytes shown as '.', so no payload is copied unreadably.
+std::string fourcc(const uint8_t* p) {
+    std::string s(4, '.');
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] >= 0x20 && p[i] < 0x7f) s[i] = char(p[i]);
+    }
+    return s;
+}
+
+struct WaveSummary {
+    std::vector<std::string> chunkIds;
+    bool hasFormat = false;
+    bool dataFits = false;
+    uint32_t formatTag = 0, channels = 0, sampleRate = 0, bits = 0;
+};
+
+// Walks the RIFF-style chunk list after the 12-byte header. Stops at the first chunk that does not fit.
+WaveSummary summariseWave(const uint8_t* p, size_t size) {
+    WaveSummary w;
+    size_t at = 12;
+    while (at + 8 <= size && w.chunkIds.size() < 64) {
+        const std::string id = fourcc(p + at);
+        const uint32_t chunkSize = le32(p + at + 4);
+        w.chunkIds.push_back(id);
+        const size_t body = at + 8;
+        if (uint64_t(body) + chunkSize > size) break;
+        if (id == "fmt " && chunkSize >= 16) {
+            w.hasFormat = true;
+            w.formatTag = le16(p + body);
+            w.channels = le16(p + body + 2);
+            w.sampleRate = le32(p + body + 4);
+            w.bits = le16(p + body + 14);
+        }
+        if (id == "data") w.dataFits = true;
+        at = body + chunkSize + (chunkSize & 1u);
+    }
+    return w;
+}
+
+struct SoundStats {
+    uint64_t resourcesDecoded = 0;
+    uint64_t records = 0;
+    uint64_t sndResources = 0;
+    uint64_t sndResourceRecords = 0;
+    uint64_t waveRecords = 0;
+    uint64_t waveRecordsInSndResources = 0;
+    uint64_t waveWithFormat = 0;
+    uint64_t waveDataFits = 0;
+    std::map<std::string, uint64_t> headAt8;      // "head|at8" pairs over all records, where both fit
+    std::map<std::string, uint64_t> sndHeadAt8;   // the same, restricted to records of _SND_ resources
+    std::map<std::string, uint64_t> chunkIds;     // chunk ids of WAVE records
+    std::map<std::string, uint64_t> formats;      // "tag ch rate bits" of WAVE records
+};
+
+int runSelfTest() {
+    int failures = 0;
+    // A 12-byte header, a fmt chunk (PCM, 1 channel, 22050 Hz, 16 bits) and a data chunk of two bytes.
+    std::vector<uint8_t> wave = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+                                 'f', 'm', 't', ' ', 16, 0, 0, 0,
+                                 1, 0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xac, 0, 0, 2, 0, 16, 0,
+                                 'd', 'a', 't', 'a', 2, 0, 0, 0, 7, 9};
+    const WaveSummary w = summariseWave(wave.data(), wave.size());
+    if (!w.hasFormat || w.formatTag != 1 || w.channels != 1 || w.sampleRate != 22050 || w.bits != 16) {
+        ++failures;
+        std::cerr << "fmt chunk misread\n";
+    }
+    if (!w.dataFits) { ++failures; std::cerr << "data chunk not found\n"; }
+    if (w.chunkIds.size() != 2 || w.chunkIds[0] != "fmt " || w.chunkIds[1] != "data") {
+        ++failures;
+        std::cerr << "chunk list misread\n";
+    }
+    // A data chunk that runs past the record must not count as fitting.
+    std::vector<uint8_t> cut = wave;
+    cut.resize(cut.size() - 1);
+    if (summariseWave(cut.data(), cut.size()).dataFits) { ++failures; std::cerr << "truncated data counted\n"; }
+    if (fourcc(reinterpret_cast<const uint8_t*>("\x01\x02" "ab")) != "..ab") { ++failures; std::cerr << "fourcc\n"; }
+    if (failures == 0) std::cout << "self-test ok\n";
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    bool selfTest = false;
+    std::string archive, outPath, sourceSha = "not supplied", sourceBytes = "0";
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--self-test") selfTest = true;
+        else if (a == "--out" && i + 1 < argc) outPath = argv[++i];
+        else if (a == "--source-sha256" && i + 1 < argc) sourceSha = argv[++i];
+        else if (a == "--source-bytes" && i + 1 < argc) sourceBytes = argv[++i];
+        else if (archive.empty()) archive = a;
+    }
+    if (selfTest) return runSelfTest();
+    if (archive.empty()) { std::cerr << "usage: probe <turtles.bf> [--out f] | --self-test\n"; return 2; }
+
+    const int fd = ::open(archive.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { std::cerr << "cannot open archive\n"; return 2; }
+    TmntBig42Reader reader;
+    std::string error;
+    const bool opened = reader.openFd(fd, UINT64_MAX, error);
+    ::close(fd);
+    if (!opened) { std::cerr << "archive rejected: " << error << "\n"; return 2; }
+    TmntBig42Index index;
+    if (!reader.readIndex(index, error)) { std::cerr << "index rejected: " << error << "\n"; return 2; }
+
+    SoundStats stats;
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        TmntPcDecodeStats decodeStats;
+        std::vector<TmntPcFileEntry> records;
+        if (!reader.readPayload(entry, stored, error)) continue;
+        if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error)) continue;
+        if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
+        ++stats.resourcesDecoded;
+        const std::string name = entry.name.empty() ? entry.path : entry.name;
+        const bool sndResource = name.find("_SND_") != std::string::npos;
+        if (sndResource) ++stats.sndResources;
+        for (const auto& record : records) {
+            ++stats.records;
+            if (sndResource) ++stats.sndResourceRecords;
+            if (record.payloadSize < 12 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* p = decoded.data() + record.payloadOffset;
+            const std::string pair = fourcc(p) + "|" + fourcc(p + 8);
+            ++stats.headAt8[pair];
+            if (sndResource) ++stats.sndHeadAt8[pair];
+            if (std::memcmp(p + 8, "WAVE", 4) != 0) continue;
+            ++stats.waveRecords;
+            if (sndResource) ++stats.waveRecordsInSndResources;
+            const WaveSummary w = summariseWave(p, record.payloadSize);
+            if (w.hasFormat) {
+                ++stats.waveWithFormat;
+                ++stats.formats[std::to_string(w.formatTag) + " ch" + std::to_string(w.channels) + " " +
+                                std::to_string(w.sampleRate) + "Hz " + std::to_string(w.bits) + "bit"];
+            }
+            if (w.dataFits) ++stats.waveDataFits;
+            for (const auto& id : w.chunkIds) ++stats.chunkIds[id];
+        }
+    }
+
+    auto top = [](const std::map<std::string, uint64_t>& m, size_t limit) {
+        std::vector<std::pair<uint64_t, std::string>> rows;
+        for (const auto& [k, v] : m) rows.push_back({v, k});
+        std::sort(rows.rbegin(), rows.rend());
+        if (rows.size() > limit) rows.resize(limit);
+        return rows;
+    };
+    auto emit = [](std::ostringstream& out, const char* key, const std::vector<std::pair<uint64_t, std::string>>& rows) {
+        out << ",\n  \"" << key << "\": [";
+        for (size_t i = 0; i < rows.size(); ++i)
+            out << (i ? "," : "") << "\n    {\"kind\": \"" << rows[i].second << "\", \"records\": " << rows[i].first << "}";
+        out << "\n  ]";
+    };
+
+    std::ostringstream out;
+    out << "{\n  \"schema\": 1,\n  \"source_sha256\": \"" << sourceSha << "\",\n  \"source_bytes\": " << sourceBytes
+        << ",\n  \"entries_listed\": " << index.entries.size()
+        << ",\n  \"resources_decoded\": " << stats.resourcesDecoded
+        << ",\n  \"records\": " << stats.records
+        << ",\n  \"snd_resources\": " << stats.sndResources
+        << ",\n  \"snd_resource_records\": " << stats.sndResourceRecords
+        << ",\n  \"wave_records\": " << stats.waveRecords
+        << ",\n  \"wave_records_in_snd_resources\": " << stats.waveRecordsInSndResources
+        << ",\n  \"wave_with_format\": " << stats.waveWithFormat
+        << ",\n  \"wave_data_fits\": " << stats.waveDataFits;
+    emit(out, "head_at8", top(stats.headAt8, 40));
+    emit(out, "snd_head_at8", top(stats.sndHeadAt8, 40));
+    emit(out, "wave_chunk_ids", top(stats.chunkIds, 40));
+    emit(out, "wave_formats", top(stats.formats, 40));
+    out << "\n}\n";
+
+    std::cout << out.str();
+    if (!outPath.empty()) {
+        std::ofstream file(outPath);
+        file << out.str();
+    }
+    return 0;
+}

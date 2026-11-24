@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -83,6 +84,11 @@ struct LinkStats {
     uint64_t gaoKitWords = 0;
     uint64_t gaoKitSameResource = 0;
     uint64_t gaoKitOtherResource = 0;
+    uint64_t actShapedGlobal = 0;
+    uint64_t actRefsGlobal = 0;
+    uint64_t actRefsGlobalResolved = 0;
+    uint64_t actShapedAllGlobal = 0;
+    std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
 };
@@ -139,6 +145,9 @@ int main(int argc, char** argv) {
 
     LinkStats stats;
     Ps2AnimationReader animation;
+    // Track-list reference words of every act-shaped record, kept for a second look against the whole archive:
+    // Jade references are global keys, so a reference need not name a record of its own resource.
+    std::vector<std::vector<uint32_t>> actReferenceWords;
 
     // Pass one: archive-wide key counts and the first target of each key, then the accepted kits.
     std::unordered_map<uint32_t, uint32_t> keyCount;
@@ -165,6 +174,19 @@ int main(int argc, char** argv) {
         }
         const auto resolved = resolvedActions(decoded.data(), decoded.size(), records, indexByKey);
         for (const auto& record : records) {
+            if (record.payloadSize >= 2 && uint64_t(record.payloadOffset) + record.payloadSize <= decoded.size()) {
+                const uint8_t* p = decoded.data() + record.payloadOffset;
+                const uint32_t count = p[0];
+                if (count >= 1 && count <= 32 && record.payloadSize >= 2 + 50 * size_t(count)) {
+                    std::vector<uint32_t> words;
+                    for (uint32_t item = 0; item < count; ++item)
+                        for (size_t slot = 0; slot < 8; ++slot) {
+                            const uint32_t word = le32(p + 2 + size_t(item) * 50 + slot * 4);
+                            if (word != 0 && word != 0xffffffffu) words.push_back(word);
+                        }
+                    actReferenceWords.push_back(std::move(words));
+                }
+            }
             if (record.payloadSize == 0 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
             const uint8_t* payload = decoded.data() + record.payloadOffset;
             bool kitOfActions = true;
@@ -188,8 +210,30 @@ int main(int argc, char** argv) {
             }
         }
     }
-    for (const auto& [key, count] : keyCount)
-        if (count > 1) ++stats.keysAmbiguous;
+    std::vector<std::pair<uint32_t, uint32_t>> repeatedKeys;  // (records carrying the key, key)
+    for (const auto& [key, count] : keyCount) {
+        if (count <= 1) continue;
+        ++stats.keysAmbiguous;
+        repeatedKeys.push_back({count, key});
+    }
+    std::sort(repeatedKeys.rbegin(), repeatedKeys.rend());
+    for (const auto& words : actReferenceWords) {
+        ++stats.actShapedGlobal;
+        bool all = true;
+        for (uint32_t word : words) {
+            ++stats.actRefsGlobal;
+            if (keyCount.count(word)) {
+                ++stats.actRefsGlobalResolved;
+                const auto target = keyTarget.find(word);
+                if (target != keyTarget.end())
+                    ++stats.actRefTargets["type=" + std::to_string(target->second.first) + " head=" +
+                                          std::to_string(target->second.second)];
+            } else {
+                all = false;
+            }
+        }
+        if (all && !words.empty()) ++stats.actShapedAllGlobal;
+    }
 
     // Pass two: every .gao record, and the accepted kit keys it names.
     std::map<std::string, uint64_t> targetCounts;
@@ -258,7 +302,25 @@ int main(int argc, char** argv) {
         << ",\n  \"gao_kit_words\": " << stats.gaoKitWords
         << ",\n  \"gao_kit_same_resource\": " << stats.gaoKitSameResource
         << ",\n  \"gao_kit_other_resource\": " << stats.gaoKitOtherResource
-        << ",\n  \"gao_naming_kit_by_prefix\": [";
+        << ",\n  \"act_shaped\": " << stats.actShapedGlobal
+        << ",\n  \"act_refs\": " << stats.actRefsGlobal
+        << ",\n  \"act_refs_global_resolved\": " << stats.actRefsGlobalResolved
+        << ",\n  \"act_shaped_all_global\": " << stats.actShapedAllGlobal
+        << ",\n  \"act_ref_targets\": [";
+    {
+        std::vector<std::pair<uint64_t, std::string>> rows;
+        for (const auto& [kind, count] : stats.actRefTargets) rows.push_back({count, kind});
+        std::sort(rows.rbegin(), rows.rend());
+        for (size_t i = 0; i < rows.size() && i < 30; ++i)
+            out << (i ? "," : "") << "\n    {\"target\": \"" << rows[i].second << "\", \"refs\": " << rows[i].first << "}";
+    }
+    out << "\n  ],\n  \"repeated_keys_top\": [";
+    for (size_t i = 0; i < repeatedKeys.size() && i < 10; ++i) {
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "0x%08x", repeatedKeys[i].second);
+        out << (i ? "," : "") << "\n    {\"key\": \"" << hex << "\", \"records\": " << repeatedKeys[i].first << "}";
+    }
+    out << "\n  ],\n  \"gao_naming_kit_by_prefix\": [";
     for (size_t i = 0; i < prefixRows.size() && i < 60; ++i)
         out << (i ? "," : "") << "\n    {\"prefix\": \"" << prefixRows[i].second << "\", \"gao\": " << prefixRows[i].first << "}";
     out << "\n  ],\n  \"gao_kit_companion_targets\": [";
