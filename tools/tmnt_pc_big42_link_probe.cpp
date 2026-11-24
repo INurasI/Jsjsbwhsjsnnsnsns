@@ -1,0 +1,275 @@
+// Measures how PC game objects (.gao records) name their action kits (ACT_ActionKit) on the real archive.
+//
+// Pass one decodes every resource and finds the accepted action kits: a record whose every non-null word names a
+// record of the same resource that has the ACT_Action shape with resolved track-list references (the structural
+// census of tmnt_pc_big42_action_probe), and which the PS2 ActionKit reader accepts. Pass two decodes the
+// resources again and reads each .gao record: every 4-byte aligned word that names an accepted kit is counted,
+// grouped by the object's resource name prefix (the character or enemy name). Only counts and names are written.
+//
+// Build: the CI build command for the action probe with this file as the main source.
+// Run: probe <turtles.bf> [--out file.json] [--source-sha256 H] [--source-bytes N] | probe --self-test
+
+#include "resources/ps2_animation_reader.h"
+#include "resources/tmnt_big42_reader.h"
+#include "resources/tmnt_pc_file_entry_reader.h"
+#include "resources/tmnt_pc_resource_decoder.h"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+using namespace tmnt::resources;
+
+namespace {
+
+uint32_t le32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+// The name before the first underscore: "Raphael_wow_ff0b9bc2.bin" -> "Raphael".
+std::string prefixOf(const std::string& name) {
+    const size_t cut = name.find('_');
+    return cut == std::string::npos ? name : name.substr(0, cut);
+}
+
+// Ray1Map's Montreal ACT_Action: a 1-byte item count (1..32), a loop byte, then 50-byte items whose first eight u32
+// words are track-list references. Returns, per record, whether the record has that shape and every reference
+// resolves to a record of the same resource.
+std::vector<char> resolvedActions(const uint8_t* decoded, size_t decodedBytes,
+                                  const std::vector<TmntPcFileEntry>& records,
+                                  const std::unordered_map<uint32_t, size_t>& indexByKey) {
+    std::vector<char> resolved(records.size(), 0);
+    for (size_t i = 0; i < records.size(); ++i) {
+        const auto& record = records[i];
+        if (record.payloadSize < 2 || uint64_t(record.payloadOffset) + record.payloadSize > decodedBytes) continue;
+        const uint8_t* p = decoded + record.payloadOffset;
+        const uint32_t count = p[0];
+        if (count == 0 || count > 32 || record.payloadSize < 2 + 50 * size_t(count)) continue;
+        uint64_t refs = 0, found = 0;
+        for (uint32_t item = 0; item < count; ++item) {
+            for (size_t slot = 0; slot < 8; ++slot) {
+                const uint32_t word = le32(p + 2 + size_t(item) * 50 + slot * 4);
+                if (word == 0 || word == 0xffffffffu) continue;
+                ++refs;
+                if (indexByKey.count(word)) ++found;
+            }
+        }
+        resolved[i] = refs > 0 && refs == found;
+    }
+    return resolved;
+}
+
+struct LinkStats {
+    uint64_t resourcesDecoded = 0;
+    uint64_t records = 0;
+    uint64_t structuralKits = 0;
+    uint64_t acceptedKits = 0;
+    uint64_t acceptedKitClips = 0;
+    uint64_t keysAmbiguous = 0;  // keys carried by more than one record of the archive
+    uint64_t gaoRecords = 0;
+    uint64_t gaoNamingKit = 0;
+    uint64_t gaoKitWords = 0;
+    uint64_t gaoKitSameResource = 0;
+    uint64_t gaoKitOtherResource = 0;
+    std::map<std::string, uint64_t> gaoNamingKitByPrefix;
+    std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
+};
+
+int runSelfTest() {
+    int failures = 0;
+    if (prefixOf("Raphael_wow_ff0b9bc2.bin") != "Raphael") { ++failures; std::cerr << "prefix\n"; }
+    if (prefixOf("plain.bin") != "plain.bin") { ++failures; std::cerr << "prefix without underscore\n"; }
+    // One record of two items that names an existing record; a second record names nothing.
+    std::vector<uint8_t> decoded(2 + 50 + 4 + 2 + 50, 0);
+    decoded[0] = 1;  // a single item at offset 0
+    const uint32_t target = 0x1001u;
+    std::memcpy(decoded.data() + 2, &target, 4);  // first track-list reference
+    std::vector<TmntPcFileEntry> records(2);
+    records[0].key = 0x2001u;
+    records[0].payloadOffset = 0;
+    records[0].payloadSize = 52;
+    records[1].key = target;
+    records[1].payloadOffset = 52;
+    records[1].payloadSize = 2;
+    std::unordered_map<uint32_t, size_t> index{{0x2001u, 0}, {target, 1}};
+    const auto resolved = resolvedActions(decoded.data(), decoded.size(), records, index);
+    if (resolved.size() != 2 || !resolved[0]) { ++failures; std::cerr << "resolved action not recognised\n"; }
+    if (resolved[1]) { ++failures; std::cerr << "short record recognised\n"; }
+    if (failures == 0) std::cout << "self-test ok\n";
+    return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    bool selfTest = false;
+    std::string archive, outPath, sourceSha = "not supplied", sourceBytes = "0";
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--self-test") selfTest = true;
+        else if (a == "--out" && i + 1 < argc) outPath = argv[++i];
+        else if (a == "--source-sha256" && i + 1 < argc) sourceSha = argv[++i];
+        else if (a == "--source-bytes" && i + 1 < argc) sourceBytes = argv[++i];
+        else if (archive.empty()) archive = a;
+    }
+    if (selfTest) return runSelfTest();
+    if (archive.empty()) { std::cerr << "usage: probe <turtles.bf> [--out f] | --self-test\n"; return 2; }
+
+    const int fd = ::open(archive.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { std::cerr << "cannot open archive\n"; return 2; }
+    TmntBig42Reader reader;
+    std::string error;
+    const bool opened = reader.openFd(fd, UINT64_MAX, error);
+    ::close(fd);
+    if (!opened) { std::cerr << "archive rejected: " << error << "\n"; return 2; }
+    TmntBig42Index index;
+    if (!reader.readIndex(index, error)) { std::cerr << "index rejected: " << error << "\n"; return 2; }
+
+    LinkStats stats;
+    Ps2AnimationReader animation;
+
+    // Pass one: archive-wide key counts and the first target of each key, then the accepted kits.
+    std::unordered_map<uint32_t, uint32_t> keyCount;
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> keyTarget;  // key -> (type, first payload word)
+    std::unordered_map<uint32_t, std::string> acceptedKitKeys;              // kit key -> resource name
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        TmntPcDecodeStats decodeStats;
+        std::vector<TmntPcFileEntry> records;
+        if (!reader.readPayload(entry, stored, error)) continue;
+        if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error)) continue;
+        if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
+        ++stats.resourcesDecoded;
+        stats.records += records.size();
+        const std::string name = entry.name.empty() ? entry.path : entry.name;
+        std::unordered_map<uint32_t, size_t> indexByKey;
+        for (size_t i = 0; i < records.size(); ++i) {
+            ++keyCount[records[i].key];
+            indexByKey.emplace(records[i].key, i);
+            if (records[i].payloadSize >= 4 && uint64_t(records[i].payloadOffset) + 4 <= decoded.size())
+                keyTarget.emplace(records[i].key,
+                                  std::make_pair(records[i].type, le32(decoded.data() + records[i].payloadOffset)));
+        }
+        const auto resolved = resolvedActions(decoded.data(), decoded.size(), records, indexByKey);
+        for (const auto& record : records) {
+            if (record.payloadSize == 0 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* payload = decoded.data() + record.payloadOffset;
+            bool kitOfActions = true;
+            uint64_t kitWords = 0;
+            for (size_t at = 0; at + 4 <= record.payloadSize; at += 4) {
+                const uint32_t word = le32(payload + at);
+                if (word == 0 || word == 0xffffffffu) continue;
+                ++kitWords;
+                const auto it = indexByKey.find(word);
+                if (it == indexByKey.end() || !resolved[it->second]) { kitOfActions = false; break; }
+            }
+            if (!kitOfActions || kitWords == 0) continue;
+            ++stats.structuralKits;
+            Ps2AnimationLoadReport report;
+            ObjMesh mesh;
+            std::string why;
+            if (animation.decodeActionKit(decoded.data(), decoded.size(), record.key, mesh, report, why)) {
+                ++stats.acceptedKits;
+                stats.acceptedKitClips += report.clips;
+                acceptedKitKeys[record.key] = name;
+            }
+        }
+    }
+    for (const auto& [key, count] : keyCount)
+        if (count > 1) ++stats.keysAmbiguous;
+
+    // Pass two: every .gao record, and the accepted kit keys it names.
+    std::map<std::string, uint64_t> targetCounts;
+    for (const auto& entry : index.entries) {
+        if (!entry.dataRangeValid) continue;
+        std::vector<uint8_t> stored, decoded, opaqueTail;
+        TmntPcDecodeStats decodeStats;
+        std::vector<TmntPcFileEntry> records;
+        if (!reader.readPayload(entry, stored, error)) continue;
+        if (!TmntPcResourceDecoder().decode(stored.data(), stored.size(), decoded, opaqueTail, decodeStats, error)) continue;
+        if (!TmntPcFileEntryReader().read(decoded.data(), decoded.size(), records, error)) continue;
+        const std::string name = entry.name.empty() ? entry.path : entry.name;
+        for (const auto& record : records) {
+            if (record.payloadSize < 8 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* payload = decoded.data() + record.payloadOffset;
+            if (le32(payload) != 0x6f61672eu) continue;  // the .gao tag
+            ++stats.gaoRecords;
+            uint64_t kitWords = 0;
+            std::set<uint32_t> kitsNamed;
+            for (size_t at = 4; at + 4 <= record.payloadSize; at += 4) {
+                const uint32_t word = le32(payload + at);
+                if (word == 0 || word == 0xffffffffu) continue;
+                const auto kit = acceptedKitKeys.find(word);
+                if (kit != acceptedKitKeys.end()) {
+                    ++kitWords;
+                    kitsNamed.insert(word);
+                    if (kit->second == name) ++stats.gaoKitSameResource;
+                    else ++stats.gaoKitOtherResource;
+                }
+            }
+            if (kitWords == 0) continue;
+            ++stats.gaoNamingKit;
+            stats.gaoKitWords += kitWords;
+            ++stats.gaoNamingKitByPrefix[prefixOf(name)];
+            // What else the record names, by the type and first word of the target: the other object links.
+            std::set<std::string> targets;
+            for (size_t at = 4; at + 4 <= record.payloadSize; at += 4) {
+                const uint32_t word = le32(payload + at);
+                const auto it = keyTarget.find(word);
+                if (word == 0 || it == keyTarget.end() || acceptedKitKeys.count(word)) continue;
+                targets.insert("type=" + std::to_string(it->second.first) + " head=" + std::to_string(it->second.second));
+            }
+            for (const auto& t : targets) ++targetCounts[t];
+        }
+    }
+    for (const auto& [kind, count] : targetCounts) stats.gaoKitTargetsByType[kind] = count;
+
+    std::vector<std::pair<uint64_t, std::string>> prefixRows;
+    for (const auto& [prefix, count] : stats.gaoNamingKitByPrefix) prefixRows.push_back({count, prefix});
+    std::sort(prefixRows.rbegin(), prefixRows.rend());
+    std::vector<std::pair<uint64_t, std::string>> targetRows;
+    for (const auto& [kind, count] : stats.gaoKitTargetsByType) targetRows.push_back({count, kind});
+    std::sort(targetRows.rbegin(), targetRows.rend());
+
+    std::ostringstream out;
+    out << "{\n  \"schema\": 1,\n  \"source_sha256\": \"" << sourceSha << "\",\n  \"source_bytes\": " << sourceBytes
+        << ",\n  \"entries_listed\": " << index.entries.size()
+        << ",\n  \"resources_decoded\": " << stats.resourcesDecoded
+        << ",\n  \"records\": " << stats.records
+        << ",\n  \"keys_ambiguous\": " << stats.keysAmbiguous
+        << ",\n  \"structural_kits\": " << stats.structuralKits
+        << ",\n  \"accepted_kits\": " << stats.acceptedKits
+        << ",\n  \"accepted_kit_clips\": " << stats.acceptedKitClips
+        << ",\n  \"gao_records\": " << stats.gaoRecords
+        << ",\n  \"gao_naming_kit\": " << stats.gaoNamingKit
+        << ",\n  \"gao_kit_words\": " << stats.gaoKitWords
+        << ",\n  \"gao_kit_same_resource\": " << stats.gaoKitSameResource
+        << ",\n  \"gao_kit_other_resource\": " << stats.gaoKitOtherResource
+        << ",\n  \"gao_naming_kit_by_prefix\": [";
+    for (size_t i = 0; i < prefixRows.size() && i < 60; ++i)
+        out << (i ? "," : "") << "\n    {\"prefix\": \"" << prefixRows[i].second << "\", \"gao\": " << prefixRows[i].first << "}";
+    out << "\n  ],\n  \"gao_kit_companion_targets\": [";
+    for (size_t i = 0; i < targetRows.size() && i < 40; ++i)
+        out << (i ? "," : "") << "\n    {\"target\": \"" << targetRows[i].second << "\", \"gao\": " << targetRows[i].first << "}";
+    out << "\n  ]\n}\n";
+
+    std::cout << out.str();
+    if (!outPath.empty()) {
+        std::ofstream file(outPath);
+        file << out.str();
+    }
+    return 0;
+}

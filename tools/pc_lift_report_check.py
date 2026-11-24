@@ -953,6 +953,29 @@ def check_action_probe(p, fail):
         fail("act_kit_reject_reasons must add up to act_kit_rejected")
 
 
+def check_link_probe(p, fail):
+    """Which .gao records name the accepted action kits (tools/tmnt_pc_big42_link_probe.cpp).
+
+    Every kit word a record names is either in the record's own resource or in another one, and a record that names
+    a kit is counted once. The prefix table is cut at 60 rows, so it can only be checked against the total.
+    """
+    if p.get("gao_kit_same_resource", 0) + p.get("gao_kit_other_resource", 0) != p.get("gao_kit_words", 0):
+        fail("gao_kit_same_resource and gao_kit_other_resource must add up to gao_kit_words")
+    if p.get("gao_naming_kit", 0) > p.get("gao_records", 0):
+        fail("more .gao records name a kit than there are .gao records")
+    if p.get("gao_kit_words", 0) < p.get("gao_naming_kit", 0):
+        fail("every .gao record that names a kit contributes at least one kit word")
+    if p.get("accepted_kits", 0) > p.get("structural_kits", 0):
+        fail("accepted_kits cannot exceed structural_kits")
+    if p.get("accepted_kits", 0) == 0 and p.get("gao_naming_kit", 0):
+        fail(".gao records name kits without any accepted kit")
+    rows = p.get("gao_naming_kit_by_prefix", [])
+    if len(rows) > 60:
+        fail("the prefix table holds at most 60 rows")
+    if sum(int(r.get("gao", 0)) for r in rows) > p.get("gao_naming_kit", 0):
+        fail("the prefix table cannot count more records than gao_naming_kit")
+
+
 INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes", "instruction_level")),
                ("pc_lift_emu_diff", check_diff, ("tests_generated", "compared", "match_rate_pct")),
                ("pc_aarch64_portability", check_portability,
@@ -965,7 +988,9 @@ INVIARIANTS = [("pc_lift_anchor_audit", check_audit, ("functions_seen", "classes
                ("pc_big42_ponderation_probe", check_ponderation_probe,
                 ("flagged_records", "flagged_parsed", "influences_per_vertex")),
                ("pc_big42_action_probe", check_action_probe,
-                ("candidates", "accepted", "reject_reasons", "act_shaped", "act_kits", "act_item_counts"))]
+                ("candidates", "accepted", "reject_reasons", "act_shaped", "act_kits", "act_item_counts")),
+               ("pc_big42_link_probe", check_link_probe,
+                ("gao_records", "gao_naming_kit", "gao_kit_words"))]
 
 # Deviations that are real, known, and not this checker's problem to fix. An exemption has to name the
 # artifact, the check and why it is acceptable *now*, and it is reported on stdout every run, because a
