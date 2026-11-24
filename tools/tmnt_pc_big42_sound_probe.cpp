@@ -121,6 +121,9 @@ struct SoundStats {
     uint64_t bankEntries = 0;
     uint64_t bankEntriesResolved = 0;
     std::map<std::string, uint64_t> bankEntryExts;
+    // Discovery: records of 8-byte (key, four-character) entries whose second words are all printable text.
+    std::map<std::string, uint64_t> printableBankFirstText;
+    uint64_t printableBanks = 0;
     std::map<std::string, uint64_t> resolvedWavHeads;  // first four bytes of resolved .wav targets, hex
     std::map<std::string, uint64_t> resolvedWavSizes;  // size buckets of resolved .wav targets
     uint64_t resourcesDecoded = 0;
@@ -220,6 +223,18 @@ int main(int argc, char** argv) {
                         banks.push_back({le32(p + 4 + size_t(i) * 8), fourcc(p + 4 + size_t(i) * 8 + 4)});
                 }
             }
+            if (record.payloadSize % 8 == 0 && record.payloadSize >= 8 && record.payloadSize / 8 <= 4096) {
+                bool printable = true;
+                for (size_t i = 0; i < record.payloadSize / 8 && printable; ++i)
+                    for (size_t c = 0; c < 4; ++c) {
+                        const uint8_t b = p[i * 8 + 4 + c];
+                        if (b < 0x20 || b > 0x7e) { printable = false; break; }
+                    }
+                if (printable) {
+                    ++stats.printableBanks;
+                    ++stats.printableBankFirstText[fourcc(p + 4)];
+                }
+            }
             if (record.payloadSize % 8 == 0 && record.payloadSize >= 8 && record.payloadSize / 8 <= 65536 &&
                 entriesAreSoundReferences(p, record.payloadSize / 8)) {
                 ++stats.banksBare;
@@ -295,6 +310,8 @@ int main(int argc, char** argv) {
         << ",\n  \"bank_entries\": " << stats.bankEntries
         << ",\n  \"bank_entries_resolved\": " << stats.bankEntriesResolved;
     emit(out, "bank_entry_types", top(stats.bankEntryExts, 20));
+    out << ",\n  \"printable_banks\": " << stats.printableBanks;
+    emit(out, "printable_bank_first_text", top(stats.printableBankFirstText, 30));
     emit(out, "resolved_wav_heads", top(stats.resolvedWavHeads, 40));
     emit(out, "resolved_wav_sizes", top(stats.resolvedWavSizes, 10));
     emit(out, "wave_chunk_ids", top(stats.chunkIds, 40));
