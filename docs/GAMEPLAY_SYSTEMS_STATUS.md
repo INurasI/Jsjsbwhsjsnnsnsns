@@ -120,3 +120,19 @@ app is changed on this basis.
 **Next measurement:** count, on the archive, the object records that carry an ActionData or skin reference to a
 kit, and the `_SND_` payload layout. Both need a census change in `tools/tmnt_pc_big42_walk_host.cpp` and one CI run
 each.
+
+## Measured: file-level keys (CI `link_probe`, report from `bf68e85`)
+
+Ray1Map resolves a Jade reference through `LOA_Loader.FileInfos`, which is keyed by the FAT key of each entry (`LOA_Loader.cs`,
+`file.Key`). The link probe had only matched keys of records inside each resource, so the file-level test was not run before:
+
+- The archive has 1 855 FAT keys, all unique. For the 1 702 entries whose name ends in `_<8 hex>.<ext>`, that hex value equals the
+  FAT key in every case. The names therefore carry the key, so a key can be shown as a file name.
+- ACT track-list words that equal a FAT key: 1 of 490 594. So the action track lists are not file references in this form, and the
+  `act_refs` link is not a file link.
+- `.gao` words that equal a FAT key: 247 of all `.gao` words. Too few to be the animation link.
+
+The `.gao` `ActionData` layout (Ray1Map `OBJ_GameObject_ActionData.cs`) names the action kit as a file reference (`ActionKit`), and
+the animation graph as a second one (`AnimGraph`, only for version 14 and up). Both are FAT-key references in Ray1Map's reader. The
+archive does not show them as FAT keys in a count of 247, so either the `.gao` version differs from that reader's assumption, or the
+object header has to be parsed before the reference can be found. Parsing the object header is the next measurement, not a guess.
