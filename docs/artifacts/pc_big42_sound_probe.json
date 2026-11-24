@@ -101,6 +101,13 @@
   "bank_entries_resolved": 0,
   "bank_entry_types": [
   ],
+  "printable_banks": 3421,
+  "printable_bank_first_text": [
+    {"kind": ".ova", "records": 2344},
+    {"kind": ".txm", "records": 748},
+    {"kind": ".wow", "records": 204},
+    {"kind": ".ofc", "records": 125}
+  ],
   "resolved_wav_heads": [
   ],
   "resolved_wav_sizes": [
