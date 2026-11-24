@@ -95,6 +95,16 @@
     {"kind": "nO..|....", "records": 5},
     {"kind": "...L|...L", "records": 5}
   ],
+  "banks_prefixed": 0,
+  "banks_bare": 0,
+  "bank_entries": 0,
+  "bank_entries_resolved": 0,
+  "bank_entry_types": [
+  ],
+  "resolved_wav_heads": [
+  ],
+  "resolved_wav_sizes": [
+  ],
   "wave_chunk_ids": [
   ],
   "wave_formats": [
