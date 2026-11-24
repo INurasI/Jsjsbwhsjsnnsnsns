@@ -144,6 +144,8 @@ struct LinkStats {
     // Control: the same parent test with pseudo-random parent rotations that no bind pose produced. Chance agreement shows here.
     uint64_t controlParentRotationHits = 0;
     uint64_t controlJointsParentRotationAny = 0;
+    // Translation variant: the difference of the two translations with no rotation by the parent.
+    uint64_t parentTranslationUnrotatedHits = 0;
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -559,12 +561,16 @@ int main(int argc, char** argv) {
                                                          child.translation[2] - parent.translation[2]};
                             const auto local = qrotate(qconj(parent.rotation), d);
                             bool near = true;
-                            for (size_t c = 0; c < 3; ++c)
+                            bool nearUnrotated = true;
+                            for (size_t c = 0; c < 3; ++c) {
                                 if (std::fabs(j.t[c] - local[c]) > 1e-3f) near = false;
+                                if (std::fabs(j.t[c] - d[c]) > 1e-3f) nearUnrotated = false;
+                            }
                             if (near) {
                                 ++stats.parentTranslationHits;
                                 parentTransAny.insert({resource, gizmo});
                             }
+                            if (nearUnrotated) ++stats.parentTranslationUnrotatedHits;
                         }
                     }
                 }
@@ -728,6 +734,7 @@ int main(int argc, char** argv) {
         << ",\n  \"joints_parent_rotation_any\": " << stats.jointsParentRotationAny
         << ",\n  \"joints_parent_translation_any\": " << stats.jointsParentTranslationAny
         << ",\n  \"joints_rotation_key\": " << stats.jointsRotationWithParentCandidates
+        << ",\n  \"parent_translation_unrotated_hits\": " << stats.parentTranslationUnrotatedHits
         << ",\n  \"control_parent_rotation_hits\": " << stats.controlParentRotationHits
         << ",\n  \"control_joints_parent_rotation_any\": " << stats.controlJointsParentRotationAny
         << ",\n  \"first_translation_zero\": " << stats.firstTranslationZero
