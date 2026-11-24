@@ -35,11 +35,14 @@ uint32_t le32(const uint8_t* p) {
 }
 uint16_t le16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
 
-// A four-character code as text, with non-printable bytes shown as '.', so no payload is copied unreadably.
+// A four-character code as text. Only letters, digits, space and underscore are kept; every other byte is shown as
+// '.', so the names stay printable and cannot break the JSON that carries them.
 std::string fourcc(const uint8_t* p) {
     std::string s(4, '.');
     for (int i = 0; i < 4; ++i) {
-        if (p[i] >= 0x20 && p[i] < 0x7f) s[i] = char(p[i]);
+        const uint8_t c = p[i];
+        const bool plain = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == ' ' || c == '_';
+        if (plain) s[i] = char(c);
     }
     return s;
 }
