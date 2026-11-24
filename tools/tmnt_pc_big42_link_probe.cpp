@@ -134,6 +134,13 @@ struct LinkStats {
     uint64_t jointsRotationMatchedAnyClip = 0;
     uint64_t jointsRotationConjMatchedAnyClip = 0;
     uint64_t jointsTranslationMatchedAnyClip = 0;
+    // Parent hypothesis: a key is the joint's pose relative to a parent bone of the same skin. For each clip joint, is there
+    // a bone p of that resource whose bind pose makes the local pose (inv(B_p) * B_j) equal to the first key?
+    uint64_t parentRotationHits = 0;         // (clip, joint) pairs with some parent that matches the rotation key
+    uint64_t parentTranslationHits = 0;      // (clip, joint) pairs with some parent that matches the translation key
+    uint64_t jointsParentRotationAny = 0;    // distinct (resource, joint) with a parent rotation hit
+    uint64_t jointsParentTranslationAny = 0;
+    uint64_t jointsRotationWithParentCandidates = 0;  // distinct (resource, joint) with a rotation key and a parent set
     std::map<std::string, uint64_t> actRefTargets;  // target kind of the resolved global references
     std::map<std::string, uint64_t> gaoNamingKitByPrefix;
     std::map<std::string, uint64_t> gaoKitTargetsByType;  // other words of those records: target type and head
@@ -449,6 +456,21 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // Quaternion helpers for the parent test. Quaternions are (x, y, z, w), Hamilton product.
+    auto qmul = [](const std::array<float, 4>& a, const std::array<float, 4>& b) {
+        return std::array<float, 4>{
+            a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+            a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+            a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+            a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]};
+    };
+    auto qconj = [](const std::array<float, 4>& q) { return std::array<float, 4>{-q[0], -q[1], -q[2], q[3]}; };
+    auto qrotate = [](const std::array<float, 4>& q, const std::array<float, 3>& v) {
+        const float ux = q[0], uy = q[1], uz = q[2], w = q[3];
+        const float cx = uy*v[2] - uz*v[1], cy = uz*v[0] - ux*v[2], cz = ux*v[1] - uy*v[0];
+        const float ccx = uy*cz - uz*cy, ccy = uz*cx - ux*cz, ccz = ux*cy - uy*cx;
+        return std::array<float, 3>{v[0] + 2*w*cx + 2*ccx, v[1] + 2*w*cy + 2*ccy, v[2] + 2*w*cz + 2*ccz};
+    };
     // Per clip against the bind pose: how many joints' first keys agree with it, and which joints agree in any clip.
     {
         std::set<std::pair<std::string, uint32_t>> rotAny, rotConjAny, transAny;
@@ -485,6 +507,52 @@ int main(int argc, char** argv) {
         stats.jointsRotationMatchedAnyClip = rotAny.size();
         stats.jointsRotationConjMatchedAnyClip = rotConjAny.size();
         stats.jointsTranslationMatchedAnyClip = transAny.size();
+
+        // Parent test, per resource: every bind bone is a candidate parent of every other.
+        std::set<std::pair<std::string, uint32_t>> parentRotAny, parentTransAny, parentCandidates;
+        for (const auto& [resource, binds] : bindJointsByResource) {
+            const auto clips = kitClipsByResource.find(resource);
+            if (clips == kitClipsByResource.end()) continue;
+            for (const auto& clip : clips->second) {
+                for (const auto& [gizmo, j] : clip) {
+                    const auto self = binds.find(gizmo);
+                    if (self == binds.end()) continue;
+                    if (j.hasR) parentCandidates.insert({resource, gizmo});
+                    for (const auto& [parentBone, parent] : binds) {
+                        if (parentBone == gizmo) continue;
+                        const BindJoint& child = self->second;
+                        if (j.hasR) {
+                            // Local rotation under the two multiplication orders.
+                            const auto local1 = qmul(qconj(parent.rotation), child.rotation);
+                            const auto local2 = qmul(child.rotation, qconj(parent.rotation));
+                            const auto dotOf = [&](const std::array<float, 4>& a) {
+                                return std::fabs(j.r[0]*a[0] + j.r[1]*a[1] + j.r[2]*a[2] + j.r[3]*a[3]);
+                            };
+                            if (dotOf(local1) > 0.999f || dotOf(local2) > 0.999f) {
+                                ++stats.parentRotationHits;
+                                parentRotAny.insert({resource, gizmo});
+                            }
+                        }
+                        if (j.hasT) {
+                            const std::array<float, 3> d{child.translation[0] - parent.translation[0],
+                                                         child.translation[1] - parent.translation[1],
+                                                         child.translation[2] - parent.translation[2]};
+                            const auto local = qrotate(qconj(parent.rotation), d);
+                            bool near = true;
+                            for (size_t c = 0; c < 3; ++c)
+                                if (std::fabs(j.t[c] - local[c]) > 1e-3f) near = false;
+                            if (near) {
+                                ++stats.parentTranslationHits;
+                                parentTransAny.insert({resource, gizmo});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        stats.jointsParentRotationAny = parentRotAny.size();
+        stats.jointsParentTranslationAny = parentTransAny.size();
+        stats.jointsRotationWithParentCandidates = parentCandidates.size();
     }
     stats.skinBonesGlobalDistinct = allSkinBones.size();
     for (uint32_t bone : allSkinBones) if (allKitGizmos.count(bone)) ++stats.skinBonesCoveredGlobal;
@@ -634,6 +702,11 @@ int main(int argc, char** argv) {
         << ",\n  \"joints_rotation_matched_any_clip\": " << stats.jointsRotationMatchedAnyClip
         << ",\n  \"joints_rotation_conj_matched_any_clip\": " << stats.jointsRotationConjMatchedAnyClip
         << ",\n  \"joints_translation_matched_any_clip\": " << stats.jointsTranslationMatchedAnyClip
+        << ",\n  \"parent_rotation_hits\": " << stats.parentRotationHits
+        << ",\n  \"parent_translation_hits\": " << stats.parentTranslationHits
+        << ",\n  \"joints_parent_rotation_any\": " << stats.jointsParentRotationAny
+        << ",\n  \"joints_parent_translation_any\": " << stats.jointsParentTranslationAny
+        << ",\n  \"joints_rotation_key\": " << stats.jointsRotationWithParentCandidates
         << ",\n  \"first_translation_zero\": " << stats.firstTranslationZero
         << ",\n  \"first_rotation_identity\": " << stats.firstRotationIdentity
         << ",\n  \"bind_rotation_first_conj_match\": " << stats.bindRotationFirstConjMatch
