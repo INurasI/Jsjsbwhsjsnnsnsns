@@ -18,6 +18,13 @@
   "act_refs": 490594,
   "act_refs_global_resolved": 15153,
   "act_shaped_all_global": 3227,
+  "fat_keys": 1855,
+  "fat_keys_unique": 1855,
+  "fat_keys_with_suffix": 1702,
+  "fat_key_suffix_matches": 1702,
+  "act_refs_fat_key": 1,
+  "act_shaped_fat_key_all": 0,
+  "gao_words_fat_key": 247,
   "act_ref_targets": [
     {"target": "type=5 head=5", "refs": 4979},
     {"target": "type=2197829754 head=2197829754", "refs": 4557},
