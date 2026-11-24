@@ -998,6 +998,12 @@ def check_sound_probe(p, fail):
         fail("wave_with_format and wave_data_fits cannot exceed wave_records")
     if p.get("snd_resources", 0) > p.get("resources_decoded", 0):
         fail("snd_resources cannot exceed resources_decoded")
+    if p.get("bank_entries_resolved", 0) > p.get("bank_entries", 0):
+        fail("bank_entries_resolved cannot exceed bank_entries")
+    if p.get("banks_prefixed", 0) + p.get("banks_bare", 0) and p.get("bank_entries", 0) == 0:
+        fail("banks reported without entries")
+    if sum(int(r.get("records", 0)) for r in p.get("resolved_wav_sizes", [])) > p.get("bank_entries_resolved", 0):
+        fail("resolved_wav_sizes cannot count more targets than bank_entries_resolved")
     for key in ("head_at8", "snd_head_at8", "wave_chunk_ids", "wave_formats"):
         if len(p.get(key, [])) > 40:
             fail(f"{key} holds at most 40 rows")

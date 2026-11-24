@@ -22,8 +22,10 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace tmnt::resources;
@@ -77,7 +79,50 @@ WaveSummary summariseWave(const uint8_t* p, size_t size) {
     return w;
 }
 
+// Jade sound banks in the binary files: a list of references, each a 4-byte key and a 4-byte file type, the type
+// being the extension text (".wav", ".wad", ...). Ray1Map reads a count word first in binary data; a bank without
+// it is the same list with no header. Both shapes are measured.
+const std::set<std::string>& soundExtensions() {
+    static const std::set<std::string> exts = {".wav", ".wad", ".wac", ".wam", ".waa", ".snk", ".msk", ".smd"};
+    return exts;
+}
+
+bool entriesAreSoundReferences(const uint8_t* p, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        if (!soundExtensions().count(fourcc(p + i * 8 + 4))) return false;
+    }
+    return count > 0;
+}
+
+std::string hexHead(const uint8_t* p, size_t size) {
+    std::string out;
+    const size_t n = std::min<size_t>(size, 4);
+    static const char* digits = "0123456789abcdef";
+    for (size_t i = 0; i < n; ++i) {
+        out.push_back(digits[p[i] >> 4]);
+        out.push_back(digits[p[i] & 15]);
+    }
+    return out;
+}
+
+struct KeyInfo {
+    uint64_t size = 0;
+    std::string head;
+};
+
+struct BankEntry {
+    uint32_t key;
+    std::string ext;
+};
+
 struct SoundStats {
+    uint64_t banksPrefixed = 0;
+    uint64_t banksBare = 0;
+    uint64_t bankEntries = 0;
+    uint64_t bankEntriesResolved = 0;
+    std::map<std::string, uint64_t> bankEntryExts;
+    std::map<std::string, uint64_t> resolvedWavHeads;  // first four bytes of resolved .wav targets, hex
+    std::map<std::string, uint64_t> resolvedWavSizes;  // size buckets of resolved .wav targets
     uint64_t resourcesDecoded = 0;
     uint64_t records = 0;
     uint64_t sndResources = 0;
@@ -145,6 +190,8 @@ int main(int argc, char** argv) {
     if (!reader.readIndex(index, error)) { std::cerr << "index rejected: " << error << "\n"; return 2; }
 
     SoundStats stats;
+    std::unordered_map<uint32_t, KeyInfo> keyInfo;
+    std::vector<BankEntry> banks;
     for (const auto& entry : index.entries) {
         if (!entry.dataRangeValid) continue;
         std::vector<uint8_t> stored, decoded, opaqueTail;
@@ -156,6 +203,30 @@ int main(int argc, char** argv) {
         ++stats.resourcesDecoded;
         const std::string name = entry.name.empty() ? entry.path : entry.name;
         const bool sndResource = name.find("_SND_") != std::string::npos;
+        for (const auto& record : records) {
+            if (record.payloadSize == 0 || uint64_t(record.payloadOffset) + record.payloadSize > decoded.size()) continue;
+            const uint8_t* p = decoded.data() + record.payloadOffset;
+            KeyInfo info;
+            info.size = record.payloadSize;
+            info.head = hexHead(p, record.payloadSize);
+            keyInfo.emplace(record.key, info);
+            // A bank with a count word: 4 + 8 * count bytes; a bare bank: 8 * count bytes.
+            if (record.payloadSize >= 12) {
+                const uint32_t count = le32(p);
+                if (count > 0 && count <= 65536 && record.payloadSize == 4 + size_t(count) * 8 &&
+                    entriesAreSoundReferences(p + 4, count)) {
+                    ++stats.banksPrefixed;
+                    for (uint32_t i = 0; i < count; ++i)
+                        banks.push_back({le32(p + 4 + size_t(i) * 8), fourcc(p + 4 + size_t(i) * 8 + 4)});
+                }
+            }
+            if (record.payloadSize % 8 == 0 && record.payloadSize >= 8 && record.payloadSize / 8 <= 65536 &&
+                entriesAreSoundReferences(p, record.payloadSize / 8)) {
+                ++stats.banksBare;
+                for (size_t i = 0; i < record.payloadSize / 8; ++i)
+                    banks.push_back({le32(p + i * 8), fourcc(p + i * 8 + 4)});
+            }
+        }
         if (sndResource) ++stats.sndResources;
         for (const auto& record : records) {
             ++stats.records;
@@ -177,6 +248,19 @@ int main(int argc, char** argv) {
             if (w.dataFits) ++stats.waveDataFits;
             for (const auto& id : w.chunkIds) ++stats.chunkIds[id];
         }
+    }
+
+    for (const auto& b : banks) {
+        ++stats.bankEntries;
+        ++stats.bankEntryExts[b.ext];
+        const auto it = keyInfo.find(b.key);
+        if (it == keyInfo.end()) continue;
+        ++stats.bankEntriesResolved;
+        if (b.ext != ".wav") continue;
+        ++stats.resolvedWavHeads[it->second.head];
+        const uint64_t size = it->second.size;
+        const std::string bucket = size < 1024 ? "<1KiB" : size < 16384 ? "<16KiB" : size < 262144 ? "<256KiB" : ">=256KiB";
+        ++stats.resolvedWavSizes[bucket];
     }
 
     auto top = [](const std::map<std::string, uint64_t>& m, size_t limit) {
@@ -206,6 +290,13 @@ int main(int argc, char** argv) {
         << ",\n  \"wave_data_fits\": " << stats.waveDataFits;
     emit(out, "head_at8", top(stats.headAt8, 40));
     emit(out, "snd_head_at8", top(stats.sndHeadAt8, 40));
+    out << ",\n  \"banks_prefixed\": " << stats.banksPrefixed
+        << ",\n  \"banks_bare\": " << stats.banksBare
+        << ",\n  \"bank_entries\": " << stats.bankEntries
+        << ",\n  \"bank_entries_resolved\": " << stats.bankEntriesResolved;
+    emit(out, "bank_entry_types", top(stats.bankEntryExts, 20));
+    emit(out, "resolved_wav_heads", top(stats.resolvedWavHeads, 40));
+    emit(out, "resolved_wav_sizes", top(stats.resolvedWavSizes, 10));
     emit(out, "wave_chunk_ids", top(stats.chunkIds, 40));
     emit(out, "wave_formats", top(stats.formats, 40));
     out << "\n}\n";
