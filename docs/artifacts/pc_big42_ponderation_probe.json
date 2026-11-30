@@ -80,6 +80,7 @@
     "refused|colour_flag=1|colours_zero=1|elements_match=1|buffer=1|buffer_type=3|point_size=52|points_eq_vertices=0|buffer_size_match=1|index=u16|tail_ends=1": 4
   },
   "point_stats": {
+    "accepted.colour_checked": 11783,
     "accepted.points": 76374,
     "accepted.position_matched": 76374,
     "accepted.records": 128,
@@ -120,6 +121,7 @@
     "accepted.u8_finite": 76374,
     "accepted.u8_in01": 26379,
     "accepted.u8_unit3": 477,
+    "accepted.weights36_sum_unit": 333,
     "refused.points": 3592,
     "refused.position_matched": 3592,
     "refused.records": 4,
