@@ -217,3 +217,10 @@ joints that do match the rotation.
 - Sound extensions in decoded resources (`sound_ext_occurrences`): `.wav`, `.wad`, `.wac`, `.wam`, `.waa`, `.snk`, `.msk`,
   `.smd` all 0 across the 1702 decoded resources. 153 of the 1855 FAT entries are not decoded by the current decoder, so
   sound is not ruled out for them. Sound data for the game is not in the decoded part of `turtles.bf`.
+
+## The four refused skinning records (`db9eea3`, report `f3b058e`)
+
+- All four records have 636 vertices, a colour flag of 1 and a colour count of 0. The reader refuses a record whose flag is
+  set while its colour count is below its vertex count, so the reader is right about this layout. What the records hold
+  instead of colours is not measured yet. Open: check whether the bytes after the vertex block are a colour array of another
+  size, or a different section.
