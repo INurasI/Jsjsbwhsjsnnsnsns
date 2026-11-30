@@ -37,6 +37,12 @@
     {"name": "Ccarl_wow_ff0737ef.bin", "records": 1},
     {"name": "CHWii_Don01_PartA_wow_ff0d8f6b.bin", "records": 1}
   ],
+  "reader_refused_headers": [
+    {"name": "Ccarl_wow_ff0737ef.bin", "vertices": 636, "colours": 0, "colour_flag": 1},
+    {"name": "Leonardo_wow_ff0b7b76.bin", "vertices": 636, "colours": 0, "colour_flag": 1},
+    {"name": "Leonardo_Cloak_wow_ff0d5b0d.bin", "vertices": 636, "colours": 0, "colour_flag": 1},
+    {"name": "CHWii_Don01_PartA_wow_ff0d8f6b.bin", "vertices": 636, "colours": 0, "colour_flag": 1}
+  ],
   "top_resources": [
     {"name": "CHWii_Don01_PartA_wow_ff0d8f6b.bin", "records": 9},
     {"name": "Enemy_PDragon_wow_ff04814f.bin", "records": 5},
