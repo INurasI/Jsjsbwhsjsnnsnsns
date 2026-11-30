@@ -233,7 +233,7 @@ int64_t layoutRemainder(const uint8_t* p, uint64_t size, bool withColours) {
 std::string remainderBucket(int64_t r) {
     if (r < 0) return "overrun";
     if (r == 0) return "exact";
-    return "tail";
+    return "tail:" + std::to_string(r);
 }
 
 int main(int argc, char** argv) {
