@@ -28,6 +28,12 @@
   "bone_max": 40,
   "refusals": {
   },
+  "layout_fit": {
+    "accepted|with_colours_exact|without_colours_exact": 7,
+    "accepted|with_colours_tail|without_colours_overrun": 9,
+    "accepted|with_colours_tail|without_colours_tail": 119,
+    "refused|with_colours_tail|without_colours_tail": 4
+  },
   "reader_refusals": {
     "PC geometry has fewer colours than vertices": 4
   },
