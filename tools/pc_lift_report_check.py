@@ -905,6 +905,9 @@ def check_ponderation_probe(p, fail):
         reasons = sum(int(v) for v in p.get("reader_refusals", {}).values())
         if reasons != p.get("flagged_reader_refused", 0):
             fail("reader_refusals must add up to flagged_reader_refused")
+    if "layout_fit" in p:
+        if sum(int(v) for v in p.get("layout_fit", {}).values()) != flagged:
+            fail("layout_fit must count every flagged record once")
     if "reader_refused_headers" in p:
         rows = p.get("reader_refused_headers", [])
         if len(rows) > p.get("flagged_reader_refused", 0):

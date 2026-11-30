@@ -184,6 +184,58 @@ int runSelfTest() {
 
 }  // namespace
 
+// Bytes left after the record layout the reader walks (header, ponderation, normals, colours, UVs, elements,
+// triangles, strip flag, sprites count). The colour block is read as colourCount * 4 bytes when `withColours`, and
+// not at all otherwise. Returns -1 when the layout overruns the record.
+int64_t layoutRemainder(const uint8_t* p, uint64_t size, bool withColours) {
+    if (size < 40) return -1;
+    const uint64_t vertices = le32(p + 16), colours = le32(p + 20), colourFlag = le32(p + 24);
+    const uint64_t uvs = le32(p + 28), elements = le32(p + 32), code = le32(p + 36);
+    uint64_t at = 40;
+    if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
+        if (at + 4 > size) return -1;
+        const uint64_t lists = le16(p + at + 2);
+        at += 4;
+        for (uint64_t i = 0; i < lists; ++i) {
+            if (at + 72 > size) return -1;
+            const uint64_t weights = le16(p + at + 2);
+            at += 72;
+            if (weights * 4 > size - at) return -1;
+            at += weights * 4;
+        }
+    }
+    if (at + 4 > size) return -1;
+    const uint32_t normalFlag = le32(p + at);
+    at += 4;
+    if (vertices * 12 > size - at) return -1;
+    at += vertices * 12;
+    if (normalFlag != 0) {
+        if (vertices * 12 > size - at) return -1;
+        at += vertices * 12;
+    }
+    if (colourFlag != 0 && withColours) {
+        if (colours * 4 > size - at) return -1;
+        at += colours * 4;
+    }
+    if (uvs * 8 > size - at) return -1;
+    at += uvs * 8;
+    if (elements * 8 > size - at) return -1;
+    uint64_t triangles = 0;
+    for (uint64_t i = 0; i < elements; ++i) triangles += le32(p + at + i * 8);
+    at += elements * 8;
+    if (triangles * 16 > size - at) return -1;
+    at += triangles * 16;
+    if (at + 8 > size) return -1;
+    at += 8;  // strip flag and sprites count
+    return int64_t(size - at);
+}
+
+std::string remainderBucket(int64_t r) {
+    if (r < 0) return "overrun";
+    if (r == 0) return "exact";
+    return "tail";
+}
+
 int main(int argc, char** argv) {
     bool selfTest = false;
     std::string archive, outPath, sourceSha = "not supplied", sourceBytes = "0";
@@ -215,6 +267,8 @@ int main(int argc, char** argv) {
     std::map<std::string, uint64_t> flaggedByName;
     // Why the geometry reader refuses a flagged record, by its own message, and in which resources.
     std::map<std::string, uint64_t> readerRefusals, readerRefusedByName;
+    // Where each flagged record's layout ends, with its colour block read or skipped, split by the reader's verdict.
+    std::map<std::string, uint64_t> layoutFit;
     // Header words of the refused records: name, vertex count (16), colour count (20), colour flag (24).
     struct RefusedHeader { std::string name; uint32_t vertices, colours, colourFlag; };
     std::vector<RefusedHeader> refusedHeaders;
@@ -264,7 +318,11 @@ int main(int argc, char** argv) {
             ObjMesh mesh;
             TmntPcGeometryDiagnostics diagnostics;
             std::string readerError;
-            if (TmntPcGeometryReader().parse(payload, record.payloadSize, mesh, diagnostics, readerError)) {
+            const bool readerAccepted = TmntPcGeometryReader().parse(payload, record.payloadSize, mesh, diagnostics, readerError);
+            layoutFit[std::string(readerAccepted ? "accepted" : "refused") +
+                      "|with_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, true)) +
+                      "|without_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, false))]++;
+            if (readerAccepted) {
                 ++flaggedReaderAccepted;
             } else {
                 ++flaggedReaderRefused;
@@ -339,6 +397,12 @@ int main(int argc, char** argv) {
     for (const auto& [why, count] : refusals) {
         out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;
         first = false;
+    }
+    out << "\n  },\n  \"layout_fit\": {";
+    bool firstFit = true;
+    for (const auto& [key, count] : layoutFit) {
+        out << (firstFit ? "" : ",") << "\n    \"" << key << "\": " << count;
+        firstFit = false;
     }
     out << "\n  },\n  \"reader_refusals\": {";
     first = true;
