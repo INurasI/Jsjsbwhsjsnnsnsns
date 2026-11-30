@@ -1255,9 +1255,12 @@ jobs:
             echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
             exit 1
           fi
+          # The secret may hold the bare file id or the whole share link; keep only the id.
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
           python3 -m pip install --disable-pip-version-check gdown==5.2.0
           mkdir -p "$RUNNER_TEMP/installed"
-          gdown --fuzzy "https://drive.google.com/file/d/${DRIVE_GAME_FILE_ID}/view" \
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
             -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
           find "$RUNNER_TEMP/installed" -type f -printf '%s bytes\n'
       - name: Inspect the file without executing it
