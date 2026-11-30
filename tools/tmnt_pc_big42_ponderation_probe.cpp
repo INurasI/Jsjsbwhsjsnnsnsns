@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -189,7 +190,7 @@ int runSelfTest() {
 // `at` is where the walk stops, or -1 when the layout overruns the record.
 struct LayoutEnd {
     int64_t at = -1;
-    uint64_t vertices = 0, normalFlag = 0, uvs = 0, elements = 0, triangles = 0;
+    uint64_t vertices = 0, normalFlag = 0, uvs = 0, elements = 0, triangles = 0, positionsAt = 0;
 };
 
 LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
@@ -213,6 +214,7 @@ LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
     if (at + 4 > size) return out;
     const uint32_t normalFlag = le32(p + at);
     at += 4;
+    const uint64_t positionsAt = at;
     if (vertices * 12 > size - at) return out;
     at += vertices * 12;
     if (normalFlag != 0) {
@@ -239,6 +241,7 @@ LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
     out.uvs = uvs;
     out.elements = elements;
     out.triangles = triangles;
+    out.positionsAt = positionsAt;
     return out;
 }
 
@@ -301,6 +304,58 @@ std::string remainderBucket(int64_t r) {
     return "tail:" + std::to_string(r);
 }
 
+// Measures the point records of the optimized vertex buffer at the end of a record (52 bytes each in every flagged
+// record measured). Each point's first three floats are compared with the record's own positions; every 4-byte slot is
+// tested as a float (finite, inside [0, 1]) and every three consecutive slots as a vector (unit length).
+void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::map<std::string, uint64_t>& stats) {
+    const LayoutEnd end = walkLayout(p, size, true);
+    if (end.at < 0) return;
+    size_t q = size_t(end.at);
+    if (q + 4 > size) return;
+    const uint32_t elementCount = le32(p + q);
+    q += 4;
+    if (uint64_t(elementCount) * 8 > size - q) return;
+    q += size_t(elementCount) * 8;
+    if (q + 4 > size) return;
+    const uint32_t bufferSize = le32(p + q);
+    q += 4;
+    if (bufferSize == 0 || q + 12 > size) return;
+    q += 4;  // vertex buffer type
+    const uint32_t pointCount = le32(p + q);
+    const uint32_t pointSize = le32(p + q + 4);
+    q += 8;
+    if (pointSize % 4 != 0 || uint64_t(pointCount) * pointSize > size - q) return;
+    std::set<std::array<uint32_t, 3>> positions;
+    for (uint32_t v = 0; v < end.vertices; ++v) {
+        const uint8_t* a = p + end.positionsAt + size_t(v) * 12;
+        positions.insert({le32(a), le32(a + 4), le32(a + 8)});
+    }
+    const std::string v = verdict;
+    stats[v + ".records"]++;
+    auto asFloat = [](uint32_t bits) {
+        float f;
+        std::memcpy(&f, &bits, sizeof(f));
+        return f;
+    };
+    for (uint32_t i = 0; i < pointCount; ++i) {
+        const uint8_t* pt = p + q + size_t(i) * pointSize;
+        stats[v + ".points"]++;
+        if (positions.count({le32(pt), le32(pt + 4), le32(pt + 8)})) stats[v + ".position_matched"]++;
+        for (uint32_t k = 0; k + 4 <= pointSize; k += 4) {
+            const float f = asFloat(le32(pt + k));
+            const std::string slot = v + ".u" + std::to_string(k);
+            if (std::isfinite(f)) stats[slot + "_finite"]++;
+            if (std::isfinite(f) && f >= 0.0f && f <= 1.0f) stats[slot + "_in01"]++;
+        }
+        for (uint32_t k = 0; k + 12 <= pointSize; k += 4) {
+            const float a = asFloat(le32(pt + k)), b = asFloat(le32(pt + k + 4)), c = asFloat(le32(pt + k + 8));
+            if (std::isfinite(a) && std::isfinite(b) && std::isfinite(c) &&
+                std::fabs(std::sqrt(a * a + b * b + c * c) - 1.0f) < 1e-3f)
+                stats[v + ".u" + std::to_string(k) + "_unit3"]++;
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     bool selfTest = false;
     std::string archive, outPath, sourceSha = "not supplied", sourceBytes = "0";
@@ -336,6 +391,7 @@ int main(int argc, char** argv) {
     std::map<std::string, uint64_t> layoutFit;
     // The optimized object that ends each flagged record, field by field, split by the reader's verdict.
     std::map<std::string, uint64_t> tailFit;
+    std::map<std::string, uint64_t> pointStats;
     // Header words of the refused records: name, vertex count (16), colour count (20), colour flag (24).
     struct RefusedHeader { std::string name; uint32_t vertices, colours, colourFlag; };
     std::vector<RefusedHeader> refusedHeaders;
@@ -389,7 +445,8 @@ int main(int argc, char** argv) {
             layoutFit[std::string(readerAccepted ? "accepted" : "refused") +
                       "|with_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, true)) +
                       "|without_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, false))]++;
-                    tailFit[std::string(readerAccepted ? "accepted" : "refused") +
+                    measurePoints(payload, record.payloadSize, readerAccepted ? "accepted" : "refused", pointStats);
+            tailFit[std::string(readerAccepted ? "accepted" : "refused") +
                     "|colour_flag=" + std::to_string(le32(payload + 24)) +
                     "|colours_zero=" + (le32(payload + 20) == 0 ? "1" : "0") + "|" + tailShape(payload, record.payloadSize)]++;
     if (readerAccepted) {
@@ -479,6 +536,12 @@ int main(int argc, char** argv) {
     for (const auto& [key, count] : tailFit) {
         out << (firstTail ? "" : ",") << "\n    \"" << key << "\": " << count;
         firstTail = false;
+    }
+    out << "\n  },\n  \"point_stats\": {";
+    bool firstPoint = true;
+    for (const auto& [key, count] : pointStats) {
+        out << (firstPoint ? "" : ",") << "\n    \"" << key << "\": " << count;
+        firstPoint = false;
     }
     out << "\n  },\n  \"reader_refusals\": {";
     first = true;

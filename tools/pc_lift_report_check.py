@@ -911,6 +911,12 @@ def check_ponderation_probe(p, fail):
     if "tail_fit" in p:
         if sum(int(v) for v in p.get("tail_fit", {}).values()) != flagged:
             fail("tail_fit must count every flagged record once")
+    if "point_stats" in p:
+        stats = p.get("point_stats", {})
+        for verdict in ("accepted", "refused"):
+            points = int(stats.get(verdict + ".points", 0))
+            if int(stats.get(verdict + ".position_matched", 0)) > points:
+                fail("point_stats: position_matched cannot exceed points")
     if "reader_refused_headers" in p:
         rows = p.get("reader_refused_headers", [])
         if len(rows) > p.get("flagged_reader_refused", 0):
