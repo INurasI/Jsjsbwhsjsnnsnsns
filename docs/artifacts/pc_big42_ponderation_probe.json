@@ -72,6 +72,13 @@
     "accepted|with_colours_tail:98108|without_colours_tail:98108": 1,
     "refused|with_colours_tail:54300|without_colours_tail:54300": 4
   },
+  "tail_fit": {
+    "accepted|colour_flag=0|colours_zero=0|elements_match=1|buffer=1|buffer_type=3|point_size=52|points_eq_vertices=0|buffer_size_match=1|index=u16|tail_ends=1": 39,
+    "accepted|colour_flag=0|colours_zero=0|tail=short": 7,
+    "accepted|colour_flag=0|colours_zero=1|elements_match=1|buffer=1|buffer_type=3|point_size=52|points_eq_vertices=0|buffer_size_match=1|index=u16|tail_ends=1": 80,
+    "accepted|colour_flag=1|colours_zero=0|elements_match=1|buffer=1|buffer_type=3|point_size=52|points_eq_vertices=0|buffer_size_match=1|index=u16|tail_ends=1": 9,
+    "refused|colour_flag=1|colours_zero=1|elements_match=1|buffer=1|buffer_type=3|point_size=52|points_eq_vertices=0|buffer_size_match=1|index=u16|tail_ends=1": 4
+  },
   "reader_refusals": {
     "PC geometry has fewer colours than vertices": 4
   },
