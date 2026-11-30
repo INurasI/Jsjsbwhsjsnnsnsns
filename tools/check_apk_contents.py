@@ -2,8 +2,8 @@
 """Check the contents of a built Android APK without a device or the Android SDK.
 
 It proves what the package carries, not how it behaves: the manifest, dex, resources and the arm64
-native library are present, no other ABI is packaged, the level manifest asset is present, and no
-proprietary game data (BIG archives or resource files) is packaged. It also reports the signature scheme.
+native library are present, no other ABI is packaged, and no proprietary game data (BIG archives, resource
+files, game executables or the level manifest derived from the archive) is packaged. It also reports the signature scheme.
 
 Usage: check_apk_contents.py APK [--require-signature]
 Exit status 0 when every check passes, 1 otherwise. Each failed check prints one line on stderr.
@@ -13,10 +13,12 @@ import sys
 import zipfile
 
 REQUIRED_ENTRIES = ("AndroidManifest.xml", "classes.dex", "resources.arsc")
-REQUIRED_ASSETS = ("assets/pc_big42_levels.json",)
+REQUIRED_ASSETS = ()
+# The level manifest is derived from the game archive (names, sizes, indices), so it is not packaged either.
+FORBIDDEN_ENTRIES = ("assets/pc_big42_levels.json",)
 # Game data must never ship in the package. These suffixes cover the BIG archive, the resources
 # the reader decodes, and the object formats the original game uses.
-FORBIDDEN_SUFFIXES = (".bf", ".big", ".bin", ".wow", ".gao", ".gro", ".fat", ".iso")
+FORBIDDEN_SUFFIXES = (".bf", ".big", ".bin", ".wow", ".gao", ".gro", ".fat", ".iso", ".exe", ".dll")
 ALLOWED_ABI = "arm64-v8a"
 APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
 LIB_PATTERN = re.compile(r"^lib/([^/]+)/[^/]+\.so$")
@@ -54,7 +56,7 @@ def check_apk(path, require_signature=False):
         if ALLOWED_ABI in abis and not any(l.startswith(f"lib/{ALLOWED_ABI}/") for l in libs):
             failures.append("arm64-v8a directory without a library")
         facts["native_libraries"] = sorted(libs)
-        forbidden = [n for n in names if n.lower().endswith(FORBIDDEN_SUFFIXES)]
+        forbidden = [n for n in names if n.lower().endswith(FORBIDDEN_SUFFIXES) or n in FORBIDDEN_ENTRIES]
         for name in forbidden:
             failures.append(f"game data packaged: {name}")
         signing_blocks = [n for n in names if n.startswith("META-INF/") and n.endswith((".RSA", ".DSA", ".EC"))]

@@ -818,8 +818,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The indices of the level resources the CI asset walk measured as grounded, from the manifest bundled in
-     * this APK. Non-null only when the chosen archive is the one the walk measured: the comparison is the
+     * The indices of the level resources the CI walk measured as grounded, from a manifest bundled in this APK.
+     * This build bundles none (the APK is code only), so this returns null and the full index is shown. Non-null only when the chosen archive is the one the walk measured: the comparison is the
      * file's byte size against the manifest's, which is a coarse identity check and is labelled as such — a
      * differently sized build of `turtles.bf` makes this return null, and the picker falls back to the whole
      * index rather than to a list that might not apply.

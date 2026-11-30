@@ -17,7 +17,6 @@ GOOD = {
     "classes.dex": b"dex",
     "resources.arsc": b"arsc",
     "lib/arm64-v8a/libtmnt2007.so": b"\x7fELF",
-    "assets/pc_big42_levels.json": b"{}",
     "META-INF/CERT.RSA": b"sig",
 }
 
@@ -52,11 +51,17 @@ class ApkContentsTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("missing required entry: AndroidManifest.xml", failures)
 
-    def test_missing_level_manifest_asset_fails(self):
-        entries = {k: v for k, v in GOOD.items() if k != "assets/pc_big42_levels.json"}
+    def test_level_manifest_asset_is_refused(self):
+        entries = dict(GOOD, **{"assets/pc_big42_levels.json": b"{}"})
         ok, failures, _ = checker.check_apk(self.make(entries))
         self.assertFalse(ok)
-        self.assertIn("missing required entry: assets/pc_big42_levels.json", failures)
+        self.assertIn("game data packaged: assets/pc_big42_levels.json", failures)
+
+    def test_game_executable_is_refused(self):
+        entries = dict(GOOD, **{"assets/TMNTGame.exe": b"MZ"})
+        ok, failures, _ = checker.check_apk(self.make(entries))
+        self.assertFalse(ok)
+        self.assertIn("game data packaged: assets/TMNTGame.exe", failures)
 
     def test_extra_abi_fails(self):
         entries = dict(GOOD, **{"lib/x86_64/libtmnt2007.so": b"\x7fELF"})

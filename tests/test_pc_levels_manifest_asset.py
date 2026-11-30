@@ -1,10 +1,8 @@
-"""The APK's level list is the CI walk's manifest, byte for byte.
+"""The APK does not carry the level manifest.
 
-`MainActivity` filters the PC resource picker down to the levels `docs/artifacts/pc_big42_levels.json`
-measured as grounded, and it reads that same JSON from `app/src/main/assets/`. Two copies of one
-measurement is a drift hazard, so the copy is made by the walk job with `cp` and this test is what keeps
-them equal: if someone edits either side, or writes a manifest for a different archive, the suite says so
-instead of shipping an app that advertises levels nothing measured.
+The manifest is derived from the game archive (resource names, sizes, indices), and the APK is code only.
+`docs/artifacts/pc_big42_levels.json` stays as the measurement record. The app picks the user's own
+turtles.bf at run time and falls back to the full index when no manifest is bundled.
 """
 from __future__ import annotations
 
@@ -22,12 +20,8 @@ class ManifestAssetTests(unittest.TestCase):
         if not ARTIFACT.exists():
             self.skipTest(f"{ARTIFACT.name} is committed by the pc_real_archive CI job")
 
-    def test_the_asset_is_a_copy_of_the_committed_artifact(self):
-        self.assertTrue(ASSET.exists(), "the APK asset is missing; the level picker would fall back to the "
-                                        "raw 1,855-row index without saying why")
-        self.assertEqual(ASSET.read_bytes(), ARTIFACT.read_bytes(),
-                         "app/src/main/assets and docs/artifacts disagree; regenerate the asset with `cp` "
-                         "from the artifact the walk committed, never by hand")
+    def test_the_asset_is_not_packaged(self):
+        self.assertFalse(ASSET.exists(), "the level manifest is game-derived data and must not be in the APK")
 
     def test_the_manifest_describes_an_archive_and_lists_levels(self):
         m = json.loads(ARTIFACT.read_text())
