@@ -184,50 +184,115 @@ int runSelfTest() {
 
 }  // namespace
 
-// Bytes left after the record layout the reader walks (header, ponderation, normals, colours, UVs, elements,
-// triangles, strip flag, sprites count). The colour block is read as colourCount * 4 bytes when `withColours`, and
-// not at all otherwise. Returns -1 when the layout overruns the record.
-int64_t layoutRemainder(const uint8_t* p, uint64_t size, bool withColours) {
-    if (size < 40) return -1;
+// Walks the record layout the reader uses (header, ponderation, normals, colours, UVs, elements, triangles, strip flag,
+// sprites count). The colour block is read as colourCount * 4 bytes when `withColours`, and not at all otherwise.
+// `at` is where the walk stops, or -1 when the layout overruns the record.
+struct LayoutEnd {
+    int64_t at = -1;
+    uint64_t vertices = 0, normalFlag = 0, uvs = 0, elements = 0, triangles = 0;
+};
+
+LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
+    LayoutEnd out;
+    if (size < 40) return out;
     const uint64_t vertices = le32(p + 16), colours = le32(p + 20), colourFlag = le32(p + 24);
     const uint64_t uvs = le32(p + 28), elements = le32(p + 32), code = le32(p + 36);
     uint64_t at = 40;
     if ((code & 0xC0DE2002u) == 0xC0DE2002u) {
-        if (at + 4 > size) return -1;
+        if (at + 4 > size) return out;
         const uint64_t lists = le16(p + at + 2);
         at += 4;
         for (uint64_t i = 0; i < lists; ++i) {
-            if (at + 72 > size) return -1;
+            if (at + 72 > size) return out;
             const uint64_t weights = le16(p + at + 2);
             at += 72;
-            if (weights * 4 > size - at) return -1;
+            if (weights * 4 > size - at) return out;
             at += weights * 4;
         }
     }
-    if (at + 4 > size) return -1;
+    if (at + 4 > size) return out;
     const uint32_t normalFlag = le32(p + at);
     at += 4;
-    if (vertices * 12 > size - at) return -1;
+    if (vertices * 12 > size - at) return out;
     at += vertices * 12;
     if (normalFlag != 0) {
-        if (vertices * 12 > size - at) return -1;
+        if (vertices * 12 > size - at) return out;
         at += vertices * 12;
     }
     if (colourFlag != 0 && withColours) {
-        if (colours * 4 > size - at) return -1;
+        if (colours * 4 > size - at) return out;
         at += colours * 4;
     }
-    if (uvs * 8 > size - at) return -1;
+    if (uvs * 8 > size - at) return out;
     at += uvs * 8;
-    if (elements * 8 > size - at) return -1;
+    if (elements * 8 > size - at) return out;
     uint64_t triangles = 0;
     for (uint64_t i = 0; i < elements; ++i) triangles += le32(p + at + i * 8);
     at += elements * 8;
-    if (triangles * 16 > size - at) return -1;
+    if (triangles * 16 > size - at) return out;
     at += triangles * 16;
-    if (at + 8 > size) return -1;
+    if (at + 8 > size) return out;
     at += 8;  // strip flag and sprites count
-    return int64_t(size - at);
+    out.at = int64_t(at);
+    out.vertices = vertices;
+    out.normalFlag = normalFlag;
+    out.uvs = uvs;
+    out.elements = elements;
+    out.triangles = triangles;
+    return out;
+}
+
+int64_t layoutRemainder(const uint8_t* p, uint64_t size, bool withColours) {
+    const LayoutEnd end = walkLayout(p, size, withColours);
+    return end.at < 0 ? -1 : int64_t(size) - end.at;
+}
+
+// The optimized object at the layout's end, field by field, for the records the reader does not read through: element
+// headers, a vertex buffer (type, point count, point size) and an index buffer. Each field is reported, not checked.
+std::string tailShape(const uint8_t* p, uint64_t size) {
+    const LayoutEnd end = walkLayout(p, size, true);
+    if (end.at < 0) return "layout=overrun";
+    const char* yes = "1";
+    const char* no = "0";
+    size_t q = size_t(end.at);
+    if (q + 4 > size) return "tail=short";
+    const uint32_t elementCount = le32(p + q);
+    q += 4;
+    if (uint64_t(elementCount) * 8 > size - q) return "tail=elements_overrun";
+    const bool elementsMatch = elementCount == end.elements;
+    q += size_t(elementCount) * 8;
+    std::string shape = std::string("elements_match=") + (elementsMatch ? yes : no);
+    if (q + 4 > size) return shape + "|tail=short";
+    const uint32_t bufferSize = le32(p + q);
+    q += 4;
+    if (bufferSize == 0) {
+        shape += "|buffer=0";
+    } else {
+        if (q + 4 > size) return shape + "|tail=short";
+        const uint32_t bufferType = le32(p + q);
+        q += 4;
+        const size_t bufferStart = q;
+        if (q + 8 > size) return shape + "|tail=short";
+        const uint32_t pointCount = le32(p + q);
+        const uint32_t pointSize = le32(p + q + 4);
+        q += 8;
+        shape += "|buffer=1|buffer_type=" + std::to_string(bufferType) + "|point_size=" + std::to_string(pointSize);
+        shape += std::string("|points_eq_vertices=") + (pointCount == end.vertices ? yes : no);
+        if (uint64_t(pointCount) * pointSize > size - q) return shape + "|tail=points_overrun";
+        q += size_t(pointCount) * pointSize;
+        shape += std::string("|buffer_size_match=") + (q - bufferStart == bufferSize ? yes : no);
+        if (q + 4 > size) return shape + "|tail=short";
+        const uint32_t indexBytes = le32(p + q);
+        q += 4;
+        if (uint64_t(indexBytes) > size - q) return shape + "|tail=index_overrun";
+        q += indexBytes;
+        const uint64_t corners = end.triangles * 3;
+        if (corners != 0 && uint64_t(indexBytes) == corners * 2) shape += "|index=u16";
+        else if (corners != 0 && uint64_t(indexBytes) == corners * 4) shape += "|index=u32";
+        else shape += "|index=other";
+    }
+    shape += std::string("|tail_ends=") + (q == size ? yes : no);
+    return shape;
 }
 
 std::string remainderBucket(int64_t r) {
@@ -269,6 +334,8 @@ int main(int argc, char** argv) {
     std::map<std::string, uint64_t> readerRefusals, readerRefusedByName;
     // Where each flagged record's layout ends, with its colour block read or skipped, split by the reader's verdict.
     std::map<std::string, uint64_t> layoutFit;
+    // The optimized object that ends each flagged record, field by field, split by the reader's verdict.
+    std::map<std::string, uint64_t> tailFit;
     // Header words of the refused records: name, vertex count (16), colour count (20), colour flag (24).
     struct RefusedHeader { std::string name; uint32_t vertices, colours, colourFlag; };
     std::vector<RefusedHeader> refusedHeaders;
@@ -322,7 +389,10 @@ int main(int argc, char** argv) {
             layoutFit[std::string(readerAccepted ? "accepted" : "refused") +
                       "|with_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, true)) +
                       "|without_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, false))]++;
-            if (readerAccepted) {
+                    tailFit[std::string(readerAccepted ? "accepted" : "refused") +
+                    "|colour_flag=" + std::to_string(le32(payload + 24)) +
+                    "|colours_zero=" + (le32(payload + 20) == 0 ? "1" : "0") + "|" + tailShape(payload, record.payloadSize)]++;
+    if (readerAccepted) {
                 ++flaggedReaderAccepted;
             } else {
                 ++flaggedReaderRefused;
@@ -403,6 +473,12 @@ int main(int argc, char** argv) {
     for (const auto& [key, count] : layoutFit) {
         out << (firstFit ? "" : ",") << "\n    \"" << key << "\": " << count;
         firstFit = false;
+    }
+    out << "\n  },\n  \"tail_fit\": {";
+    bool firstTail = true;
+    for (const auto& [key, count] : tailFit) {
+        out << (firstTail ? "" : ",") << "\n    \"" << key << "\": " << count;
+        firstTail = false;
     }
     out << "\n  },\n  \"reader_refusals\": {";
     first = true;
