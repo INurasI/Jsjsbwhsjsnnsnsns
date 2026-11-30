@@ -255,3 +255,11 @@ joints that do match the rotation.
 - Bytes 32–35 are not the vertex colour: 0 of 11 783 points matched the colour of a vertex at the same position. They are
   not bone indices either: bytes ≤ 40 in 0 points.
 - Open: what the 16-bit integers in bytes 24–35 index, and how the weights at bytes 36–51 map to the 41 bones.
+
+## The installed PC copy: metadata only (`drive_inspect`, run `46492302582`, record `docs/installed/installed_copy_metadata.json`)
+
+- The archive is a zip of 1 332 998 187 bytes with 91 members, one folder `Teenage Mutant Ninja Turtles/`.
+- Its sha256 equals the sha256 that Google Drive reports for the file, so the download is complete.
+- The folder holds the game executable `TMNTGame.exe` (7 266 304 bytes), `TMNT.exe`, a launcher, DirectX 9 and MFC runtime DLLs, and `turtles.bf` (757 573 632 bytes), the same data file the CI downloads from its own Drive link.
+- The job downloads the file to the ephemeral runner, prints and commits only this metadata, and deletes the file. The file id is read from the `DRIVE_GAME_FILE_ID` secret; the repository, its code, its commit messages and its job inputs do not contain it.
+- Not done: no member was executed, extracted or recompiled. PE headers and imports of `TMNTGame.exe` are not read yet.
