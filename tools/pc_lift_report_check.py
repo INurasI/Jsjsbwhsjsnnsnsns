@@ -905,6 +905,13 @@ def check_ponderation_probe(p, fail):
         reasons = sum(int(v) for v in p.get("reader_refusals", {}).values())
         if reasons != p.get("flagged_reader_refused", 0):
             fail("reader_refusals must add up to flagged_reader_refused")
+    if "reader_refused_headers" in p:
+        rows = p.get("reader_refused_headers", [])
+        if len(rows) > p.get("flagged_reader_refused", 0):
+            fail("reader_refused_headers cannot list more records than flagged_reader_refused")
+        for row in rows:
+            if int(row.get("colour_flag", 0)) == 0 or int(row.get("colours", 0)) >= int(row.get("vertices", 0)):
+                fail("a refused header must have a colour flag and fewer colours than vertices, which is the reader's rule")
     vertices = p.get("vertices", 0)
     histogram = sum(int(v) for v in p.get("influences_per_vertex", {}).values())
     if histogram + p.get("vertices_without_influence", 0) != vertices:

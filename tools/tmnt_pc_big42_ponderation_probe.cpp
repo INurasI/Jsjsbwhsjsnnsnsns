@@ -215,6 +215,9 @@ int main(int argc, char** argv) {
     std::map<std::string, uint64_t> flaggedByName;
     // Why the geometry reader refuses a flagged record, by its own message, and in which resources.
     std::map<std::string, uint64_t> readerRefusals, readerRefusedByName;
+    // Header words of the refused records: name, vertex count (16), colour count (20), colour flag (24).
+    struct RefusedHeader { std::string name; uint32_t vertices, colours, colourFlag; };
+    std::vector<RefusedHeader> refusedHeaders;
     // Every record of the archive by its FileEntry type and by the first payload word, to find where the
     // animation data lives: the names carry no animation resource, so the records have to be counted.
     std::map<std::string, uint64_t> recordKinds;
@@ -266,6 +269,9 @@ int main(int argc, char** argv) {
             } else {
                 ++flaggedReaderRefused;
                 ++readerRefusals[readerError];
+                if (refusedHeaders.size() < 16)
+                    refusedHeaders.push_back({entry.name.empty() ? entry.path : entry.name, le32(payload + 16),
+                                              le32(payload + 20), le32(payload + 24)});
                 ++readerRefusedByName[entry.name.empty() ? entry.path : entry.name];
             }
         }
@@ -347,6 +353,12 @@ int main(int argc, char** argv) {
         std::sort(rows.rbegin(), rows.rend());
         for (size_t i = 0; i < rows.size() && i < 10; ++i)
             out << (i ? "," : "") << "\n    {\"name\": \"" << rows[i].second << "\", \"records\": " << rows[i].first << "}";
+    }
+    out << "\n  ],\n  \"reader_refused_headers\": [";
+    for (size_t i = 0; i < refusedHeaders.size(); ++i) {
+        const auto& h = refusedHeaders[i];
+        out << (i ? "," : "") << "\n    {\"name\": \"" << h.name << "\", \"vertices\": " << h.vertices
+            << ", \"colours\": " << h.colours << ", \"colour_flag\": " << h.colourFlag << "}";
     }
     out << "\n  ],\n  \"top_resources\": [";
     for (size_t i = 0; i < top.size() && i < 40; ++i)
