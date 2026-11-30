@@ -1237,6 +1237,8 @@ jobs:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[drive-inspect]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - name: Checkout current branch
         uses: actions/checkout@v4
@@ -1276,6 +1278,22 @@ jobs:
             cat "$RUNNER_TEMP/installed.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the metadata (no file bytes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the metadata printed above is committed: size, sha256, kind, zip member names and PE imports.
+          # The job log and the step summary are not readable from outside GitHub, so this file is the record.
+          set -eu
+          mkdir -p docs/installed
+          cp "$RUNNER_TEMP/installed.json" docs/installed/installed_copy_metadata.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/installed_copy_metadata.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the metadata of the installed PC copy (no file bytes)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Remove the downloaded file
         if: always()
         run: rm -rf "$RUNNER_TEMP/installed" "$RUNNER_TEMP/installed.json"
