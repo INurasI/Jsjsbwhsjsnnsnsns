@@ -224,3 +224,14 @@ joints that do match the rotation.
   set while its colour count is below its vertex count, so the reader is right about this layout. What the records hold
   instead of colours is not measured yet. Open: check whether the bytes after the vertex block are a colour array of another
   size, or a different section.
+
+## Layout end of the flagged skinning records (`layout_fit`, report `f8ec90e`)
+
+- The reader walks header, ponderation, normals, colours, UVs, elements, triangles, strip flag and sprites count. The walk
+  ends exactly at the record end for 7 of the 135 accepted records and overruns for 9 of them (without colours).
+- The other 119 accepted records and all 4 refused records end with a tail of bytes that this walk does not read. The reader
+  reads those tails with its own `optimizedTailBytes` rule for the accepted records. The four refused records have a tail of
+  54 300 bytes, and the same tail length with or without their colour block, so the layout does not separate them from the
+  accepted ones.
+- Conclusion: the refusal is the colour count alone (0 against 636 vertices with the flag set). Whether those four records
+  are meant to have no colours is still a question for the tail rule, not for this walk. Open.
