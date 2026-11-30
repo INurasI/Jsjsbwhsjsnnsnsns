@@ -1,0 +1,132 @@
+{
+  "bytes": 1332998187,
+  "kind": "zip",
+  "sha256": "b33df8e6c29eace8e5afcd8f5c47b4738e371905b0fe5b3ecd0cb4acb7f04124",
+  "zip_members": 91,
+  "zip_members_listed": [
+    {
+      "bytes": 339968,
+      "name": "Teenage Mutant Ninja Turtles/DeviceMapper.exe"
+    },
+    {
+      "bytes": 1060864,
+      "name": "Teenage Mutant Ninja Turtles/MFC71.dll"
+    },
+    {
+      "bytes": 1047552,
+      "name": "Teenage Mutant Ninja Turtles/MFC71u.dll"
+    },
+    {
+      "bytes": 585728,
+      "name": "Teenage Mutant Ninja Turtles/TMNT.exe"
+    },
+    {
+      "bytes": 7266304,
+      "name": "Teenage Mutant Ninja Turtles/TMNTGame.exe"
+    },
+    {
+      "bytes": 798720,
+      "name": "Teenage Mutant Ninja Turtles/base.dll"
+    },
+    {
+      "bytes": 193024,
+      "name": "Teenage Mutant Ninja Turtles/binkw32.dll"
+    },
+    {
+      "bytes": 2222800,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_24.dll"
+    },
+    {
+      "bytes": 2337488,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_25.dll"
+    },
+    {
+      "bytes": 2297552,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_26.dll"
+    },
+    {
+      "bytes": 2319568,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_27.dll"
+    },
+    {
+      "bytes": 2323664,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_28.dll"
+    },
+    {
+      "bytes": 2332368,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_29.dll"
+    },
+    {
+      "bytes": 2388176,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_30.dll"
+    },
+    {
+      "bytes": 2414360,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_31.dll"
+    },
+    {
+      "bytes": 3426072,
+      "name": "Teenage Mutant Ninja Turtles/d3dx9_32.dll"
+    },
+    {
+      "bytes": 212992,
+      "name": "Teenage Mutant Ninja Turtles/detectionapi.dll"
+    },
+    {
+      "bytes": 40448,
+      "name": "Teenage Mutant Ninja Turtles/directx9tests.dll"
+    },
+    {
+      "bytes": 139264,
+      "name": "Teenage Mutant Ninja Turtles/eax.dll"
+    },
+    {
+      "bytes": 274432,
+      "name": "Teenage Mutant Ninja Turtles/local.dll"
+    },
+    {
+      "bytes": 499712,
+      "name": "Teenage Mutant Ninja Turtles/msvcp71.dll"
+    },
+    {
+      "bytes": 348160,
+      "name": "Teenage Mutant Ninja Turtles/msvcr71.dll"
+    },
+    {
+      "bytes": 5044536,
+      "name": "Teenage Mutant Ninja Turtles/protect.dll"
+    },
+    {
+      "bytes": 327088,
+      "name": "Teenage Mutant Ninja Turtles/protect.exe"
+    },
+    {
+      "bytes": 757573632,
+      "name": "Teenage Mutant Ninja Turtles/turtles.bf"
+    },
+    {
+      "bytes": 696304,
+      "name": "Teenage Mutant Ninja Turtles/unins000.exe"
+    },
+    {
+      "bytes": 61128,
+      "name": "Teenage Mutant Ninja Turtles/xinput.dll"
+    },
+    {
+      "bytes": 62672,
+      "name": "Teenage Mutant Ninja Turtles/xinput1_1.dll"
+    },
+    {
+      "bytes": 62744,
+      "name": "Teenage Mutant Ninja Turtles/xinput1_2.dll"
+    },
+    {
+      "bytes": 68888,
+      "name": "Teenage Mutant Ninja Turtles/xinput1_3.dll"
+    },
+    {
+      "bytes": 61136,
+      "name": "Teenage Mutant Ninja Turtles/xinput9_1_0.dll"
+    }
+  ]
+}
