@@ -311,7 +311,8 @@ std::string remainderBucket(int64_t r) {
 // Measures the point records of the optimized vertex buffer at the end of a record (52 bytes each in every flagged
 // record measured). Each point's first three floats are compared with the record's own positions; every 4-byte slot is
 // tested as a float (finite, inside [0, 1]) and every three consecutive slots as a vector (unit length).
-void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::map<std::string, uint64_t>& stats) {
+void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::map<std::string, uint64_t>& stats,
+                   std::vector<std::string>& sampleHex) {
     const LayoutEnd end = walkLayout(p, size, true);
     if (end.at < 0) return;
     size_t q = size_t(end.at);
@@ -337,6 +338,19 @@ void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::ma
     const bool haveColours = end.colourFlag != 0 && end.colours >= end.vertices;
     const std::string v = verdict;
     stats[v + ".records"]++;
+    if (sampleHex.size() < 6) {
+        for (uint32_t i = 0; i < pointCount && i < 6; ++i) {
+            std::string line = v + " point " + std::to_string(i) + ":";
+            const uint8_t* pt = p + q + size_t(i) * pointSize;
+            for (uint32_t b = 0; b < pointSize; ++b) {
+                static const char* hex = "0123456789abcdef";
+                if (b % 4 == 0) line += ' ';
+                line += hex[pt[b] >> 4];
+                line += hex[pt[b] & 15];
+            }
+            sampleHex.push_back(line);
+        }
+    }
     auto asFloat = [](uint32_t bits) {
         float f;
         std::memcpy(&f, &bits, sizeof(f));
@@ -368,6 +382,8 @@ void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::ma
         for (uint32_t k = 0; k + 4 <= pointSize; k += 4) {
             const float f = asFloat(le32(pt + k));
             const std::string slot = v + ".u" + std::to_string(k);
+            if (le32(pt + k) == 0) stats[slot + "_zero"]++;
+            if (f == 1.0f) stats[slot + "_one"]++;
             if (std::isfinite(f)) stats[slot + "_finite"]++;
             if (std::isfinite(f) && f >= 0.0f && f <= 1.0f) stats[slot + "_in01"]++;
         }
@@ -416,6 +432,7 @@ int main(int argc, char** argv) {
     // The optimized object that ends each flagged record, field by field, split by the reader's verdict.
     std::map<std::string, uint64_t> tailFit;
     std::map<std::string, uint64_t> pointStats;
+    std::vector<std::string> pointSamples;
     // Header words of the refused records: name, vertex count (16), colour count (20), colour flag (24).
     struct RefusedHeader { std::string name; uint32_t vertices, colours, colourFlag; };
     std::vector<RefusedHeader> refusedHeaders;
@@ -469,7 +486,7 @@ int main(int argc, char** argv) {
             layoutFit[std::string(readerAccepted ? "accepted" : "refused") +
                       "|with_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, true)) +
                       "|without_colours_" + remainderBucket(layoutRemainder(payload, record.payloadSize, false))]++;
-                    measurePoints(payload, record.payloadSize, readerAccepted ? "accepted" : "refused", pointStats);
+                    measurePoints(payload, record.payloadSize, readerAccepted ? "accepted" : "refused", pointStats, pointSamples);
             tailFit[std::string(readerAccepted ? "accepted" : "refused") +
                     "|colour_flag=" + std::to_string(le32(payload + 24)) +
                     "|colours_zero=" + (le32(payload + 20) == 0 ? "1" : "0") + "|" + tailShape(payload, record.payloadSize)]++;
@@ -567,7 +584,9 @@ int main(int argc, char** argv) {
         out << (firstPoint ? "" : ",") << "\n    \"" << key << "\": " << count;
         firstPoint = false;
     }
-    out << "\n  },\n  \"reader_refusals\": {";
+    out << "\n  },\n  \"point_samples\": [";
+    for (size_t i = 0; i < pointSamples.size(); ++i) out << (i ? "," : "") << "\n    \"" << pointSamples[i] << "\"";
+    out << "\n  ],\n  \"reader_refusals\": {";
     first = true;
     for (const auto& [why, count] : readerRefusals) {
         out << (first ? "" : ",") << "\n    \"" << why << "\": " << count;
