@@ -191,6 +191,7 @@ int runSelfTest() {
 struct LayoutEnd {
     int64_t at = -1;
     uint64_t vertices = 0, normalFlag = 0, uvs = 0, elements = 0, triangles = 0, positionsAt = 0;
+    uint64_t colours = 0, colourFlag = 0, coloursAt = 0;
 };
 
 LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
@@ -223,6 +224,7 @@ LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
     }
     if (colourFlag != 0 && withColours) {
         if (colours * 4 > size - at) return out;
+        out.coloursAt = at;
         at += colours * 4;
     }
     if (uvs * 8 > size - at) return out;
@@ -242,6 +244,8 @@ LayoutEnd walkLayout(const uint8_t* p, uint64_t size, bool withColours) {
     out.elements = elements;
     out.triangles = triangles;
     out.positionsAt = positionsAt;
+    out.colours = colours;
+    out.colourFlag = colourFlag;
     return out;
 }
 
@@ -325,11 +329,12 @@ void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::ma
     const uint32_t pointSize = le32(p + q + 4);
     q += 8;
     if (pointSize % 4 != 0 || uint64_t(pointCount) * pointSize > size - q) return;
-    std::set<std::array<uint32_t, 3>> positions;
+    std::map<std::array<uint32_t, 3>, std::vector<uint32_t>> positions;
     for (uint32_t v = 0; v < end.vertices; ++v) {
         const uint8_t* a = p + end.positionsAt + size_t(v) * 12;
-        positions.insert({le32(a), le32(a + 4), le32(a + 8)});
+        positions[{le32(a), le32(a + 4), le32(a + 8)}].push_back(v);
     }
+    const bool haveColours = end.colourFlag != 0 && end.colours >= end.vertices;
     const std::string v = verdict;
     stats[v + ".records"]++;
     auto asFloat = [](uint32_t bits) {
@@ -340,7 +345,26 @@ void measurePoints(const uint8_t* p, uint64_t size, const char* verdict, std::ma
     for (uint32_t i = 0; i < pointCount; ++i) {
         const uint8_t* pt = p + q + size_t(i) * pointSize;
         stats[v + ".points"]++;
-        if (positions.count({le32(pt), le32(pt + 4), le32(pt + 8)})) stats[v + ".position_matched"]++;
+        const auto matched = positions.find({le32(pt), le32(pt + 4), le32(pt + 8)});
+        if (matched != positions.end()) {
+            stats[v + ".position_matched"]++;
+            if (haveColours) {
+                // Slot 32 against the colours of the vertices at this position (RGBA bytes, red lowest).
+                stats[v + ".colour_checked"]++;
+                for (uint32_t vertex : matched->second) {
+                    if (le32(pt + 32) == le32(p + end.coloursAt + size_t(vertex) * 4)) {
+                        stats[v + ".colour_match_any_vertex"]++;
+                        break;
+                    }
+                }
+            }
+        }
+        bool boneBytes = true;
+        for (uint32_t b = 0; b < 4; ++b) boneBytes = boneBytes && pt[32 + b] <= 40;
+        if (boneBytes) stats[v + ".slot32_bytes_le40"]++;
+        const float weightSum = asFloat(le32(pt + 36)) + asFloat(le32(pt + 40)) + asFloat(le32(pt + 44)) +
+                                asFloat(le32(pt + 48));
+        if (std::isfinite(weightSum) && std::fabs(weightSum - 1.0f) < 1e-3f) stats[v + ".weights36_sum_unit"]++;
         for (uint32_t k = 0; k + 4 <= pointSize; k += 4) {
             const float f = asFloat(le32(pt + k));
             const std::string slot = v + ".u" + std::to_string(k);
