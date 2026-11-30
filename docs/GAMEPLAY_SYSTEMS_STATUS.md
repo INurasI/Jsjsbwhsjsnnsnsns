@@ -235,3 +235,23 @@ joints that do match the rotation.
   accepted ones.
 - Conclusion: the refusal is the colour count alone (0 against 636 vertices with the flag set). Whether those four records
   are meant to have no colours is still a question for the tail rule, not for this walk. Open.
+
+## The optimized vertex buffer of the flagged skinning records (`tail_fit`, `point_stats`, `point_samples`, report `be785d9` and later)
+
+- Of the 139 flagged records, 132 end in an optimized object: element headers, one vertex buffer of type 3 with 52 bytes
+  per point, and a u16 index buffer. Its element count, buffer size and end all match the record in every case. The other
+  7 records end right after the layout walk, with no tail.
+- The four refused records have the same tail shape as the accepted ones, and their layout walk with zero colour bytes ends
+  exactly at the record end. Their colour block is therefore absent, not lost: the colour flag is 1 and the colour count is 0.
+  The reader refuses them only because it requires a colour count of at least the vertex count. Whether to read
+  `colour flag 1, count 0` as "no colours" is a policy change in `tmnt_pc_geometry_reader.cpp`; it is not made yet.
+- Each point in the buffer, measured on 128 accepted records (76 374 points) and the 4 refused ones (3 592 points):
+  - bytes 0–11 are a position of the record itself, in every point (76 374 and 3 592 of 3 592);
+  - bytes 12–23 are a unit normal in 76 372 of 76 374 accepted points;
+  - bytes 24–31 are integers (low 16 bits 3 or 15 in the first points; bytes 28–31 are zero in 73 095 points);
+  - bytes 32–35 are a float 1.0 in the high 16 bits, with a small integer in the low 16 bits (1, 3, 5, 7 in the samples);
+  - bytes 36–51 hold float weights (for example 0.918 and 0.119 in sample point 0). The four weights do not sum to 1 in
+    most points (333 of 76 374 sum to 1 within 1e-3), so this is not a plain four-weight list.
+- Bytes 32–35 are not the vertex colour: 0 of 11 783 points matched the colour of a vertex at the same position. They are
+  not bone indices either: bytes ≤ 40 in 0 points.
+- Open: what the 16-bit integers in bytes 24–35 index, and how the weights at bytes 36–51 map to the 41 bones.
