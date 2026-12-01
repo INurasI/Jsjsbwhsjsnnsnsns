@@ -109,6 +109,53 @@ class TrapPredecessorTest(unittest.TestCase):
         self.assertEqual(out["by_mnemonic"]["pop"], {"jmp_mem": 1}, out)
 
 
+class TrapReferenceTest(unittest.TestCase):
+    def test_trap_sites_are_counted_by_the_first_branch_that_reaches_them(self):
+        try:
+            import lief  # noqa: F401
+            import capstone  # noqa: F401
+        except ImportError:
+            self.skipTest("lief and capstone are needed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            data = bytearray(exe.read_bytes())
+            data[0x500:0x507] = bytes([0xFF, 0x24, 0x85, 0x00, 0x11, 0x40, 0x00])   # jmp [table]: 0x401100
+            data[0x520:0x522] = bytes([0x90, 0xCC])                                 # nop; int3 at 0x401121
+            data[0x522:0x524] = bytes([0x74, 0xFD])                                 # je 0x401121 at 0x401122
+            data[0x530:0x532] = bytes([0xC3, 0x06])                                 # ret; push es at 0x401131
+            data[0x540] = 0xCC                                                      # int3 at 0x401140
+            exe.write_bytes(bytes(data))
+            gen = pathlib.Path(tmp) / "gen"
+            gen.mkdir()
+            trap = 'bad_insn(c, 0x%xu, "%s"); return; /*@%x*/'
+            (gen / "code_0000.c").write_text("\n".join([
+                "void F_401100(CPU *c) {",
+                "  switch (c->eax) { case 0x401107u: goto L_401107; } /*@401100*/",
+                "L_401107:;",
+                "  " + trap % (0x401107, "pop es", 0x401107),
+                "}",
+                "void F_401120(CPU *c) {",
+                "  L_401121:;",
+                "  " + trap % (0x401121, "int3", 0x401121),
+                "  if (c->z) goto L_401121; /*@401122*/",
+                "  goto L_401131; /*@401100*/",
+                "  L_401131:;",
+                "  " + trap % (0x401131, "push es", 0x401131),
+                "  " + trap % (0x401140, "int3", 0x401140),
+                "}",
+            ]))
+            out = survey.trap_references(str(gen), str(exe))
+        self.assertEqual(out["sites"], 4, out)
+        self.assertEqual(out["referenced"], 3, out)
+        self.assertEqual(out["unreferenced"], 1, out)
+        self.assertEqual(out["by_first_branch"], {"switch_case": 1, "jcc": 1, "jmp_mem": 1}, out)
+        self.assertEqual(out["runs"]["count"], 4, out)
+        self.assertEqual(out["runs"]["by_length"]["1"], 4, out)
+
+
 class BadInsnCensusTest(unittest.TestCase):
     def test_trap_sites_are_counted_by_mnemonic(self):
         sys.path.insert(0, str(REPO / "tools"))

@@ -507,6 +507,89 @@ def trap_predecessors(gen, path):
     return out
 
 
+GOTO = re.compile(r"goto L_([0-9a-fA-F]+);")
+CASE_GOTO = re.compile(r"case 0x[0-9a-fA-F]+u: goto L_([0-9a-fA-F]+);")
+
+
+def trap_references(gen, path):
+    """How the walk reached each trap site: the first branch that jumps to it, by the class of that branch.
+
+    The generated C names every branch target as a label and tags each branch with the guest address of its
+    instruction. A trap with no branch to it was reached by falling through, or it starts a function. Also counts the
+    runs of consecutive trap addresses (one byte apart), which separate data mistaken for code from scattered sites."""
+    import lief
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return {"parsed": False}
+    with open(path, "rb") as f:
+        data = f.read()
+    base = binary.optional_header.imagebase
+    secs = [sec for sec in binary.sections if sec.size and sec.offset]
+
+    def raw(va, n):
+        for sec in secs:
+            start = base + sec.virtual_address
+            if start <= va < start + sec.size:
+                off = sec.offset + (va - start)
+                return data[off:min(off + n, sec.offset + sec.size)]
+        return b""
+
+    files = sorted(n for n in os.listdir(gen) if n.startswith("code_") and n.endswith(".c"))
+    texts = {}
+    for name in files:
+        with open(os.path.join(gen, name), errors="replace") as f:
+            texts[name] = f.read().split("\n")
+    refs = {}      # target -> class of the first branch that reaches it
+    traps = []     # (address, mnemonic, file, first-line-of-function flag)
+    for name in files:
+        last = None
+        for line in texts[name]:
+            if FUNC_START.match(line):
+                last = None
+                continue
+            bad = BAD_INSN.search(line)
+            if bad:
+                traps.append((int(bad.group(1), 16), bad.group(2).split(" ", 1)[0] or "?"))
+            tag = TAG.search(line)
+            source = int(tag.group(1), 16) if tag else last
+            if "case 0x" in line:
+                for target in CASE_GOTO.findall(line):
+                    refs.setdefault(int(target, 16), "switch_case")
+            elif "goto L_" in line and source is not None:
+                cls, _size = _predecessor_class(raw, source)
+                for target in GOTO.findall(line):
+                    refs.setdefault(int(target, 16), cls)
+            if tag:
+                last = int(tag.group(1), 16)
+    out = {"sites": len(traps), "referenced": 0, "unreferenced": 0, "by_first_branch": {}, "runs": {}}
+    for addr, _m in traps:
+        cls = refs.get(addr)
+        if cls is None:
+            out["unreferenced"] += 1
+        else:
+            out["referenced"] += 1
+            out["by_first_branch"][cls] = out["by_first_branch"].get(cls, 0) + 1
+    out["by_first_branch"] = dict(sorted(out["by_first_branch"].items(), key=lambda kv: -kv[1]))
+    addrs = sorted(set(a for a, _m in traps))
+    runs, length = [], 0
+    for i, a in enumerate(addrs):
+        if i and a == addrs[i - 1] + 1:
+            length += 1
+        else:
+            if length:
+                runs.append(length)
+            length = 1
+    if length:
+        runs.append(length)
+    buckets = {"1": 0, "2-4": 0, "5-16": 0, "17+": 0}
+    for n in runs:
+        key = "1" if n == 1 else "2-4" if n <= 4 else "5-16" if n <= 16 else "17+"
+        buckets[key] += 1
+    out["runs"] = {"count": len(runs), "longest": max(runs) if runs else 0, "by_length": buckets}
+    out["parsed"] = True
+    return out
+
+
 def build_objects(gen, framework, cc_cmd, ar_cmd, outdir, name):
     """Compile every generated unit to an arm64 object and pack them into one static library in outdir.
 
@@ -595,6 +678,7 @@ def survey(args):
                         entry["bad_insn"] = bad_insn_census(gen)
                         entry["bad_insn"]["bytes"] = classify_sites(exe, bad_insn_sites(gen))
                         entry["bad_insn"]["predecessors"] = trap_predecessors(gen, exe)
+                        entry["bad_insn"]["references"] = trap_references(gen, exe)
                         lname = os.path.splitext(base)[0].lower()
                         entry["build"] = build_objects(gen, args.framework, args.cc, args.ar,
                                                        os.path.join(args.objects_dir, lname), lname)
