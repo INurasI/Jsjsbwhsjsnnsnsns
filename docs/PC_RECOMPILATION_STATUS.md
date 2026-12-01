@@ -764,3 +764,22 @@ From the entry point, `TMNT.exe` reaches little code. The launch calls (`CreateP
 - Ordinal imports are not named and are not counted here (for example, most of `MFC71.dll` in `TMNT.exe`).
 - The check is a presence test in the runtime sources, an upper bound on coverage. It says nothing about how a covered function behaves.
 - The framework's runtime targets macOS (Cocoa, Metal); none of it is an Android runtime.
+
+### Full recompilation of the game's modules (CI, counts only)
+
+For every module in the archive, the translator writes C for each discovered function, every C unit compiles to an arm64 object, the objects are packed into one static library per module, and the Win32 runtime (Linux subset) plus the portable entry point link into a program with no undefined symbols (`docs/installed/recomp_survey.json`, fields `build`, `link`, `bad_insn`):
+
+| module | functions | arm64 units compiled | static library | link | runtime traps (untranslated sites) |
+|---|---|---|---|---|---|
+| `base.dll` | 2329 | 7 / 7 | yes | ok, 0 undefined | 172 (`pop` 128, `int3` 42, `push` 2) |
+| `DeviceMapper.exe` | 1526 | 5 / 5 | yes | ok, 0 undefined | 27 (`int3`) |
+| `TMNT.exe` | 1353 | 5 / 5 | yes | ok, 0 undefined | 8 (`int3`) |
+| `local.dll` | 41 | 2 / 2 | yes | ok, 0 undefined | 1 (`int3`) |
+| `TMNTGame.exe` | 2 | 2 / 2 | yes | ok, 0 undefined | 9 (`arpl`, `enter`, `outsd`, `push`, `salc`, `sti`, and one `function too large`) |
+
+What this is and is not:
+- Every discovered function is translated and compiled. A trap site is a place the translator could not translate: the code is there, and it stops with a runtime error when reached.
+- `int3` sites are probably padding or data decoded as code; this has not been checked against the bytes.
+- Functions reached only through indirect calls are discovered only if they appear in data pointers, so coverage is not complete.
+- `TMNTGame.exe` is packed; its 2 functions are the packer, not the game.
+- The programs are one per module, not one combined program. Nothing runs: no launch, no device test, no Android runtime.
