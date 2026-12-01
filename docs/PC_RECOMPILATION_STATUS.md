@@ -783,3 +783,20 @@ What this is and is not:
 - Functions reached only through indirect calls are discovered only if they appear in data pointers, so coverage is not complete.
 - `TMNTGame.exe` is packed; its 2 functions are the packer, not the game.
 - The programs are one per module, not one combined program. Nothing runs: no launch, no device test, no Android runtime.
+
+### Trap sites by their bytes (CI, counts only)
+
+Each runtime trap site is read back from the image at its address (`docs/installed/recomp_survey.json`, field `bad_insn`). `int3` counts are split by the byte before it: a return, a jump, or another `int3` makes it padding; anything else is an `int3` inside code or in data decoded as code. Segment `push`/`pop` are counted by opcode.
+
+| module | sites | `int3` after a terminator | `int3` other | segment `push`/`pop` by opcode |
+|---|---|---|---|---|
+| `base.dll` | 172 | 0 | 42 | `07` (`pop es`) 128, `06` (`push es`) 2 |
+| `DeviceMapper.exe` | 27 | 2 | 25 | none |
+| `local.dll` | 1 | 0 | 1 | none |
+| `TMNT.exe` | 8 | 0 | 8 | none |
+| `TMNTGame.exe` | 9 | not applicable | not applicable | `0e` (`push cs`) 1; the rest are `arpl` 2, `enter` 2, `outsd` 1, `salc` 1, `sti` 1, and one `function too large` |
+
+What this shows:
+- Almost no `int3` is padding after a terminator (2 of 77 `int3` sites). The rest are not padding, and the translator emitted a trap there. This is not yet explained.
+- In `base.dll`, 128 of 130 segment-register instructions are `pop es` (`07`), and only 2 are `push es`. In 32-bit code compilers rarely emit `pop es`, so these sites are probably data (for example, tables or strings) decoded as code by the linear sweep. This is a hypothesis; it has not been checked against the bytes around each site.
+- Next check, not run yet: list the byte windows of the `int3` and `pop es` sites and see whether they fall inside the discovered functions, in data sections, or in the packed regions.
