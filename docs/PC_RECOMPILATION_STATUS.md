@@ -863,3 +863,20 @@ What remains open, in order:
    - title: `win32 translator: calls through a jmp-thunk to a no-return import are not recognised`
    - body: `noreturn_call` checks only `call [slot]`. MSVC binaries call imports through a thunk in `.text` (`jmp [slot]`), so a call to `_CxxThrowException` through a thunk is treated as returning, and the translator emits the following bytes as code. Reproduction: any PE32 image whose code calls `_CxxThrowException` through a thunk; the sites are `bad_insn` after the call. Expected: the call ends the block.
 3. Runtime. Nothing is run yet. Running the linked programs needs the Linux runtime subset to be checked against the game's behaviour; that is a separate step.
+
+### Method check: what the documented framework supports (Recomp-Framework `80ab744`)
+
+The method that other recompilation projects use is Recomp-Framework's pipeline (translate the PE to C, compile to arm64, link with a native runtime, package). Its documented scope, checked against the framework's own files:
+
+| requirement for this game | what the framework says | this game |
+|---|---|---|
+| 64-bit Windows executable | `README.md` line 5: “Windows x86-64: the 64-bit Windows release”; line 259: “x86-64 executables only (no 32-bit Windows)” | 32-bit PE (`0x14c`) |
+| no packers, no DRM | `README.md` line 261: “Code generated or modified at run time (JIT, packers, self-modifying code), DRM … are out of scope” | `TMNTGame.exe` is packed; `protect.*` present |
+| a DRM-free executable as input | `win32/win32.mk` line 5: “the game's executable, DRM removed (32-bit PE)” | cannot be produced here; the rules forbid unpacking `protect.*` by hand |
+| a runtime for the game's APIs | `README.md`, “Windows platform layer”: about 1,400 functions for the 64-bit target | 574 unique named imports; 36 of 421 plain names found in the runtime sources (an upper bound, measured earlier) |
+| a build machine | `README.md`, Requirements: Apple Silicon Mac with macOS 26 | this sandbox is Linux; only the CI runs here |
+
+- The 32-bit Windows code exists only as `win32/` (commits `4a99133`, `0b8941a`, `5a5c133`). It is not described in the README, and it builds for macOS (`ARCH = -arch arm64`, `MACOS_MIN`). It cannot be built or run in this sandbox.
+- The `mac32/` target is for i386 Mach-O, not PE; it does not apply to this game.
+- Conclusion: a full recompilation of this game by the documented method is not possible. Two inputs are missing (a DRM-free 32-bit executable, which is not ours to produce, and a macOS build machine), and the runtime for DirectX 9, DirectInput and the other APIs is far from complete.
+- Open question for the user: whether to continue on the undocumented `win32/` path with a DRM-free executable the user supplies, or to stop recompilation here. The translation counts and the trap analysis above stay valid either way.
