@@ -841,3 +841,25 @@ What the table says:
 - The earlier “61 after a call” is now split: 27 + 25 + 8 + 1. Of these, 27 are the C++ throw/terminate thunks (the translator's gap), 12 are the internal no-return heuristic, 15 are unexplained (`DeviceMapper.exe`), and the rest are the import and unnamed cases above.
 
 Next step: make `noreturn_call` see calls through a thunk (this is a change to the framework, to be proposed, not patched in this repository). Then rerun the survey and check that the 27 traps are no longer emitted.
+
+### Where the recompilation stands (CI, counts only)
+
+Every module in the archive is translated, every generated unit compiles to an arm64 object, and every module links to an arm64 ELF with no undefined symbols (`docs/installed/recomp_survey.json`, fields `build` and `link`). None of these programs has been run: nothing has been executed on the device, and the Linux runtime subset is what the link uses.
+
+The trap sites of the four unpacked modules (208 in total; `TMNTGame.exe` is packed and not counted) are classified as follows:
+
+| class | sites | what it is | status |
+|---|---|---|---|
+| A. data decoded as code | 131 | one block in `base.dll`'s `.text`: 128 × `0x07`, 2 × `0x06`, 1 × `int3` | explained: data, not code |
+| B. padding after a call to a no-return C++ runtime thunk | 29 | `_CxxThrowException` 27 (`base.dll` 25, `TMNT.exe` 2), `std::terminate` 2 (`base.dll` 1, `TMNT.exe` 1) | explained: the callee does not return; the translator misses thunk calls (framework gap, see below) |
+| C. padding after an internal callee with no `ret` in its body | 12 | `base.dll` 1, `DeviceMapper.exe` 10, `TMNT.exe` 1 | likely no-return; a heuristic, not proven |
+| D. not explained | 36 | `base.dll` 14 (after a conditional jump 12, after a direct jump 2); `DeviceMapper.exe` 17 (after an internal callee with `ret` 15, first instruction of a function 2); `TMNT.exe` 4 (`RaiseException` 1, unnamed thunks 3); `local.dll` 1 (`RaiseException`) | open |
+
+Sum: 131 + 29 + 12 + 36 = 208.
+
+What remains open, in order:
+1. Class D (36 sites). Next measurement: the bytes of the enclosing function around each site, and whether the callee of the `DeviceMapper.exe` sites reaches a no-return call on every path. Do not guess; measure.
+2. The framework gap behind class B: a call to a thunk in `.text` is not seen as no-return by `noreturn_call` in `win32/tools/recomp_w32.py` (`80ab744`). The fix belongs upstream, in the framework, not in this repository. Draft for an upstream report:
+   - title: `win32 translator: calls through a jmp-thunk to a no-return import are not recognised`
+   - body: `noreturn_call` checks only `call [slot]`. MSVC binaries call imports through a thunk in `.text` (`jmp [slot]`), so a call to `_CxxThrowException` through a thunk is treated as returning, and the translator emits the following bytes as code. Reproduction: any PE32 image whose code calls `_CxxThrowException` through a thunk; the sites are `bad_insn` after the call. Expected: the call ends the block.
+3. Runtime. Nothing is run yet. Running the linked programs needs the Linux runtime subset to be checked against the game's behaviour; that is a separate step.
