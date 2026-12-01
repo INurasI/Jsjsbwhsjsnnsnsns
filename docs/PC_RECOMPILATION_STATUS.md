@@ -880,3 +880,33 @@ The method that other recompilation projects use is Recomp-Framework's pipeline 
 - The `mac32/` target is for i386 Mach-O, not PE; it does not apply to this game.
 - Conclusion: a full recompilation of this game by the documented method is not possible. Two inputs are missing (a DRM-free 32-bit executable, which is not ours to produce, and a macOS build machine), and the runtime for DirectX 9, DirectInput and the other APIs is far from complete.
 - Open question for the user: whether to continue on the undocumented `win32/` path with a DRM-free executable the user supplies, or to stop recompilation here. The translation counts and the trap analysis above stay valid either way.
+
+## AntiStatic Recomp Toolkit translation of the unpacked modules (CI, counts only)
+
+Method: AntiStatic Recomp Toolkit, pinned at `d25ba47` (v0.2.65). Its GUIDE scopes it to 32-bit MSVC
+programs of the late 1990s to the mid 2000s that are not packed and do not decrypt code at run time.
+`TMNT.exe`, `base.dll`, `local.dll` and `DeviceMapper.exe` fit that scope. `TMNTGame.exe` and `protect.*`
+are outside it and are not listed in any build config. Its self-test passed (55 of 55 cases; pcrecomp
+419 of 419). The runner is `tools/antistatic_translate.py`; its report is `docs/installed/antistatic_translate.json`
+(numbers only). The addresses of undecodable runs are in `docs/installed/antistatic_sites.txt` (addresses and
+mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translate]`).
+
+| module set | functions | discovery errors | generator warnings | C files compiled (gcc -c, no link) | runtime imports (distinct) | between modules |
+|---|---|---|---|---|---|---|
+| `DeviceMapper.exe` | 1528 | 0 | 0 | 8 of 8 | 277 | 0 |
+| `TMNT.exe` + `base.dll` + `local.dll` | 8241 | 130 | 130 | 19 of 19 | 816 (685) | 3 |
+
+- The 130 undecodable instructions in the core set are `pop es` (128) and `push es` (2). They form one run of
+  130 bytes in `base.dll`, starting at `0x1003547c`, inside the function at `0x10035290`. The instruction before
+  the run is a `pop` without a memory operand. The function therefore runs into data. Every other function
+  decodes. The bytes `06 07` repeated are data, not code (see the earlier analysis in this file).
+- The `int3` traps in these modules are not counted as errors; the translator keeps them as trap sites (see
+  the sections above).
+- Compiling the generated C is not linking. The link needs the toolkit's runtime (its Win32 and DirectX stand-ins)
+  and the game's libraries, which this repository does not yet have. Nothing has been run.
+- Not checked: DirectInput, DirectSound, Direct3D 9 (the toolkit maps it through DXVK), and Android (neither
+  `README.md` nor `docs/GUIDE.md` mentions it). The port's target stays Android: a Linux or Windows executable
+  from this toolkit is not an Android build.
+- The data-run fix from the GUIDE (add the callee to `NORETURN_ADDRS`, or the entry to `NOT_ENTRIES`) does not
+  apply here: the preceding instruction is not a call. The next step is to find out which code reaches the run
+  (a jump, a pointer, or a fall-through), and only then to change the build config.
