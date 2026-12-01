@@ -65,7 +65,19 @@
               "5-16": 0
             },
             "count": 42,
-            "longest": 131
+            "longest": 131,
+            "longest_runs": [
+              {
+                "bytes": {
+                  "06": 2,
+                  "07": 128,
+                  "cc": 1
+                },
+                "length": 131,
+                "offset_in_section": 214140,
+                "section": ".text"
+              }
+            ]
           },
           "sites": 172,
           "unreferenced": 169
@@ -268,7 +280,8 @@
               "5-16": 0
             },
             "count": 25,
-            "longest": 1
+            "longest": 1,
+            "longest_runs": []
           },
           "sites": 27,
           "unreferenced": 27
@@ -482,7 +495,8 @@
               "5-16": 0
             },
             "count": 1,
-            "longest": 1
+            "longest": 1,
+            "longest_runs": []
           },
           "sites": 1,
           "unreferenced": 1
@@ -678,7 +692,8 @@
               "5-16": 0
             },
             "count": 8,
-            "longest": 1
+            "longest": 1,
+            "longest_runs": []
           },
           "sites": 8,
           "unreferenced": 8
@@ -957,7 +972,18 @@
               "5-16": 0
             },
             "count": 7,
-            "longest": 2
+            "longest": 2,
+            "longest_runs": [
+              {
+                "bytes": {
+                  "0e": 1,
+                  "c8": 1
+                },
+                "length": 2,
+                "offset_in_section": 75,
+                "section": "rr02"
+              }
+            ]
           },
           "sites": 8,
           "unreferenced": 5
