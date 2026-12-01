@@ -31,6 +31,8 @@
           "tmntgame.exe/utf16": 0
         },
         "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
           "by_name": {},
           "immediate_hits": 0
         }
@@ -136,6 +138,8 @@
           "tmntgame.exe/utf16": 0
         },
         "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
           "by_name": {},
           "immediate_hits": 0
         }
@@ -255,6 +259,8 @@
           "tmntgame.exe/utf16": 0
         },
         "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
           "by_name": {},
           "immediate_hits": 0
         }
@@ -364,6 +370,8 @@
           "tmntgame.exe/utf16": 6
         },
         "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
           "by_name": {
             "local.dll/ascii": 1
           },
@@ -506,6 +514,8 @@
           "tmntgame.exe/utf16": 0
         },
         "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
           "by_name": {},
           "immediate_hits": 0
         }
