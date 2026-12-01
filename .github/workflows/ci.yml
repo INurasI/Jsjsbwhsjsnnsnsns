@@ -1295,7 +1295,8 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/installed" "$RUNNER_TEMP/installed.json"
 
-  # Translates the installed PC game executable with Recomp-Framework's static translator (pinned commit), then
+  # Translates the installed PC game executable and the game's own modules with Recomp-Framework's static translator
+  # (pinned commit; the copy-protection modules are not measured), then
   # compiles the generated C to arm64 objects to check that it is valid C. The generated C is derived from the
   # game, so it lives only in the runner's temporary directory and is deleted by the last step. The only file this
   # job commits is docs/installed/recomp_translate.json: counts, hashes and instruction mnemonics. Runs only with the
@@ -1363,7 +1364,6 @@ jobs:
               shutil.copyfileobj(src, dst)
           print("extracted the game executable:", os.path.getsize(os.path.join(out, "TMNTGame.exe")), "bytes")
           PY
-          rm -f "$RUNNER_TEMP/installed/game-archive"
       - name: Translate and compile-check (counts only)
         run: |
           set +e
@@ -1380,10 +1380,20 @@ jobs:
             exit 1
           fi
           test -f docs/installed/recomp_translate.json
+          "$RUNNER_TEMP/venv/bin/python" tools/recomp_translate_survey.py \
+            --archive "$RUNNER_TEMP/installed/game-archive" --framework "$RUNNER_TEMP/recomp" \
+            --framework-commit "$FW_COMMIT" --out docs/installed/recomp_survey.json \
+            --work "$RUNNER_TEMP/work" --jobs "$(nproc)" --python "$RUNNER_TEMP/venv/bin/python" \
+            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu"
+          test -f docs/installed/recomp_survey.json
           {
             echo '### Recomp-Framework translation of the installed PC copy (counts only)'
             echo '```json'
             cat docs/installed/recomp_translate.json
+            echo '```'
+            echo '### Recomp-Framework survey of the game modules in the archive (counts only)'
+            echo '```json'
+            cat docs/installed/recomp_survey.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Commit the counts (no generated code)
@@ -1393,9 +1403,9 @@ jobs:
           set -eu
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/installed/recomp_translate.json
+          git add docs/installed/recomp_translate.json docs/installed/recomp_survey.json
           if ! git diff --cached --quiet; then
-            git commit -m "Record the Recomp-Framework translation counts of the installed PC copy (no generated code)"
+            git commit -m "Record the Recomp-Framework translation and survey counts of the installed PC copy (no generated code)"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
       - name: Remove everything derived from the game
