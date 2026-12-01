@@ -1,0 +1,233 @@
+{
+  "framework": {
+    "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+    "license": "MIT",
+    "name": "Recomp-Framework"
+  },
+  "modules": [
+    {
+      "bytes": 798720,
+      "compile": {
+        "attempted": 7,
+        "failed": 0,
+        "ok": 7
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "module": "base.dll",
+      "output": {
+        "code_bytes": 7988415,
+        "code_files": 6,
+        "functions_declared": 2329,
+        "tables_present": true
+      },
+      "source": {
+        "bytes": 798720,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 5
+        },
+        "sha256": "74359a0ce66a7456830ef1bf0507a8e3ebf9e48e3f7ea2755db01491c06010ee"
+      },
+      "translator": {
+        "data_pointer_functions": 1217,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 1112,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 2329,
+        "imports_referenced": 104,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {
+          "pop": 128,
+          "push": 2
+        }
+      }
+    },
+    {
+      "bytes": 339968,
+      "compile": {
+        "attempted": 5,
+        "failed": 0,
+        "ok": 5
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "module": "DeviceMapper.exe",
+      "output": {
+        "code_bytes": 5362285,
+        "code_files": 4,
+        "functions_declared": 1526,
+        "tables_present": true
+      },
+      "source": {
+        "bytes": 339968,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 4
+        },
+        "sha256": "278e6b572289e461ccad33f123901c02b2307516ba328c443e07312ad8b36150"
+      },
+      "translator": {
+        "data_pointer_functions": 663,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 863,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 1526,
+        "imports_referenced": 254,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bytes": 274432,
+      "compile": {
+        "attempted": 2,
+        "failed": 0,
+        "ok": 2
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "module": "local.dll",
+      "output": {
+        "code_bytes": 81082,
+        "code_files": 1,
+        "functions_declared": 41,
+        "tables_present": true
+      },
+      "source": {
+        "bytes": 274432,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 5
+        },
+        "sha256": "4263704a8ab97cb47b621492c2bc9a8f41bb8f99f23615393fdd76d18eb2c4e3"
+      },
+      "translator": {
+        "data_pointer_functions": 15,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 26,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 41,
+        "imports_referenced": 24,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bytes": 585728,
+      "compile": {
+        "attempted": 5,
+        "failed": 0,
+        "ok": 5
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "module": "TMNT.exe",
+      "output": {
+        "code_bytes": 2769611,
+        "code_files": 4,
+        "functions_declared": 1353,
+        "tables_present": true
+      },
+      "source": {
+        "bytes": 585728,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 4
+        },
+        "sha256": "a0839f451c95d060981efdc75d210e2f95a372bd121e2155338b7cc082587a99"
+      },
+      "translator": {
+        "data_pointer_functions": 748,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 605,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 1353,
+        "imports_referenced": 497,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bytes": 7266304,
+      "compile": {
+        "attempted": 2,
+        "failed": 0,
+        "ok": 2
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "module": "TMNTGame.exe",
+      "output": {
+        "code_bytes": 7742,
+        "code_files": 1,
+        "functions_declared": 2,
+        "tables_present": true
+      },
+      "source": {
+        "bytes": 7266304,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 3
+        },
+        "sha256": "d6d011c2bec03b1fc506d86b182b0e8d97e6dcb743aa36f581c329ac931c83c1"
+      },
+      "translator": {
+        "data_pointer_functions": 1,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 1,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 2,
+        "imports_referenced": 0,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {
+          "<error: function too large>": 1,
+          "arpl": 2,
+          "enter": 2,
+          "outsd": 1,
+          "push": 1,
+          "salc": 1,
+          "sti": 1
+        }
+      }
+    }
+  ],
+  "note": "counts, hashes and sizes only; the generated C is derived from the game and is deleted",
+  "schema": 1,
+  "tool": "recomp_translate_survey"
+}
