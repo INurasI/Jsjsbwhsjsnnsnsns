@@ -800,3 +800,22 @@ What this shows:
 - Almost no `int3` is padding after a terminator (2 of 78 `int3` sites). The rest are not padding, and the translator emitted a trap there. This is not yet explained.
 - In `base.dll`, 128 of 130 segment-register instructions are `pop es` (`07`), and only 2 are `push es`. In 32-bit code compilers rarely emit `pop es`, so these sites are probably data (for example, tables or strings) decoded as code by the linear sweep. This is a hypothesis; it has not been checked against the bytes around each site.
 - Next check, not run yet: list the byte windows of the `int3` and `pop es` sites and see whether they fall inside the discovered functions, in data sections, or in the packed regions.
+
+### What the trap sites are (CI, counts only, instruction level)
+
+The byte-level test above looked at the byte just before each `int3`. That test is weak: the last byte of a `call rel32` can be a terminator value. The next measurement uses the instruction the translator walked from (`docs/installed/recomp_survey.json`, fields `bad_insn.predecessors` and `bad_insn.references`):
+
+| module | sites | what precedes them | the one long run | other |
+|---|---|---|---|---|
+| `base.dll` | 172 | `int3` after a direct call 27, after a conditional jump 12, after a direct jump 2 | 131 consecutive trap addresses in `.text`: 128 × `0x07`, 2 × `0x06`, 1 × `int3`. All bytes are from `{06, 07, CC}`: this is a data block that the walk decoded as code | `int3` sites with no branch reaching them: 169 |
+| `DeviceMapper.exe` | 27 | `int3` right after a direct call 25; first instruction of a function 2 | none | all isolated |
+| `TMNT.exe` | 8 | `int3` right after a call: direct 7, indirect 1 | none | all isolated |
+| `local.dll` | 1 | `int3` right after an indirect call | none | isolated |
+| `TMNTGame.exe` | 9 | packer | none | not analysed (packed) |
+
+What this changes:
+- Of the 78 `int3` sites in the four unpacked modules, 61 follow a call, and the translator kept walking into the padding after it. Most likely the callee never returns (MSVC padding after a no-return call), so the trap is never reached. This is a hypothesis: it is not checked against the callees.
+- The 128 `pop es` sites in `base.dll` are one data block (131 bytes from `{06, 07, CC}`), not 128 instructions. A data block with only these byte values is very unlikely to be code.
+- Real untranslated code would show as traps inside functions after non-call instructions. In `base.dll` there are 12 `int3` after a conditional jump, which should not occur in code and is not explained yet.
+- The earlier reading (“2 of 78 are padding after a terminator, the rest are untranslated code”) is wrong and is replaced by this section.
+- Next: check the 12 `int3` after conditional jumps against their function ends, and check the callees of the 61 call-followed traps for no-return behaviour.
