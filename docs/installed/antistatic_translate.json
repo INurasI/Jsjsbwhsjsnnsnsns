@@ -1,0 +1,47 @@
+{
+  "builds": [
+    {
+      "build": "devicemapper",
+      "error": [
+        "homerunnerwork_tempantistatictoolsantistaticbuildsdevicemapperpy"
+      ],
+      "error_lines": 0,
+      "exit_status": 1,
+      "no_code_entries": 0,
+      "rejected": {
+        "lines": 0
+      },
+      "warnings": {
+        "by_category": {},
+        "lines": 0
+      }
+    },
+    {
+      "build": "tmnt_core",
+      "error": [
+        "homerunnerwork_tempantistatictoolsantistaticbuildstmnt_corepy"
+      ],
+      "error_lines": 0,
+      "exit_status": 1,
+      "no_code_entries": 0,
+      "rejected": {
+        "lines": 0
+      },
+      "warnings": {
+        "by_category": {},
+        "lines": 0
+      }
+    }
+  ],
+  "framework": {
+    "commit": "d25ba47b3aed5440857643c29218168aae4fb567",
+    "name": "AntiStatic Recomp Toolkit"
+  },
+  "note": "counts only; the generated C is derived from the game and was deleted after this report. Packed images and the protection layer are not translated.",
+  "schema": 1,
+  "selftest": {
+    "exit_status": 0,
+    "last_line": "419 of 419 pcrecomp cases matched (their fixed inputs)"
+  },
+  "tool": "antistatic_translate"
+}
