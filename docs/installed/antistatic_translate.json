@@ -37,16 +37,40 @@
     },
     {
       "build": "tmnt_core",
-      "error": "ValueError: <path> and <path> overlap",
-      "error_lines": 0,
-      "exit_status": 1,
+      "discovery": {
+        "errors": 130,
+        "functions": 8241,
+        "instructions": 142536
+      },
+      "error_lines": 20,
+      "exceptions": {
+        "cxx_tables": 527,
+        "seh_tables": 3
+      },
+      "exit_status": 0,
+      "generated": {
+        "files": 16,
+        "functions": 8241,
+        "lines": 454505,
+        "warnings": 130
+      },
+      "imports": {
+        "between_modules": 3,
+        "calls_direct": 2,
+        "distinct": 685,
+        "from_runtime": 816
+      },
       "no_code_entries": 0,
       "rejected": {
-        "lines": 0
+        "lines": 9
       },
       "warnings": {
-        "by_category": {},
-        "lines": 0
+        "by_category": {
+          "#: # pop es: register es": 128,
+          "#: # push es: register es": 2
+        },
+        "categories": 2,
+        "lines": 130
       }
     }
   ],
