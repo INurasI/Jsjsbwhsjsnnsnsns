@@ -106,7 +106,78 @@ def compile_gen(framework, gen_dir, cc, work):
             "error_categories": dict(errors.most_common(MAX_CATEGORIES))}
 
 
-def run_build(framework, game, cfg, work, python, cc=None):
+WARN_LINE = re.compile(r"^([0-9a-f]{8}): ([0-9a-f]{8}) (.+?): ")
+
+
+def bad_sites(framework, game, cfg_path, out_dir):
+    """Where the translator met instructions it cannot decode (the warnings file): for each run of such
+    instructions, the function, the first address of the run, and the instruction just before it (its
+    mnemonic, whether it reads memory, and for a call or jump its target). Addresses and mnemonics only:
+    no bytes, no names. The instruction before is the one that leads the decoder into the run."""
+    path = os.path.join(out_dir, "warnings.txt")
+    if not os.path.exists(path):
+        return []
+    hits = []
+    with open(path, errors="replace") as f:
+        for line in f:
+            m = WARN_LINE.match(line)
+            if m:
+                hits.append((int(m.group(2), 16), int(m.group(1), 16), m.group(3)))
+    if not hits:
+        return []
+    sys.path.insert(0, os.path.join(framework, "translator"))
+    from pe import PE
+    import capstone
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("buildcfg_sites", cfg_path)
+    cfg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg)
+    mods = []
+    for d in cfg.MODULES:
+        d = dict(d)
+        path_m = os.path.join(game, d["file"])
+        if not os.path.exists(path_m):
+            hits_dir = [f for f in os.listdir(game) if f.lower() == os.path.basename(d["file"]).lower()]
+            if not hits_dir:
+                continue
+            path_m = os.path.join(game, hits_dir[0])
+        mods.append((os.path.basename(d["file"]), PE(path_m, d.get("base"))))
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+    hits.sort()
+    runs = []
+    for a, fn, text in hits:
+        # a run: consecutive undecodable instructions of one function (each is one or two bytes here)
+        if runs and runs[-1]["fn"] == fn and a - runs[-1]["last"] <= 2:
+            runs[-1]["last"] = a
+            continue
+        runs.append({"fn": fn, "start": a, "last": a, "text": text})
+    sites = []
+    for r in runs:
+        name, m = next(((n, mm) for n, mm in mods if mm.contains(r["start"])), (None, None))
+        if m is None:
+            sites.append({"module": "?", "function": "%08x" % r["fn"], "run_start": "%08x" % r["start"]})
+            continue
+        lo = max(m.base, r["start"] - 16)
+        raw = m.bytes(lo, r["start"] - lo)
+        before = None
+        for ins in md.disasm(raw, lo):
+            if ins.address + ins.size == r["start"]:
+                before = ins
+                break
+        entry = {"module": name, "function": "%08x" % r["fn"], "run_start": "%08x" % r["start"],
+                 "run_last": "%08x" % r["last"], "run_text": r["text"][:30]}
+        if before is None:
+            entry["before"] = "not decoded"
+        else:
+            entry["before"] = before.mnemonic
+            entry["before_memory"] = "[" in before.op_str
+            if before.mnemonic in ("call", "jmp") and before.op_str.startswith("0x"):
+                entry["target"] = before.op_str.split()[0]
+        sites.append(entry)
+    return sites
+
+
+def run_build(framework, game, cfg, work, python, cc=None, sites_out=None):
     name = os.path.splitext(os.path.basename(cfg))[0]
     out_dir = os.path.join(work, name, "gen")
     os.makedirs(os.path.dirname(out_dir), exist_ok=True)
@@ -123,6 +194,10 @@ def run_build(framework, game, cfg, work, python, cc=None):
     record["rejected"] = {"lines": line_count(os.path.join(out_dir, "rejected.txt"))}
     if cc and proc.returncode == 0:
         record["compile"] = compile_gen(framework, out_dir, cc, work)
+    if proc.returncode == 0 and sites_out is not None:
+        sites = bad_sites(framework, game, cfg, out_dir)
+        record["bad_runs"] = len(sites)
+        sites_out.extend(dict(build=name, **site) for site in sites)
     return record
 
 
@@ -152,10 +227,13 @@ def main(argv):
     ap.add_argument("--python", default=sys.executable, help="the interpreter with capstone and unicorn")
     ap.add_argument("--selftest", action="store_true", help="also run the toolkit's self-test")
     ap.add_argument("--cc", default="", help="a C compiler: each generated file is compiled (not linked)")
+    ap.add_argument("--sites", default="", help="also write the addresses of undecodable runs (no bytes) here")
     args = ap.parse_args(argv)
     # the translator runs with the toolkit's directory as its working directory: every path must be absolute
     args.framework, args.game, args.builds, args.out, args.work = (
         os.path.abspath(p) for p in (args.framework, args.game, args.builds, args.out, args.work))
+    if args.sites:
+        args.sites = os.path.abspath(args.sites)
 
     cfgs = sorted(os.path.join(args.builds, f) for f in os.listdir(args.builds)
                   if f.endswith(".py") and not f.startswith("_"))
@@ -165,14 +243,22 @@ def main(argv):
     report = {"schema": SCHEMA, "tool": TOOL,
               "framework": {"name": "AntiStatic Recomp Toolkit", "commit": framework_commit(args.framework)},
               "builds": []}
+    sites = []
     try:
         for cfg in cfgs:
             report["builds"].append(run_build(args.framework, args.game, cfg, args.work, args.python,
-                                              args.cc or None))
+                                              args.cc or None, sites))
         if args.selftest:
             report["selftest"] = run_selftest(args.framework, args.python)
     finally:
         shutil.rmtree(args.work, ignore_errors=True)
+    if args.sites:
+        os.makedirs(os.path.dirname(os.path.abspath(args.sites)), exist_ok=True)
+        with open(args.sites, "w") as f:
+            f.write("# AntiStatic translation: where instructions could not be decoded (addresses and mnemonics only;\n"
+                    "# no bytes, no names). Generated by tools/antistatic_translate.py.\n")
+            for s_ in sites:
+                f.write(" ".join("%s=%s" % (k, s_[k]) for k in sorted(s_)) + "\n")
     report["note"] = ("counts only; the generated C is derived from the game and was deleted after this report. "
                       "Packed images and the protection layer are not translated.")
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
