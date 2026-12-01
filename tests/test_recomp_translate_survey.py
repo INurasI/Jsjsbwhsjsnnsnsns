@@ -32,6 +32,34 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("self-test ok", proc.stdout)
 
 
+class RuntimeGapTest(unittest.TestCase):
+    def test_counts_plain_and_mangled_names_against_runtime_identifiers(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        pairs = {("kernel32.dll", "CreateFileA"), ("kernel32.dll", "NotThere"), ("user32.dll", "CreateFileA"),
+                 ("base.dll", "?Malloc@Allocator@ubi@@QAEPAXI@Z")}
+        ids = {"CreateFileA", "other"}
+        gap = survey.runtime_gap(pairs, ids)
+        self.assertEqual(gap["unique_names"], 3)
+        self.assertEqual(gap["plain_names"], 2)
+        self.assertEqual(gap["plain_covered"], 1)
+        self.assertEqual(gap["plain_not_covered"], 1)
+        self.assertEqual(gap["mangled_names"], 1)
+        self.assertEqual(gap["by_library"]["kernel32.dll"], {"unique": 2, "covered": 1})
+
+    def test_runtime_identifiers_read_only_the_runtime_sources(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = pathlib.Path(tmp) / "win32" / "runtime"
+            rt.mkdir(parents=True)
+            (rt / "kernel32.c").write_text("int CreateFileA(void) { return 0; }")
+            (rt / "notes.txt").write_text("LoadLibraryA")
+            ids = survey.runtime_identifiers(tmp)
+        self.assertIn("CreateFileA", ids)
+        self.assertNotIn("LoadLibraryA", ids)
+
+
 class LinkSummaryTest(unittest.TestCase):
     def test_import_table_and_loader_names_are_counted(self):
         try:

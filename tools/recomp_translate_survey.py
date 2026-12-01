@@ -275,6 +275,60 @@ def reach_summary(path, limit=400000):
             "string_refs_in_reached_code": refs}
 
 
+RUNTIME_DIRS = (os.path.join("win32", "runtime"),)
+RUNTIME_SUFFIXES = (".c", ".h", ".cpp", ".m", ".mm", ".hpp")
+
+
+def import_names(path):
+    """(library, name) for every named import of one module. Used for the gap count only; never written out."""
+    import lief
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return set()
+    out = set()
+    for imp in binary.imports:
+        for e in imp.entries:
+            if e.name:
+                out.add((imp.name.lower(), e.name))
+    return out
+
+
+def runtime_identifiers(framework):
+    """Every identifier that appears in the framework's Win32 runtime sources (a presence check, not a parse)."""
+    import re
+    ids = set()
+    for sub in RUNTIME_DIRS:
+        root = os.path.join(framework, sub)
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                if not name.endswith(RUNTIME_SUFFIXES):
+                    continue
+                with open(os.path.join(dirpath, name), errors="replace") as f:
+                    ids.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", f.read()))
+    return ids
+
+
+def runtime_gap(pairs, identifiers):
+    """Counts of the unique named imports of the game modules and how many the runtime's sources name.
+
+    A name counts as covered when it appears in the runtime sources; that is a presence check, not a proof that the
+    function behaves as Windows does. Mangled C++ names (leading '?') are counted apart, because they are not
+    matched by a plain identifier."""
+    names = {n for _lib, n in pairs}
+    mangled = {n for n in names if n.startswith("?")}
+    plain = names - mangled
+    covered = {n for n in plain if n in identifiers}
+    by_lib = {}
+    for lib, n in pairs:
+        row = by_lib.setdefault(lib, {"unique": 0, "covered": 0})
+        row["unique"] += 1
+        if n in identifiers and not n.startswith("?"):
+            row["covered"] += 1
+    return {"unique_names": len(names), "plain_names": len(plain), "plain_covered": len(covered),
+            "plain_not_covered": len(plain) - len(covered), "mangled_names": len(mangled),
+            "by_library": dict(sorted(by_lib.items()))}
+
+
 def survey(args):
     with zipfile.ZipFile(args.archive) as z:
         infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
@@ -286,6 +340,7 @@ def survey(args):
             os.makedirs(args.work, exist_ok=True)
         work_root = tempfile.mkdtemp(prefix="recomp-survey-", dir=args.work or None)
         modules = []
+        all_pairs = set()
         try:
             for n, name in enumerate(members):
                 base = os.path.basename(name)
@@ -303,6 +358,10 @@ def survey(args):
                 except Exception as exc:  # one broken module must not hide the others; only the type is kept
                     rep = {"refused": "error: %s" % type(exc).__name__}
                 entry = {"module": base, "bytes": infos[name].file_size}
+                try:
+                    all_pairs.update(import_names(exe))
+                except Exception as exc:
+                    entry["import_names_error"] = type(exc).__name__
                 try:
                     entry["links"] = link_summary(exe)
                 except Exception as exc:  # recorded by type; the other modules still run
@@ -327,6 +386,7 @@ def survey(args):
         "schema": SCHEMA,
         "framework": {"name": "Recomp-Framework", "commit": args.framework_commit or "unknown", "license": "MIT"},
         "modules": modules,
+        "runtime_gap": runtime_gap(all_pairs, runtime_identifiers(args.framework)),
         "note": "counts, hashes and sizes only; the generated C is derived from the game and is deleted",
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
