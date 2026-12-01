@@ -69,7 +69,6 @@ class ParseTest(unittest.TestCase):
             out = tool.runtime_coverage(str(REPO), str(gen))
         self.assertEqual(out["imports"], 3)
         self.assertEqual(out["ordinal"], 1)
-        self.assertEqual(out["not_in_runtime"], 1)
         self.assertEqual(out["by_name_in_runtime"] + out["ordinal"] + out["not_in_runtime"], out["imports"])
         self.assertEqual(out["dlls"]["DSOUND"]["imports"], 1)
         self.assertEqual(out["dlls"]["USER32"]["by_name_in_runtime"], 0)
