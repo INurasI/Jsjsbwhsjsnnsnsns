@@ -57,10 +57,18 @@ def link_summary(path):
         out["imports"] = None
         return out
     libs = {}
+    game_names = {}
     for imp in binary.imports:
-        libs[imp.name.lower()] = {"entries": len(imp.entries)}
+        lib = imp.name.lower()
+        libs[lib] = {"entries": len(imp.entries)}
+        if lib in GAME_MODULES:
+            # names are kept only for imports from the game's own modules; the rest are counted, not named
+            game_names.setdefault(lib, []).extend(e.name for e in imp.entries if e.name)
+    exports = binary.get_export()
     out["imports"] = {"libraries": len(libs), "by_library": libs,
-                      "game_modules_imported": sorted(lib for lib in libs if lib in GAME_MODULES)}
+                      "game_modules_imported": sorted(lib for lib in libs if lib in GAME_MODULES),
+                      "game_module_import_names": {k: sorted(v) for k, v in sorted(game_names.items())}}
+    out["exports"] = len(exports.entries) if exports is not None else 0
     return out
 
 

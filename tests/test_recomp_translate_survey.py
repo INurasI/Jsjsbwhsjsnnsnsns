@@ -48,6 +48,7 @@ class LinkSummaryTest(unittest.TestCase):
             summary = survey.link_summary(str(exe))
         self.assertEqual(summary["imports"]["libraries"], 0)
         self.assertEqual(summary["imports"]["game_modules_imported"], [])
+        self.assertEqual(summary["exports"], 0)
         self.assertEqual(summary["loader_name_hits"]["loadlibrarya"], 1)
         self.assertEqual(summary["loader_name_hits"]["getprocaddress"], 1)
         self.assertEqual(summary["string_hits"]["base.dll"], 1)
