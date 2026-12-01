@@ -39,6 +39,31 @@ def select_modules(names):
     return sorted(chosen, key=lambda n: (os.path.basename(n).lower(), n))
 
 
+LOADER_NAMES = (b"loadlibrarya", b"loadlibraryw", b"loadlibraryexa", b"getprocaddress")
+
+
+def link_summary(path):
+    """How a module is linked: the libraries its import table names, how many imports each library gives, which
+    game modules it names (by import or as a string in its bytes), and how many times the dynamic loader names
+    appear. Counts and library names only; no import names, addresses or string values are kept."""
+    import lief  # the pinned CI interpreter has it; the parser self-test does not need it
+    with open(path, "rb") as f:
+        data = f.read()
+    low = data.lower()
+    out = {"string_hits": {m: low.count(m.encode()) for m in GAME_MODULES},
+           "loader_name_hits": {n.decode(): low.count(n) for n in LOADER_NAMES}}
+    binary = lief.PE.parse(path)
+    if binary is None:
+        out["imports"] = None
+        return out
+    libs = {}
+    for imp in binary.imports:
+        libs[imp.name.lower()] = {"entries": len(imp.entries)}
+    out["imports"] = {"libraries": len(libs), "by_library": libs,
+                      "game_modules_imported": sorted(lib for lib in libs if lib in GAME_MODULES)}
+    return out
+
+
 def survey(args):
     with zipfile.ZipFile(args.archive) as z:
         infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
@@ -67,6 +92,10 @@ def survey(args):
                 except Exception as exc:  # one broken module must not hide the others; only the type is kept
                     rep = {"refused": "error: %s" % type(exc).__name__}
                 entry = {"module": base, "bytes": infos[name].file_size}
+                try:
+                    entry["links"] = link_summary(exe)
+                except Exception as exc:  # recorded by type; the other modules still run
+                    entry["links"] = {"error": type(exc).__name__}
                 for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]

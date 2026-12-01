@@ -32,6 +32,28 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("self-test ok", proc.stdout)
 
 
+class LinkSummaryTest(unittest.TestCase):
+    def test_import_table_and_loader_names_are_counted(self):
+        try:
+            import lief  # noqa: F401
+        except ImportError:
+            self.skipTest("lief is not installed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            # a string the loader would use, planted in the image bytes
+            exe.write_bytes(exe.read_bytes() + b"LoadLibraryA\0GetProcAddress\0base.dll\0")
+            summary = survey.link_summary(str(exe))
+        self.assertEqual(summary["imports"]["libraries"], 0)
+        self.assertEqual(summary["imports"]["game_modules_imported"], [])
+        self.assertEqual(summary["loader_name_hits"]["loadlibrarya"], 1)
+        self.assertEqual(summary["loader_name_hits"]["getprocaddress"], 1)
+        self.assertEqual(summary["string_hits"]["base.dll"], 1)
+        self.assertNotIn("error", summary)
+
+
 @unittest.skipUnless(FRAMEWORK and os.path.isfile(os.path.join(FRAMEWORK, "win32", "tools", "recomp_w32.py")),
                      "set RECOMP_FRAMEWORK to a Recomp-Framework checkout to run the survey")
 class EndToEnd(unittest.TestCase):
