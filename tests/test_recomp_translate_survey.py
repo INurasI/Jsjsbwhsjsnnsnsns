@@ -32,6 +32,31 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("self-test ok", proc.stdout)
 
 
+class SiteBytesTest(unittest.TestCase):
+    def test_trap_sites_are_classified_by_the_bytes_at_their_address(self):
+        try:
+            import lief  # noqa: F401
+        except ImportError:
+            self.skipTest("lief is not installed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            data = bytearray(exe.read_bytes())
+            # .text at file offset 0x400 (RVA 0x1000). code+0x40: ret, int3 (padding after a terminator);
+            # code+0x42: pop ds (0x1F); code+0x43: push fs (0F A0); code+0x46: nop, int3 (inside code).
+            base_va = 0x400000 + 0x1000
+            data[0x400 + 0x40:0x400 + 0x47] = bytes([0xC3, 0xCC, 0x1F, 0x0F, 0xA0, 0x90, 0xCC])
+            exe.write_bytes(bytes(data))
+            sites = [(base_va + 0x41, "int3"), (base_va + 0x42, "pop"), (base_va + 0x43, "push"),
+                     (base_va + 0x46, "int3")]
+            out = survey.classify_sites(str(exe), sites)
+        self.assertEqual(out["int3"], {"after_terminator": 1, "other": 1}, out)
+        self.assertEqual(out["by_opcode"], {"1f": 1, "0fa0": 1}, out)
+        self.assertEqual(out["unreadable"], 0)
+
+
 class BadInsnCensusTest(unittest.TestCase):
     def test_trap_sites_are_counted_by_mnemonic(self):
         sys.path.insert(0, str(REPO / "tools"))

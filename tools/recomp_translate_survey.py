@@ -333,7 +333,20 @@ def runtime_gap(pairs, identifiers):
             "by_library": dict(sorted(by_lib.items()))}
 
 
-BAD_INSN = re.compile(r'bad_insn\(c, 0x[0-9a-fA-F]+u, "([^"]*)"\)')
+BAD_INSN = re.compile(r'bad_insn\(c, 0x([0-9a-fA-F]+)u, "([^"]*)"\)')
+TERMINATORS = frozenset((0xC3, 0xC2, 0xCB, 0xCA, 0xE9, 0xEB, 0xCC, 0xC9))
+
+
+def bad_insn_sites(gen):
+    """(address, mnemonic) of every place the translator emitted a runtime trap instead of code."""
+    out = []
+    for name in sorted(os.listdir(gen)):
+        if not (name.startswith("code_") and name.endswith(".c")):
+            continue
+        with open(os.path.join(gen, name), errors="replace") as f:
+            for addr, text in BAD_INSN.findall(f.read()):
+                out.append((int(addr, 16), text.split(" ", 1)[0] or "?"))
+    return out
 
 
 def bad_insn_census(gen):
@@ -341,17 +354,58 @@ def bad_insn_census(gen):
 
     The translator does not stop on an instruction it cannot translate: it writes a call that traps when reached.
     Those sites are the part of a module that is not translated. Counts only."""
-    sites = 0
+    sites = bad_insn_sites(gen)
     kinds = {}
-    for name in os.listdir(gen):
-        if not (name.startswith("code_") and name.endswith(".c")):
-            continue
-        with open(os.path.join(gen, name), errors="replace") as f:
-            for text in BAD_INSN.findall(f.read()):
-                sites += 1
-                mnemonic = text.split(" ", 1)[0] or "?"
-                kinds[mnemonic] = kinds.get(mnemonic, 0) + 1
-    return {"sites": sites, "by_mnemonic": dict(sorted(kinds.items(), key=lambda kv: -kv[1]))}
+    for _va, mnemonic in sites:
+        kinds[mnemonic] = kinds.get(mnemonic, 0) + 1
+    return {"sites": len(sites), "by_mnemonic": dict(sorted(kinds.items(), key=lambda kv: -kv[1]))}
+
+
+def classify_sites(path, sites):
+    """Byte-level classes of the trap sites, read from the image at each site's address. Counts only.
+
+    int3: after a return, a jump, or another int3 it is alignment or padding; otherwise it is an int3 inside code.
+    push/pop of a segment register: counted by their opcode bytes."""
+    import lief
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return {"parsed": False}
+    with open(path, "rb") as f:
+        data = f.read()
+    base = binary.optional_header.imagebase
+    secs = [sec for sec in binary.sections if sec.size and sec.offset]
+
+    def raw(va, n):
+        for sec in secs:
+            start = base + sec.virtual_address
+            if start <= va < start + sec.size:
+                off = sec.offset + (va - start)
+                return data[off:min(off + n, sec.offset + sec.size)]
+        return b""
+
+    out = {"int3": {"after_terminator": 0, "other": 0}, "by_opcode": {}, "unreadable": 0}
+    for va, mnemonic in sites:
+        if mnemonic == "int3":
+            before = raw(va - 1, 1)
+            if not before:
+                out["unreadable"] += 1
+            elif before[0] in TERMINATORS:
+                out["int3"]["after_terminator"] += 1
+            else:
+                out["int3"]["other"] += 1
+        elif mnemonic in ("push", "pop"):
+            head = raw(va, 2)
+            if not head:
+                out["unreadable"] += 1
+                continue
+            key = ("0f%02x" % head[1]) if head[0] == 0x0F and len(head) > 1 else "%02x" % head[0]
+            out["by_opcode"][key] = out["by_opcode"].get(key, 0) + 1
+        else:
+            key = "other:" + mnemonic
+            out["by_opcode"][key] = out["by_opcode"].get(key, 0) + 1
+    out["by_opcode"] = dict(sorted(out["by_opcode"].items(), key=lambda kv: -kv[1]))
+    out["parsed"] = True
+    return out
 
 
 def build_objects(gen, framework, cc_cmd, ar_cmd, outdir, name):
@@ -440,6 +494,7 @@ def survey(args):
                     gen = os.path.join(work_n, "gen")
                     try:
                         entry["bad_insn"] = bad_insn_census(gen)
+                        entry["bad_insn"]["bytes"] = classify_sites(exe, bad_insn_sites(gen))
                         lname = os.path.splitext(base)[0].lower()
                         entry["build"] = build_objects(gen, args.framework, args.cc, args.ar,
                                                        os.path.join(args.objects_dir, lname), lname)
