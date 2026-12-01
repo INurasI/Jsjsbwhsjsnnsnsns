@@ -1412,3 +1412,98 @@ jobs:
       - name: Remove everything derived from the game
         if: always()
         run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed" "$RUNNER_TEMP/objects"
+
+  antistatic_translate:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[antistatic-translate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      AS_REPO: https://github.com/AntAir267/AntiStatic-Recomp-Toolkit.git
+      AS_COMMIT: d25ba47b3aed5440857643c29218168aae4fb567
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch AntiStatic Recomp Toolkit at the pinned commit (outside the repository)
+        run: |
+          set -eu
+          git clone -q "$AS_REPO" "$RUNNER_TEMP/antistatic"
+          git -C "$RUNNER_TEMP/antistatic" checkout -q "$AS_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/antistatic" rev-parse HEAD)" = "$AS_COMMIT"
+      - name: Install the toolkit's interpreter packages
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q capstone==5.0.6 unicorn==2.1.4
+      - name: Download the archive from the DRIVE_GAME_FILE_ID secret
+        env:
+          DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
+        run: |
+          set -eu
+          if [ -z "$DRIVE_GAME_FILE_ID" ]; then
+            echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
+            exit 1
+          fi
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/installed"
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
+            -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
+      - name: Extract only the unpacked executables and DLLs named in the build configs
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/installed/game-archive" "$RUNNER_TEMP/game" <<'PY'
+          import os, shutil, sys, zipfile
+          archive, out = sys.argv[1], sys.argv[2]
+          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe"}
+          z = zipfile.ZipFile(archive)
+          os.makedirs(out, exist_ok=True)
+          for name in sorted(wanted):
+              hits = [i for i in z.infolist() if not i.is_dir() and os.path.basename(i.filename).lower() == name]
+              if len(hits) != 1:
+                  sys.exit("expected exactly one %s in the archive, found %d" % (name, len(hits)))
+              with z.open(hits[0]) as src, open(os.path.join(out, os.path.basename(hits[0].filename)), "wb") as dst:
+                  shutil.copyfileobj(src, dst)
+          print("extracted %d executables and DLLs" % len(wanted))
+          PY
+      - name: Translate with the toolkit and run its self-test (counts only)
+        run: |
+          set +e
+          "$RUNNER_TEMP/venv/bin/python" tools/antistatic_translate.py \
+            --framework "$RUNNER_TEMP/antistatic" --game "$RUNNER_TEMP/game" \
+            --builds tools/antistatic/builds --out docs/installed/antistatic_translate.json \
+            --work "$RUNNER_TEMP/work" --python "$RUNNER_TEMP/venv/bin/python" --selftest
+          status=$?
+          set -e
+          echo "translation and self-test exit status: $status (the report records each build's own status)"
+          test -f docs/installed/antistatic_translate.json
+          {
+            echo '### AntiStatic Recomp Toolkit translation of the unpacked game modules (counts only)'
+            echo '```json'
+            cat docs/installed/antistatic_translate.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the counts (no generated code)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/antistatic_translate.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
+            git pull -q --rebase origin "$GITHUB_REF_NAME"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Remove everything derived from the game
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed"
