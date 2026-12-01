@@ -756,3 +756,11 @@ The three modules with code are not packed in the way `TMNTGame.exe` is. What th
 | `local.dll` | 196 | 9 | none | 4 / 3 |
 
 From the entry point, `TMNT.exe` reaches little code. The launch calls (`CreateProcessA`, `WinExec`, `ShellExecuteA`) and the `base.dll` calls are not reached by direct transfers: they sit behind indirect calls or jumps (for example, message handlers and virtual methods). Resolving them needs the vtable and jump-table model, which is not built yet. Still no string reference to `TMNTGame.exe` in the reached code.
+
+### Runtime gap for the game's modules (CI, counts only)
+
+- Unique named imports of the game modules: 574. Plain names 421, of which 36 appear in the framework's Win32 runtime sources (about 8.5%). Mangled C++ names 153, not matched by this check.
+- Largest uncovered groups: `msvcp71.dll` 129 of 129, `detectionapi.dll` 13 of 13, `comctl32.dll` 5, `advapi32.dll` 10, `user32.dll` 121 of 128 uncovered, `kernel32.dll` 157 of 165 uncovered, `gdi32.dll` 39 of 41 uncovered, `msvcr71.dll` 48 of 65 uncovered.
+- Ordinal imports are not named and are not counted here (for example, most of `MFC71.dll` in `TMNT.exe`).
+- The check is a presence test in the runtime sources, an upper bound on coverage. It says nothing about how a covered function behaves.
+- The framework's runtime targets macOS (Cocoa, Metal); none of it is an Android runtime.
