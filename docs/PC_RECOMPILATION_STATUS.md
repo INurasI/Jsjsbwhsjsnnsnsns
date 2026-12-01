@@ -716,3 +716,17 @@ Run `recomp_translate` (`[recomp-translate]`) on the installed `TMNTGame.exe` at
 - The compile check of the 2 functions and the table file passes (2 of 2).
 
 This is the expected result for a packed image: the code that a translator needs is not in the file in its original layout (see the `rr01`/`rr02` sections above). A static translator needs the unpacked image, and the one this repository's analysis produced is a heuristic reconstruction outside Git, not verified by execution. The counts are the measurement for the current input; they do not say that the game can be translated.
+
+### Survey of the game's own modules (CI, counts only)
+
+`docs/installed/recomp_survey.json` runs the same translator on the archive's game modules (not the redistributables, and not the copy-protection modules, which are not measured). Counts from the translator's own heuristic function discovery; compile counts are syntax-level only:
+
+| module | functions | from data pointers / entry and calls | imports referenced | unsupported kinds | C files compiled (ok/attempted) |
+|---|---|---|---|---|---|
+| `base.dll` | 2329 | 1217 / 1112 | 104 | `pop` 128, `push` 2 | 7 / 7 |
+| `DeviceMapper.exe` | 1526 | 663 / 863 | 254 | none | 5 / 5 |
+| `TMNT.exe` | 1353 | 748 / 605 | 497 | none | 5 / 5 |
+| `local.dll` | 41 | 15 / 26 | 24 | none | 2 / 2 |
+| `TMNTGame.exe` | 2 | 1 / 1 | 0 | `function too large` 1 and 8 others | 2 / 2 |
+
+The three modules with code are not packed in the way `TMNTGame.exe` is. What they call, and whether `TMNTGame.exe` loads any of them at run time, is not measured yet. The counts do not show that any of this runs correctly.
