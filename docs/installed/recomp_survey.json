@@ -7,6 +7,34 @@
   "modules": [
     {
       "bytes": 798720,
+      "code": {
+        "calls": {
+          "direct": 5928,
+          "named": {
+            "CreateFileA": 1,
+            "LoadLibraryA": 1
+          },
+          "other_indirect": 1865,
+          "through_import_slot": 1559
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 1,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
       "compile": {
         "attempted": 7,
         "failed": 0,
@@ -87,6 +115,31 @@
     },
     {
       "bytes": 339968,
+      "code": {
+        "calls": {
+          "direct": 381,
+          "named": {},
+          "other_indirect": 127,
+          "through_import_slot": 46
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 2,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
       "compile": {
         "attempted": 5,
         "failed": 0,
@@ -179,6 +232,33 @@
     },
     {
       "bytes": 274432,
+      "code": {
+        "calls": {
+          "direct": 51,
+          "named": {
+            "ExitProcess": 1
+          },
+          "other_indirect": 7,
+          "through_import_slot": 36
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 1,
+          "local.dll/utf16": 1,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 1,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
       "compile": {
         "attempted": 2,
         "failed": 0,
@@ -253,6 +333,43 @@
     },
     {
       "bytes": 585728,
+      "code": {
+        "calls": {
+          "direct": 1587,
+          "named": {
+            "?GetGeneralAlloc@Mem@ubi@@SAPAVAllocator@2@XZ": 5,
+            "?Malloc@Allocator@ubi@@QAEPAXI@Z": 3,
+            "CreateFileA": 2,
+            "CreateProcessA": 1,
+            "ExitProcess": 1,
+            "GetProcAddress": 1,
+            "LoadLibraryA": 2,
+            "ShellExecuteA": 1,
+            "WinExec": 1
+          },
+          "other_indirect": 870,
+          "through_import_slot": 939
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 1,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 2,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 7,
+          "tmntgame.exe/ascii": 1,
+          "tmntgame.exe/utf16": 6
+        },
+        "string_refs": {
+          "by_name": {
+            "local.dll/ascii": 1
+          },
+          "immediate_hits": 1
+        }
+      },
       "compile": {
         "attempted": 5,
         "failed": 0,
@@ -368,6 +485,31 @@
     },
     {
       "bytes": 7266304,
+      "code": {
+        "calls": {
+          "direct": 0,
+          "named": {},
+          "other_indirect": 1,
+          "through_import_slot": 0
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
       "compile": {
         "attempted": 2,
         "failed": 0,
