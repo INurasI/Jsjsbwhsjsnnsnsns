@@ -90,6 +90,22 @@
         "functions_declared": 2329,
         "tables_present": true
       },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 9,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 9,
+          "direct_calls": 13,
+          "direct_jumps": 36,
+          "indirect_calls": 4,
+          "indirect_jumps": 3,
+          "instructions": 239,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
       "source": {
         "bytes": 798720,
         "pe": {
@@ -212,6 +228,26 @@
         "functions_declared": 1526,
         "tables_present": true
       },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 126,
+        "named_calls": {
+          "ExitProcess": 2,
+          "GetProcAddress": 3,
+          "LoadLibraryA": 1
+        },
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 129,
+          "direct_calls": 387,
+          "direct_jumps": 887,
+          "indirect_calls": 51,
+          "indirect_jumps": 16,
+          "instructions": 6074,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
       "source": {
         "bytes": 339968,
         "pe": {
@@ -314,6 +350,22 @@
         "code_files": 1,
         "functions_declared": 41,
         "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 9,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 2,
+          "direct_calls": 13,
+          "direct_jumps": 31,
+          "indirect_calls": 4,
+          "indirect_jumps": 3,
+          "instructions": 196,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
       },
       "source": {
         "bytes": 274432,
@@ -469,6 +521,22 @@
         "functions_declared": 1353,
         "tables_present": true
       },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 12,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 9,
+          "direct_calls": 15,
+          "direct_jumps": 29,
+          "indirect_calls": 3,
+          "indirect_jumps": 6,
+          "instructions": 224,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
       "source": {
         "bytes": 585728,
         "pe": {
@@ -608,6 +676,22 @@
         "code_files": 1,
         "functions_declared": 2,
         "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 0,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 0,
+          "direct_calls": 0,
+          "direct_jumps": 37,
+          "indirect_calls": 5,
+          "indirect_jumps": 0,
+          "instructions": 188,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
       },
       "source": {
         "bytes": 7266304,
