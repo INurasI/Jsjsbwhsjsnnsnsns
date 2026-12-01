@@ -35,6 +35,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(out["imports"], {"from_runtime": 30, "distinct": 12, "between_modules": 5, "calls_direct": 7})
         self.assertEqual(out["exceptions"], {"cxx_tables": 3, "seh_tables": 1})
         self.assertEqual(out["error_lines"], 1)
+        self.assertEqual(out["error_categories"], {"unexpected instruction": 1})
         self.assertEqual(out["no_code_entries"], 1)
 
     def test_a_missing_line_gives_no_key(self):

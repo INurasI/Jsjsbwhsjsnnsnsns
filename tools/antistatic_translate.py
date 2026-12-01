@@ -27,7 +27,7 @@ DISCOVERY = re.compile(r"discovery: (\d+) functions, (\d+) instructions, (\d+) e
 GENERATED = re.compile(r"generated (\d+) functions, (\d+) lines in (\d+) files, (\d+) warnings")
 IMPORTS = re.compile(r"imports: (\d+) from the runtime \((\d+) distinct\), (\d+) between modules \((\d+) calls made direct\)")
 EXCEPTIONS = re.compile(r"exception tables: (\d+) C\+\+ \(FuncInfo\), (\d+) SEH scope tables")
-ERROR_LINE = re.compile(r"^\s*error in ")
+ERROR_LINE = re.compile(r"^\s*error in \S+ at \S+: (.*)$")
 NO_CODE = re.compile(r"no code at this entry")
 
 
@@ -54,7 +54,9 @@ def parse_log(text):
     m = EXCEPTIONS.search(text)
     if m:
         out["exceptions"] = dict(zip(("cxx_tables", "seh_tables"), map(int, m.groups())))
-    out["error_lines"] = sum(1 for line in text.splitlines() if ERROR_LINE.search(line))
+    errors = [m.group(1) for m in (ERROR_LINE.match(line) for line in text.splitlines()) if m]
+    out["error_lines"] = len(errors)
+    out["error_categories"] = dict(collections.Counter(category(e) for e in errors).most_common(MAX_CATEGORIES))
     out["no_code_entries"] = sum(1 for line in text.splitlines() if NO_CODE.search(line))
     return out
 
@@ -77,7 +79,34 @@ def warning_counts(path):
     return {"lines": len(lines), "by_category": top, "categories": len(cats)}
 
 
-def run_build(framework, game, cfg, work, python):
+COMPILE_FLAGS = ["-std=gnu11", "-O1", "-fno-strict-aliasing", "-frounding-math", "-w", "-DCPU_FAST_MEM",
+                 "-Iruntime/win32", "-Iruntime/cpu", "-Iruntime/rewrite"]
+
+
+def compile_gen(framework, gen_dir, cc, work):
+    """Compiles each generated C file to an object (no link: the runtime's other parts need SDL3 and the game's
+    libraries). Returns counts and error categories only."""
+    files = sorted(f for f in os.listdir(gen_dir) if f.endswith(".c"))
+    ok = 0
+    errors = collections.Counter()
+    obj_dir = os.path.join(work, "obj")
+    os.makedirs(obj_dir, exist_ok=True)
+    for f in files:
+        obj = os.path.join(obj_dir, os.path.splitext(f)[0] + ".o")
+        proc = subprocess.run([cc] + COMPILE_FLAGS + ["-I" + gen_dir, "-c", os.path.join(gen_dir, f), "-o", obj],
+                              capture_output=True, text=True, cwd=framework, timeout=1200)
+        if proc.returncode == 0:
+            ok += 1
+        for line in (proc.stderr or "").splitlines():
+            m = re.search(r"error: (.*)$", line)
+            if m:
+                errors[category(m.group(1))] += 1
+    shutil.rmtree(obj_dir, ignore_errors=True)
+    return {"files": len(files), "compiled": ok, "failed": len(files) - ok,
+            "error_categories": dict(errors.most_common(MAX_CATEGORIES))}
+
+
+def run_build(framework, game, cfg, work, python, cc=None):
     name = os.path.splitext(os.path.basename(cfg))[0]
     out_dir = os.path.join(work, name, "gen")
     os.makedirs(os.path.dirname(out_dir), exist_ok=True)
@@ -92,6 +121,8 @@ def run_build(framework, game, cfg, work, python):
     record.update(parse_log(log))
     record["warnings"] = warning_counts(os.path.join(out_dir, "warnings.txt"))
     record["rejected"] = {"lines": line_count(os.path.join(out_dir, "rejected.txt"))}
+    if cc and proc.returncode == 0:
+        record["compile"] = compile_gen(framework, out_dir, cc, work)
     return record
 
 
@@ -120,6 +151,7 @@ def main(argv):
     ap.add_argument("--work", required=True, help="scratch directory, removed at the end")
     ap.add_argument("--python", default=sys.executable, help="the interpreter with capstone and unicorn")
     ap.add_argument("--selftest", action="store_true", help="also run the toolkit's self-test")
+    ap.add_argument("--cc", default="", help="a C compiler: each generated file is compiled (not linked)")
     args = ap.parse_args(argv)
     # the translator runs with the toolkit's directory as its working directory: every path must be absolute
     args.framework, args.game, args.builds, args.out, args.work = (
@@ -135,7 +167,8 @@ def main(argv):
               "builds": []}
     try:
         for cfg in cfgs:
-            report["builds"].append(run_build(args.framework, args.game, cfg, args.work, args.python))
+            report["builds"].append(run_build(args.framework, args.game, cfg, args.work, args.python,
+                                              args.cc or None))
         if args.selftest:
             report["selftest"] = run_selftest(args.framework, args.python)
     finally:
