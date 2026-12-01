@@ -156,6 +156,42 @@ class TrapReferenceTest(unittest.TestCase):
         self.assertEqual(out["runs"]["by_length"]["1"], 4, out)
 
 
+class TrapAfterCallTest(unittest.TestCase):
+    def test_an_int3_right_after_a_call_is_classified_by_its_callee(self):
+        try:
+            import lief  # noqa: F401
+            import capstone  # noqa: F401
+        except ImportError:
+            self.skipTest("lief and capstone are needed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            data = bytearray(exe.read_bytes())
+            # the fixture's f1 at 0x401000 is: mov eax,42; call 0x401010 (E8 at 0x401005, 5 bytes); ret at 0x40100A.
+            # Replace that ret with int3, so the trap directly follows the call. f2 at 0x401010 has a ret.
+            data[0x40A] = 0xCC
+            exe.write_bytes(bytes(data))
+            gen = pathlib.Path(tmp) / "gen"
+            gen.mkdir()
+            (gen / "code_0000.c").write_text("\n".join([
+                "void F_401000(CPU *c) {",
+                "  mov(c); /*@401000*/",
+                "  call(c); /*@401005*/",
+                "  bad_insn(c, 0x40100Au, \"int3\"); return; /*@40100a*/",
+                "}",
+                "void F_401010(CPU *c) {",
+                "  add(c); /*@401010*/",
+                "  ret(c); /*@401012*/",
+                "}",
+            ]))
+            out = survey.trap_predecessors(str(gen), str(exe))
+        self.assertEqual(out["adjacent"], 1, out)
+        self.assertEqual(out["int3_after"]["after_call"]["internal_with_ret"], 1, out)
+        self.assertEqual(out["int3_after"]["after_call"]["internal_no_ret"], 0, out)
+
+
 class BadInsnCensusTest(unittest.TestCase):
     def test_trap_sites_are_counted_by_mnemonic(self):
         sys.path.insert(0, str(REPO / "tools"))

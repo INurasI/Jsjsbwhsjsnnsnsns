@@ -410,6 +410,7 @@ def classify_sites(path, sites):
 
 
 TAG = re.compile(r"/\*@([0-9a-fA-F]+)\*/")
+FUNC_NAME = re.compile(r"^void F_([0-9a-fA-F]+)\(CPU \*c\) \{", re.M)
 FUNC_START = re.compile(r"^void F_[0-9a-fA-F]+\(CPU \*c\) \{")
 
 
@@ -467,6 +468,13 @@ def trap_predecessors(gen, path):
 
     out = {"sites": 0, "adjacent": 0, "not_adjacent": 0, "table_run_at_site": 0, "function_start": 0,
            "by_predecessor": {}, "by_mnemonic": {}}
+    starts = set()
+    for name in sorted(os.listdir(gen)):
+        if name.startswith("code_") and name.endswith(".c"):
+            with open(os.path.join(gen, name), errors="replace") as f:
+                starts.update(int(m, 16) for m in FUNC_NAME.findall(f.read()))
+    starts = sorted(starts)
+    followers = []   # (trap address, address of the instruction it follows, class of that instruction)
     for name in sorted(os.listdir(gen)):
         if not (name.startswith("code_") and name.endswith(".c")):
             continue
@@ -488,6 +496,8 @@ def trap_predecessors(gen, path):
                         cls, size = _predecessor_class(raw, prev)
                         adjacent = prev + size == trap
                         out["adjacent" if adjacent else "not_adjacent"] += 1
+                        if adjacent and mnem == "int3":
+                            followers.append((trap, prev, cls))
                     out["by_predecessor"][cls] = out["by_predecessor"].get(cls, 0) + 1
                     bucket = out["by_mnemonic"].setdefault(mnem, {})
                     bucket[cls] = bucket.get(cls, 0) + 1
@@ -504,6 +514,75 @@ def trap_predecessors(gen, path):
                     prev = int(tag.group(1), 16)
     out["parsed"] = True
     out["by_predecessor"] = dict(sorted(out["by_predecessor"].items(), key=lambda kv: -kv[1]))
+    out["int3_after"] = _int3_followers(followers, raw, starts, code_ranges, binary, base)
+    return out
+
+
+def _int3_followers(followers, raw, starts, code_ranges, binary, base):
+    """What an int3 that directly follows a call or a conditional jump is. Counts only.
+
+    After a call: an import (the call goes through the import slot), a thunk (a jump through an import slot in .text),
+    an internal function whose body (up to the next function start) has no ret, or one that has a ret, or an indirect
+    call. After a conditional jump: the jump mnemonic."""
+    import bisect
+    import capstone as cs
+    md = cs.Cs(cs.CS_ARCH_X86, cs.CS_MODE_32)
+    iat = {}
+    for imp in binary.imports:
+        for entry in imp.entries:
+            if entry.name:
+                iat[base + entry.iat_address if entry.iat_address < base else entry.iat_address] = entry.name
+
+    def in_code(va):
+        return any(lo <= va < hi for lo, hi in code_ranges)
+
+    out = {"after_call": {"import": {}, "thunk": {}, "internal_no_ret": 0, "internal_with_ret": 0,
+                          "indirect": 0, "unknown": 0},
+           "after_jcc": {}}
+    for trap, prev, cls in followers:
+        blob = raw(prev, 15)
+        ins = next(md.disasm(blob, prev, 1), None) if blob else None
+        if ins is None:
+            out["after_call"]["unknown"] += 1
+            continue
+        if cls.startswith("call"):
+            ops = ins.op_str
+            if cls == "call_mem":
+                m = re.search(r"\[0x([0-9a-fA-F]+)\]", ops)
+                name = iat.get(int(m.group(1), 16)) if m else None
+                key = name or "?"
+                out["after_call"]["import"][key] = out["after_call"]["import"].get(key, 0) + 1
+            elif cls == "call_direct":
+                try:
+                    target = int(ops, 16)
+                except ValueError:
+                    out["after_call"]["unknown"] += 1
+                    continue
+                head = raw(target, 6)
+                if head[:2] == b"\xff\x25" and len(head) == 6:
+                    slot = struct.unpack("<I", head[2:6])[0]
+                    key = iat.get(slot, "?")
+                    out["after_call"]["thunk"][key] = out["after_call"]["thunk"].get(key, 0) + 1
+                else:
+                    k = bisect.bisect_right(starts, target)
+                    end = starts[k] if k < len(starts) else target + 0x4000
+                    end = min(end, target + 0x4000)
+                    body = raw(target, end - target)
+                    has_ret = any(i.mnemonic.startswith("ret") for i in md.disasm(body, target)) if body else None
+                    if has_ret is None:
+                        out["after_call"]["unknown"] += 1
+                    elif has_ret:
+                        out["after_call"]["internal_with_ret"] += 1
+                    else:
+                        out["after_call"]["internal_no_ret"] += 1
+            else:
+                out["after_call"]["indirect"] += 1
+        else:
+            key = ins.mnemonic
+            out["after_jcc"][key] = out["after_jcc"].get(key, 0) + 1
+    out["after_jcc"] = dict(sorted(out["after_jcc"].items(), key=lambda kv: -kv[1]))
+    out["after_call"]["import"] = dict(sorted(out["after_call"]["import"].items(), key=lambda kv: -kv[1]))
+    out["after_call"]["thunk"] = dict(sorted(out["after_call"]["thunk"].items(), key=lambda kv: -kv[1]))
     return out
 
 
@@ -704,8 +783,11 @@ def survey(args):
                     try:
                         entry["bad_insn"] = bad_insn_census(gen)
                         entry["bad_insn"]["bytes"] = classify_sites(exe, bad_insn_sites(gen))
-                        entry["bad_insn"]["predecessors"] = trap_predecessors(gen, exe)
-                        entry["bad_insn"]["references"] = trap_references(gen, exe)
+                        for key, measure in (("predecessors", trap_predecessors), ("references", trap_references)):
+                            try:
+                                entry["bad_insn"][key] = measure(gen, exe)
+                            except Exception as exc:
+                                entry["bad_insn"][key] = {"error": type(exc).__name__}
                         lname = os.path.splitext(base)[0].lower()
                         entry["build"] = build_objects(gen, args.framework, args.cc, args.ar,
                                                        os.path.join(args.objects_dir, lname), lname)
