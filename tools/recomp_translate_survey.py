@@ -72,6 +72,88 @@ def link_summary(path):
     return out
 
 
+LAUNCH_APIS = frozenset((
+    "CreateProcessA", "CreateProcessW", "WinExec", "ShellExecuteA", "ShellExecuteW", "LoadLibraryA", "LoadLibraryW",
+    "LoadLibraryExA", "LoadLibraryExW", "GetProcAddress", "ExitProcess", "CreateThread", "CreateFileA", "CreateFileW",
+))
+CODE_STRINGS = ("TMNTGame.exe", "TMNT.exe", "base.dll", "local.dll", "DeviceMapper.exe")
+EXECUTE = 0x20000000
+
+
+def call_summary(path):
+    """Calls and string references in the executable sections, by a linear disassembly.
+
+    Calls through an import slot are counted, and named only for the game's own modules and the launch APIs in
+    LAUNCH_APIS. String references count the instruction immediates that point at an occurrence of a game module
+    name (ASCII or UTF-16) in the file. Counts only: no addresses, bytes or instructions are kept.
+    """
+    import capstone
+    import lief
+    from capstone import x86
+    with open(path, "rb") as f:
+        data = f.read()
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return {"parsed": False}
+    base = binary.optional_header.imagebase
+    slots = {}
+    for imp in binary.imports:
+        for e in imp.entries:
+            if e.name:
+                slots[base + e.iat_address] = (e.name, imp.name.lower())
+    sections = list(binary.sections)
+    # file offset -> VA for every byte of a section's raw data
+    def va_of(offset):
+        for sec in sections:
+            if sec.offset <= offset < sec.offset + sec.size:
+                return base + sec.virtual_address + (offset - sec.offset)
+        return None
+    targets = {}
+    for name in CODE_STRINGS:
+        for enc, label in ((name.encode("ascii"), "ascii"), (name.encode("utf-16le"), "utf16")):
+            start = 0
+            while True:
+                pos = data.find(enc, start)
+                if pos < 0:
+                    break
+                va = va_of(pos)
+                if va is not None:
+                    targets.setdefault(va, set()).add((name, label))
+                start = pos + 1
+    calls = {"through_import_slot": 0, "named": {}, "other_indirect": 0, "direct": 0}
+    refs = {"immediate_hits": 0, "by_name": {}}
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+    md.detail = True
+    for sec in sections:
+        if not (sec.characteristics & EXECUTE) or sec.size == 0:
+            continue
+        code = data[sec.offset:sec.offset + sec.size]
+        for ins in md.disasm(code, base + sec.virtual_address):
+            if ins.mnemonic == "call":
+                for op in ins.operands:
+                    if op.type == x86.X86_OP_MEM and op.mem.base == 0 and op.mem.index == 0:
+                        slot = slots.get(op.mem.disp)
+                        if slot is None:
+                            calls["other_indirect"] += 1
+                        else:
+                            calls["through_import_slot"] += 1
+                            if slot[1] in GAME_MODULES or slot[0] in LAUNCH_APIS:
+                                calls["named"][slot[0]] = calls["named"].get(slot[0], 0) + 1
+                    elif op.type == x86.X86_OP_IMM:
+                        calls["direct"] += 1
+                    else:
+                        calls["other_indirect"] += 1
+            for op in ins.operands:
+                if op.type == x86.X86_OP_IMM and op.imm in targets:
+                    refs["immediate_hits"] += 1
+                    for name, label in targets[op.imm]:
+                        key = "%s/%s" % (name.lower(), label)
+                        refs["by_name"][key] = refs["by_name"].get(key, 0) + 1
+    occurrences = {"%s/%s" % (n.lower(), lab): sum(1 for v in targets.values() if (n, lab) in v)
+                   for n in CODE_STRINGS for lab in ("ascii", "utf16")}
+    return {"parsed": True, "calls": calls, "string_refs": refs, "string_occurrences_mapped": occurrences}
+
+
 def survey(args):
     with zipfile.ZipFile(args.archive) as z:
         infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
@@ -104,6 +186,10 @@ def survey(args):
                     entry["links"] = link_summary(exe)
                 except Exception as exc:  # recorded by type; the other modules still run
                     entry["links"] = {"error": type(exc).__name__}
+                try:
+                    entry["code"] = call_summary(exe)
+                except Exception as exc:
+                    entry["code"] = {"error": type(exc).__name__}
                 for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]

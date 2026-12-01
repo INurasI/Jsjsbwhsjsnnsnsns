@@ -54,6 +54,47 @@ class LinkSummaryTest(unittest.TestCase):
         self.assertEqual(summary["string_hits"]["base.dll"], 1)
         self.assertNotIn("error", summary)
 
+    def test_code_refs_to_module_names_and_calls_are_counted(self):
+        try:
+            import lief  # noqa: F401
+        except ImportError:
+            self.skipTest("lief is not installed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            data = bytearray(exe.read_bytes())
+            # .text starts at file offset 0x400 (RVA 0x1000, image base 0x400000). The name goes at code offset
+            # 0x100, and a push imm32 of its address at code offset 0x13, where the linear sweep starts an instruction.
+            name_va = 0x400000 + 0x1000 + 0x100
+            data[0x400 + 0x100:0x400 + 0x100 + 10] = b"base.dll\0\0"
+            data[0x400 + 0x13:0x400 + 0x18] = bytes([0x68]) + name_va.to_bytes(4, "little")
+            exe.write_bytes(bytes(data))
+            code = survey.call_summary(str(exe))
+        self.assertTrue(code["parsed"])
+        self.assertEqual(code["string_refs"]["immediate_hits"], 1, code)
+        self.assertEqual(code["string_refs"]["by_name"], {"base.dll/ascii": 1}, code)
+        self.assertEqual(code["string_occurrences_mapped"]["base.dll/ascii"], 1, code)
+        self.assertEqual(code["calls"]["through_import_slot"], 0)
+
+    def test_import_slot_calls_are_named_for_launch_apis(self):
+        try:
+            import lief  # noqa: F401
+        except ImportError:
+            self.skipTest("lief is not installed")
+        import glob
+        samples = glob.glob(os.path.join(os.path.dirname(os.__file__), "..", "site-packages", "setuptools",
+                                         "cli-32.exe"))
+        samples += glob.glob(os.path.join(sys.prefix, "lib", "python*", "site-packages", "setuptools", "cli-32.exe"))
+        if not samples:
+            self.skipTest("no sample PE32 with imports in this interpreter")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        code = survey.call_summary(samples[0])
+        self.assertGreater(code["calls"]["through_import_slot"], 100)
+        self.assertIn("CreateProcessA", code["calls"]["named"])
+
 
 @unittest.skipUnless(FRAMEWORK and os.path.isfile(os.path.join(FRAMEWORK, "win32", "tools", "recomp_w32.py")),
                      "set RECOMP_FRAMEWORK to a Recomp-Framework checkout to run the survey")
