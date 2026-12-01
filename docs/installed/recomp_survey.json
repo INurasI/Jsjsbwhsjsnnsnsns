@@ -19,6 +19,7 @@
         "translator": "win32/tools/recomp_w32.py"
       },
       "links": {
+        "exports": 2077,
         "imports": {
           "by_library": {
             "kernel32.dll": {
@@ -34,6 +35,7 @@
               "entries": 2
             }
           },
+          "game_module_import_names": {},
           "game_modules_imported": [],
           "libraries": 4
         },
@@ -97,6 +99,7 @@
         "translator": "win32/tools/recomp_w32.py"
       },
       "links": {
+        "exports": 0,
         "imports": {
           "by_library": {
             "advapi32.dll": {
@@ -127,6 +130,7 @@
               "entries": 3
             }
           },
+          "game_module_import_names": {},
           "game_modules_imported": [],
           "libraries": 9
         },
@@ -187,6 +191,7 @@
         "translator": "win32/tools/recomp_w32.py"
       },
       "links": {
+        "exports": 1,
         "imports": {
           "by_library": {
             "kernel32.dll": {
@@ -199,6 +204,7 @@
               "entries": 2
             }
           },
+          "game_module_import_names": {},
           "game_modules_imported": [],
           "libraries": 3
         },
@@ -259,6 +265,7 @@
         "translator": "win32/tools/recomp_w32.py"
       },
       "links": {
+        "exports": 8,
         "imports": {
           "by_library": {
             "advapi32.dll": {
@@ -303,6 +310,13 @@
             "user32.dll": {
               "entries": 50
             }
+          },
+          "game_module_import_names": {
+            "base.dll": [
+              "?GetGeneralAlloc@Mem@ubi@@SAPAVAllocator@2@XZ",
+              "?Identity@Matrix44@ubi@@2V12@B",
+              "?Malloc@Allocator@ubi@@QAEPAXI@Z"
+            ]
           },
           "game_modules_imported": [
             "base.dll"
@@ -366,6 +380,7 @@
         "translator": "win32/tools/recomp_w32.py"
       },
       "links": {
+        "exports": 0,
         "imports": {
           "by_library": {
             "advapi32.dll": {
@@ -417,6 +432,7 @@
               "entries": 1
             }
           },
+          "game_module_import_names": {},
           "game_modules_imported": [],
           "libraries": 16
         },
