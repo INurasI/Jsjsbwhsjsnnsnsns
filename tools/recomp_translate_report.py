@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run the Recomp-Framework static translator on one PE image and write a counts-only report.
 
-The translator (Recomp-Framework `tools/recomp64.py`, a third-party MIT tool) turns each guest function of a
-Win64 executable into C. The C is generated from the game's own code, so it is a derived work: this script
+The translator is Recomp-Framework's (a third-party MIT tool), chosen by the image's machine type: `win32/tools/
+recomp_w32.py` for an i386 PE32 executable (the game's own format) and `tools/recomp64.py` for an x86-64 PE32+ image.
+It turns each guest function into C. The C is generated from the game's own code, so it is a derived work: this script
 writes it to a scratch directory, optionally compiles it to arm64 objects to prove that it is valid C, and then
 deletes the scratch directory. Only counts, hashes and instruction mnemonics reach the report. No path, byte,
 disassembly line, C source or error message is written, so the report can be committed without publishing any
@@ -49,14 +50,34 @@ def pe_summary(path):
     return {"machine": hex(machine), "sections": sections}
 
 
+TRANSLATORS = {
+    0x14C: os.path.join("win32", "tools", "recomp_w32.py"),   # i386 PE32
+    0x8664: os.path.join("tools", "recomp64.py"),              # x86-64 PE32+
+}
+
+
+def translator_for(machine):
+    return TRANSLATORS.get(machine)
+
+
 def parse_translator_output(text):
-    """Pull the counters out of the translator's printed summary. Unknown lines are ignored."""
+    """Pull the counters out of the translator's printed summary. Unknown lines are ignored.
+
+    Both translators print a "functions:" line; recomp64 splits it into .pdata and extra functions, recomp_w32
+    into functions found from data pointers and from the entry point, calls and immediates. Its imports line is
+    "N of M imports referenced"; only N (referenced) is kept.
+    """
     out = {"functions": None, "pdata_functions": None, "extra_functions": None, "imports_referenced": None,
            "unsupported": {}, "dropped_mid_instruction_starts": 0, "native": None}
     m = re.search(r"^functions: (\d+) \(pdata (\d+), extra (\d+)\)", text, re.M)
     if m:
         out["functions"], out["pdata_functions"], out["extra_functions"] = map(int, m.groups())
-    m = re.search(r"^translated (\d+) functions \((\d+) native\), (\d+) imports referenced", text, re.M)
+    m = re.search(r"^functions: (\d+) \(from data pointers (\d+), entry/calls/immediates (\d+)\)", text, re.M)
+    if m:
+        out["functions"] = int(m.group(1))
+        out["data_pointer_functions"] = int(m.group(2))
+        out["entry_and_call_functions"] = int(m.group(3))
+    m = re.search(r"^translated (\d+) functions \((\d+) native\), (\d+)(?: of \d+)? imports referenced", text, re.M)
     if m:
         out["functions"] = int(m.group(1))
         out["native"] = int(m.group(2))
@@ -74,8 +95,8 @@ def parse_translator_output(text):
     return out
 
 
-def run_translator(framework, exe, gen, jobs, python):
-    script = os.path.join(framework, "tools", "recomp64.py")
+def run_translator(framework, exe, gen, jobs, python, script):
+    script = os.path.join(framework, script)
     proc = subprocess.run([python, script, exe, gen, "--jobs", str(jobs)],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     # stderr can carry a traceback with addresses and source lines; only the exception class name is kept.
@@ -95,8 +116,12 @@ def compile_units(gen, framework, cc_cmd):
     failed = 0
     for name in units:
         obj = os.path.join(obj_dir, name[:-2] + ".o")
-        cmd = shlex.split(cc_cmd) + ["-c", "-o", obj, "-I", gen, "-I", os.path.join(framework, "runtime"),
-                                     "-Wno-unused-label", os.path.join(gen, name)]
+        includes = []
+        for sub in ("runtime", os.path.join("win32", "runtime")):
+            if os.path.isdir(os.path.join(framework, sub)):
+                includes += ["-I", os.path.join(framework, sub)]
+        cmd = shlex.split(cc_cmd) + ["-c", "-o", obj, "-I", gen] + includes + \
+            ["-Wno-unused-label", os.path.join(gen, name)]
         try:
             proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   timeout=COMPILE_TIMEOUT)
@@ -129,8 +154,12 @@ def gen_stats(gen):
 def build_report(args):
     if not os.path.isfile(args.exe):
         raise SystemExit("exe not found")
-    if not os.path.isfile(os.path.join(args.framework, "tools", "recomp64.py")):
-        raise SystemExit("framework checkout has no tools/recomp64.py")
+    source_pe = pe_summary(args.exe)
+    script = translator_for(int(source_pe["machine"], 16)) if source_pe else None
+    if script is None:
+        raise SystemExit("not an i386 PE32 or x86-64 PE32+ image")
+    if not os.path.isfile(os.path.join(args.framework, script)):
+        raise SystemExit("framework checkout has no %s" % script.replace(os.sep, "/"))
     h = hashlib.sha256()
     size = 0
     with open(args.exe, "rb") as f:
@@ -141,15 +170,15 @@ def build_report(args):
         "tool": "recomp_translate_report",
         "schema": SCHEMA,
         "framework": {"name": "Recomp-Framework", "commit": args.framework_commit or "unknown",
-                      "license": "MIT", "translator": "tools/recomp64.py"},
-        "source": {"sha256": h.hexdigest(), "bytes": size, "pe": pe_summary(args.exe)},
+                      "license": "MIT", "translator": script.replace(os.sep, "/")},
+        "source": {"sha256": h.hexdigest(), "bytes": size, "pe": source_pe},
         "note": "counts only; the generated C is derived from the game and is deleted after this report",
     }
     work = args.work or tempfile.mkdtemp(prefix="recomp-work-")
     gen = os.path.join(work, "gen")
     shutil.rmtree(gen, ignore_errors=True)
     try:
-        rc, stdout, error_kind = run_translator(args.framework, args.exe, gen, args.jobs, args.python)
+        rc, stdout, error_kind = run_translator(args.framework, args.exe, gen, args.jobs, args.python, script)
         parsed = parse_translator_output(stdout)
         report["translator"] = {"exit_status": rc, "error_kind": error_kind, **parsed}
         if rc == 0 and os.path.isdir(gen):
@@ -182,6 +211,16 @@ def self_test():
     assert p["native"] == 0 and p["imports_referenced"] == 0, p
     assert p["unsupported"] == {"vpsadbw": 3, "fld": 1}, p
     assert p["dropped_mid_instruction_starts"] == 4, p
+    w32 = parse_translator_output("weak starts (boundary only by a preceding ret/jmp): 0\n"
+                                  "functions: 5 (from data pointers 2, entry/calls/immediates 3)\n"
+                                  "  1/1 files\n"
+                                  "translated 5 functions (1 native), 7 of 9 imports referenced\n"
+                                  "UNSUPPORTED: {}\n")
+    assert w32["functions"] == 5 and w32["data_pointer_functions"] == 2 and w32["entry_and_call_functions"] == 3, w32
+    assert w32["native"] == 1 and w32["imports_referenced"] == 7 and w32["unsupported"] == {}, w32
+    assert translator_for(0x14C) == os.path.join("win32", "tools", "recomp_w32.py"), translator_for(0x14C)
+    assert translator_for(0x8664) == os.path.join("tools", "recomp64.py"), translator_for(0x8664)
+    assert translator_for(0x1C4) is None
     empty = parse_translator_output("nothing useful\n")
     assert empty["functions"] is None and empty["unsupported"] == {}, empty
     bad = parse_translator_output("UNSUPPORTED: {not python}\n")
