@@ -45,6 +45,25 @@
             "jmp_direct": 133
           },
           "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 1,
+              "internal_with_ret": 0,
+              "thunk": {
+                "?terminate@@YAXXZ": 1,
+                "_CxxThrowException": 25
+              },
+              "unknown": 0
+            },
+            "after_jcc": {
+              "jb": 1,
+              "je": 4,
+              "jmp": 2,
+              "jne": 7
+            }
+          },
           "not_adjacent": 131,
           "parsed": true,
           "sites": 172,
@@ -263,6 +282,17 @@
             "function_start": 2
           },
           "function_start": 2,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 10,
+              "internal_with_ret": 15,
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
           "not_adjacent": 0,
           "parsed": true,
           "sites": 27,
@@ -478,6 +508,19 @@
             "call_mem": 1
           },
           "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {
+                "RaiseException": 1
+              },
+              "indirect": 0,
+              "internal_no_ret": 0,
+              "internal_with_ret": 0,
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
           "not_adjacent": 0,
           "parsed": true,
           "sites": 1,
@@ -675,6 +718,23 @@
             "call_mem": 1
           },
           "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {
+                "RaiseException": 1
+              },
+              "indirect": 0,
+              "internal_no_ret": 1,
+              "internal_with_ret": 0,
+              "thunk": {
+                "?": 3,
+                "?terminate@@YAXXZ": 1,
+                "_CxxThrowException": 2
+              },
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
           "not_adjacent": 0,
           "parsed": true,
           "sites": 8,
@@ -953,6 +1013,17 @@
             "other": 5
           },
           "function_start": 1,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 0,
+              "internal_with_ret": 0,
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
           "not_adjacent": 5,
           "parsed": true,
           "sites": 8,
