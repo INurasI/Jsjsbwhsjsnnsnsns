@@ -1384,7 +1384,8 @@ jobs:
             --archive "$RUNNER_TEMP/installed/game-archive" --framework "$RUNNER_TEMP/recomp" \
             --framework-commit "$FW_COMMIT" --out docs/installed/recomp_survey.json \
             --work "$RUNNER_TEMP/work" --jobs "$(nproc)" --python "$RUNNER_TEMP/venv/bin/python" \
-            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu"
+            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu" \
+            --ar "$RUNNER_TEMP/venv/bin/python -m ziglang ar" --objects-dir "$RUNNER_TEMP/objects"
           test -f docs/installed/recomp_survey.json
           {
             echo '### Recomp-Framework translation of the installed PC copy (counts only)'
@@ -1410,4 +1411,4 @@ jobs:
           fi
       - name: Remove everything derived from the game
         if: always()
-        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed"
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed" "$RUNNER_TEMP/objects"

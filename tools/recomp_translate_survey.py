@@ -16,7 +16,10 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -25,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recomp_translate_report as report_tool  # noqa: E402
 
 SCHEMA = 1
+COMPILE_TIMEOUT = 600
 # The game's own modules, by lower-case base name. Anything else in the archive is out of scope.
 GAME_MODULES = ("tmntgame.exe", "tmnt.exe", "devicemapper.exe", "base.dll", "local.dll")
 
@@ -329,6 +333,61 @@ def runtime_gap(pairs, identifiers):
             "by_library": dict(sorted(by_lib.items()))}
 
 
+BAD_INSN = re.compile(r'bad_insn\(c, 0x[0-9a-fA-F]+u, "([^"]*)"\)')
+
+
+def bad_insn_census(gen):
+    """Places where the translator emitted a runtime trap instead of code, by instruction mnemonic.
+
+    The translator does not stop on an instruction it cannot translate: it writes a call that traps when reached.
+    Those sites are the part of a module that is not translated. Counts only."""
+    sites = 0
+    kinds = {}
+    for name in os.listdir(gen):
+        if not (name.startswith("code_") and name.endswith(".c")):
+            continue
+        with open(os.path.join(gen, name), errors="replace") as f:
+            for text in BAD_INSN.findall(f.read()):
+                sites += 1
+                mnemonic = text.split(" ", 1)[0] or "?"
+                kinds[mnemonic] = kinds.get(mnemonic, 0) + 1
+    return {"sites": sites, "by_mnemonic": dict(sorted(kinds.items(), key=lambda kv: -kv[1]))}
+
+
+def build_objects(gen, framework, cc_cmd, ar_cmd, outdir, name):
+    """Compile every generated unit to an arm64 object and pack them into one static library in outdir.
+
+    The library and the objects are derived from the game: they stay in the runner's scratch directory and are
+    deleted by the job's last step. Only counts and sizes are returned."""
+    os.makedirs(outdir, exist_ok=True)
+    units = sorted(f for f in os.listdir(gen) if f.endswith(".c"))
+    includes = []
+    for sub in ("runtime", os.path.join("win32", "runtime")):
+        if os.path.isdir(os.path.join(framework, sub)):
+            includes += ["-I", os.path.join(framework, sub)]
+    objs = []
+    failed = []
+    for unit in units:
+        obj = os.path.join(outdir, unit[:-2] + ".o")
+        cmd = shlex.split(cc_cmd) + ["-c", "-o", obj, "-I", gen] + includes + ["-Wno-unused-label",
+                                                                              os.path.join(gen, unit)]
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=COMPILE_TIMEOUT)
+            ok = proc.returncode == 0 and os.path.exists(obj)
+        except subprocess.TimeoutExpired:
+            ok = False
+        if ok:
+            objs.append(obj)
+        else:
+            failed.append(unit)
+    lib = os.path.join(outdir, "libtmnt_%s.a" % name)
+    if objs:
+        subprocess.run(shlex.split(ar_cmd) + ["rcs", lib] + objs, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=COMPILE_TIMEOUT)
+    return {"units": len(units), "objects_ok": len(objs), "units_failed": len(failed),
+            "library_bytes": os.path.getsize(lib) if os.path.exists(lib) else 0}
+
+
 def survey(args):
     with zipfile.ZipFile(args.archive) as z:
         infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
@@ -347,10 +406,12 @@ def survey(args):
                 exe = os.path.join(work_root, "module_%d.bin" % n)
                 with z.open(infos[name]) as src, open(exe, "wb") as dst:
                     shutil.copyfileobj(src, dst)
+                build = bool(args.objects_dir)
+                work_n = os.path.join(work_root, "work_%d" % n)
                 ns = argparse.Namespace(
                     framework=args.framework, framework_commit=args.framework_commit, exe=exe,
-                    out=os.path.join(work_root, "report_%d.json" % n), work=os.path.join(work_root, "work_%d" % n),
-                    jobs=args.jobs, cc=args.cc, keep_work=True, python=args.python)
+                    out=os.path.join(work_root, "report_%d.json" % n), work=work_n,
+                    jobs=args.jobs, cc=("" if build else args.cc), keep_work=True, python=args.python)
                 try:
                     rep = report_tool.build_report(ns)
                 except SystemExit as exc:
@@ -375,6 +436,15 @@ def survey(args):
                     entry["reach"] = reach_summary(exe)
                 except Exception as exc:
                     entry["reach"] = {"error": type(exc).__name__}
+                if build and rep.get("output"):
+                    gen = os.path.join(work_n, "gen")
+                    try:
+                        entry["bad_insn"] = bad_insn_census(gen)
+                        lname = os.path.splitext(base)[0].lower()
+                        entry["build"] = build_objects(gen, args.framework, args.cc, args.ar,
+                                                       os.path.join(args.objects_dir, lname), lname)
+                    except Exception as exc:
+                        entry["build"] = {"error": type(exc).__name__}
                 for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]
@@ -439,7 +509,12 @@ def main(argv):
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--cc", default="")
     ap.add_argument("--python", default=sys.executable)
-    return survey(ap.parse_args(argv[1:]))
+    ap.add_argument("--objects-dir", default="", help="keep arm64 objects and one static library per module here")
+    ap.add_argument("--ar", default="", help="archiver command, e.g. 'python3 -m ziglang ar'")
+    args = ap.parse_args(argv[1:])
+    if args.objects_dir and not (args.cc and args.ar):
+        ap.error("--objects-dir needs --cc and --ar")
+    return survey(args)
 
 
 if __name__ == "__main__":

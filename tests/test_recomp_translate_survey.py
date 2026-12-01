@@ -32,6 +32,25 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("self-test ok", proc.stdout)
 
 
+class BadInsnCensusTest(unittest.TestCase):
+    def test_trap_sites_are_counted_by_mnemonic(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        line = 'bad_insn(c, 0x%xu, "%s %s"); return; /* %s */'
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = pathlib.Path(tmp)
+            (gen / "code_0000.c").write_text("\n".join([
+                line % (0x401000, "pop", "ds", "pop ds"),
+                line % (0x401004, "pop", "es", "pop es"),
+                line % (0x401008, "push", "fs", "push fs"),
+                "void F_1(CPU *c) { /* no trap here */ }",
+            ]))
+            (gen / "funcs.h").write_text(line % (1, "pop", "ds", "pop ds"))  # not a code unit: not counted
+            census = survey.bad_insn_census(str(gen))
+        self.assertEqual(census["sites"], 3)
+        self.assertEqual(census["by_mnemonic"], {"pop": 2, "push": 1})
+
+
 class RuntimeGapTest(unittest.TestCase):
     def test_counts_plain_and_mangled_names_against_runtime_identifiers(self):
         sys.path.insert(0, str(REPO / "tools"))
