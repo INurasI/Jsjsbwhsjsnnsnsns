@@ -18,6 +18,39 @@
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
       },
+      "links": {
+        "imports": {
+          "by_library": {
+            "kernel32.dll": {
+              "entries": 56
+            },
+            "msvcp71.dll": {
+              "entries": 92
+            },
+            "msvcr71.dll": {
+              "entries": 35
+            },
+            "user32.dll": {
+              "entries": 2
+            }
+          },
+          "game_modules_imported": [],
+          "libraries": 4
+        },
+        "loader_name_hits": {
+          "getprocaddress": 0,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 1,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
       "module": "base.dll",
       "output": {
         "code_bytes": 7988415,
@@ -63,6 +96,54 @@
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
       },
+      "links": {
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 9
+            },
+            "comctl32.dll": {
+              "entries": 4
+            },
+            "dinput8.dll": {
+              "entries": 1
+            },
+            "gdi32.dll": {
+              "entries": 29
+            },
+            "kernel32.dll": {
+              "entries": 113
+            },
+            "oleaut32.dll": {
+              "entries": 4
+            },
+            "shlwapi.dll": {
+              "entries": 2
+            },
+            "user32.dll": {
+              "entries": 112
+            },
+            "winspool.drv": {
+              "entries": 3
+            }
+          },
+          "game_modules_imported": [],
+          "libraries": 9
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
       "module": "DeviceMapper.exe",
       "output": {
         "code_bytes": 5362285,
@@ -104,6 +185,36 @@
         "license": "MIT",
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
+      },
+      "links": {
+        "imports": {
+          "by_library": {
+            "kernel32.dll": {
+              "entries": 17
+            },
+            "msvcr71.dll": {
+              "entries": 12
+            },
+            "user32.dll": {
+              "entries": 2
+            }
+          },
+          "game_modules_imported": [],
+          "libraries": 3
+        },
+        "loader_name_hits": {
+          "getprocaddress": 0,
+          "loadlibrarya": 0,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 1,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
       },
       "module": "local.dll",
       "output": {
@@ -147,6 +258,71 @@
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
       },
+      "links": {
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 5
+            },
+            "base.dll": {
+              "entries": 3
+            },
+            "comctl32.dll": {
+              "entries": 2
+            },
+            "comdlg32.dll": {
+              "entries": 1
+            },
+            "detectionapi.dll": {
+              "entries": 13
+            },
+            "gdi32.dll": {
+              "entries": 20
+            },
+            "kernel32.dll": {
+              "entries": 72
+            },
+            "mfc71.dll": {
+              "entries": 289
+            },
+            "msvcp71.dll": {
+              "entries": 91
+            },
+            "msvcr71.dll": {
+              "entries": 53
+            },
+            "oleaut32.dll": {
+              "entries": 1
+            },
+            "shell32.dll": {
+              "entries": 2
+            },
+            "shlwapi.dll": {
+              "entries": 1
+            },
+            "user32.dll": {
+              "entries": 50
+            }
+          },
+          "game_modules_imported": [
+            "base.dll"
+          ],
+          "libraries": 14
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 1,
+          "devicemapper.exe": 0,
+          "local.dll": 2,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 1
+        }
+      },
       "module": "TMNT.exe",
       "output": {
         "code_bytes": 2769611,
@@ -188,6 +364,75 @@
         "license": "MIT",
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
+      },
+      "links": {
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 1
+            },
+            "binkw32.dll": {
+              "entries": 1
+            },
+            "d3d9.dll": {
+              "entries": 1
+            },
+            "d3dx9_32.dll": {
+              "entries": 1
+            },
+            "dinput8.dll": {
+              "entries": 1
+            },
+            "dsound.dll": {
+              "entries": 1
+            },
+            "eax.dll": {
+              "entries": 1
+            },
+            "gdi32.dll": {
+              "entries": 1
+            },
+            "kernel32.dll": {
+              "entries": 4
+            },
+            "ole32.dll": {
+              "entries": 1
+            },
+            "oleaut32.dll": {
+              "entries": 1
+            },
+            "shell32.dll": {
+              "entries": 1
+            },
+            "user32.dll": {
+              "entries": 1
+            },
+            "winmm.dll": {
+              "entries": 1
+            },
+            "ws2_32.dll": {
+              "entries": 1
+            },
+            "xinput1_3.dll": {
+              "entries": 1
+            }
+          },
+          "game_modules_imported": [],
+          "libraries": 16
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
       },
       "module": "TMNTGame.exe",
       "output": {
