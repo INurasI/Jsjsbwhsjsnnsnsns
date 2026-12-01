@@ -737,3 +737,10 @@ The three modules with code are not packed in the way `TMNTGame.exe` is. What th
 - `base.dll` exports 2077 functions, `TMNT.exe` 8, `local.dll` 1, `DeviceMapper.exe` 0, `TMNTGame.exe` 0.
 - `TMNTGame.exe` imports 16 libraries, one entry each for most of them (Direct3D 9, DirectSound, DirectInput, XInput, Bink, EAX, Winsock, and others), and no game module. Its byte image contains no game module name, and it has `LoadLibraryA` and `GetProcAddress` names. How it reaches `base.dll`, if it does, is not visible statically.
 - `TMNT.exe` names `TMNTGame.exe` in its bytes once, so it may start the packed executable. Not verified.
+
+### What the launcher does (CI, linear disassembly, counts only)
+
+- `TMNT.exe`: 939 calls through import slots, of which 8 are into `base.dll` (the `ubi` allocator and matrix functions); named launch calls: `CreateProcessA` 1, `WinExec` 1, `ShellExecuteA` 1, `LoadLibraryA` 2, `GetProcAddress` 1, `CreateFileA` 2.
+- `TMNT.exe` refers to `local.dll` once from code (an immediate operand next to a `LoadLibraryA` call). It holds the text `TMNTGame.exe` (ASCII once, UTF-16 six times), but **no instruction operand points at that text**. How it starts `TMNTGame.exe` is not established by this measurement: the name may be built in pieces or read from data this sweep does not decode.
+- `base.dll`: one reference to its own name, no code references to other game modules.
+- `TMNTGame.exe`: one indirect call, no named calls and no game-module references in its code sections (its packed body is not decoded).
