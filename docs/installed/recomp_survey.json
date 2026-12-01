@@ -48,6 +48,26 @@
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
       },
+      "link": {
+        "gen": {
+          "attempted": 7,
+          "ok": 7
+        },
+        "link": {
+          "binary_bytes": 15937288,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
       "links": {
         "exports": 2077,
         "imports": {
@@ -170,6 +190,26 @@
         "license": "MIT",
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 5,
+          "ok": 5
+        },
+        "link": {
+          "binary_bytes": 12733056,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
       },
       "links": {
         "exports": 0,
@@ -312,6 +352,26 @@
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
       },
+      "link": {
+        "gen": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "link": {
+          "binary_bytes": 826984,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
       "links": {
         "exports": 1,
         "imports": {
@@ -440,6 +500,26 @@
         "license": "MIT",
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 5,
+          "ok": 5
+        },
+        "link": {
+          "binary_bytes": 6609672,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
       },
       "links": {
         "exports": 8,
@@ -598,6 +678,26 @@
         "license": "MIT",
         "name": "Recomp-Framework",
         "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "link": {
+          "binary_bytes": 640952,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
       },
       "links": {
         "exports": 0,
