@@ -37,6 +37,50 @@
       "rejected": {
         "lines": 32
       },
+      "runtime_coverage": {
+        "by_name_in_runtime": 264,
+        "dlls": {
+          "ADVAPI32": {
+            "by_name_in_runtime": 8,
+            "imports": 9
+          },
+          "COMCTL32": {
+            "by_name_in_runtime": 1,
+            "imports": 4
+          },
+          "DINPUT8": {
+            "by_name_in_runtime": 1,
+            "imports": 1
+          },
+          "GDI32": {
+            "by_name_in_runtime": 26,
+            "imports": 29
+          },
+          "KERNEL32": {
+            "by_name_in_runtime": 111,
+            "imports": 113
+          },
+          "OLEAUT32": {
+            "by_name_in_runtime": 0,
+            "imports": 4
+          },
+          "SHLWAPI": {
+            "by_name_in_runtime": 2,
+            "imports": 2
+          },
+          "USER32": {
+            "by_name_in_runtime": 112,
+            "imports": 112
+          },
+          "WINSPOOL": {
+            "by_name_in_runtime": 3,
+            "imports": 3
+          }
+        },
+        "imports": 277,
+        "not_in_runtime": 8,
+        "ordinal": 5
+      },
       "warnings": {
         "by_category": {},
         "categories": 0,
@@ -81,6 +125,66 @@
       "no_code_entries": 0,
       "rejected": {
         "lines": 9
+      },
+      "runtime_coverage": {
+        "by_name_in_runtime": 190,
+        "dlls": {
+          "ADVAPI32": {
+            "by_name_in_runtime": 3,
+            "imports": 5
+          },
+          "COMCTL32": {
+            "by_name_in_runtime": 0,
+            "imports": 2
+          },
+          "COMDLG32": {
+            "by_name_in_runtime": 1,
+            "imports": 1
+          },
+          "DETECTIONAPI": {
+            "by_name_in_runtime": 0,
+            "imports": 13
+          },
+          "GDI32": {
+            "by_name_in_runtime": 17,
+            "imports": 20
+          },
+          "KERNEL32": {
+            "by_name_in_runtime": 99,
+            "imports": 105
+          },
+          "MFC71": {
+            "by_name_in_runtime": 0,
+            "imports": 289
+          },
+          "MSVCP71": {
+            "by_name_in_runtime": 0,
+            "imports": 129
+          },
+          "MSVCR71": {
+            "by_name_in_runtime": 20,
+            "imports": 65
+          },
+          "OLEAUT32": {
+            "by_name_in_runtime": 0,
+            "imports": 1
+          },
+          "SHELL32": {
+            "by_name_in_runtime": 1,
+            "imports": 2
+          },
+          "SHLWAPI": {
+            "by_name_in_runtime": 0,
+            "imports": 1
+          },
+          "USER32": {
+            "by_name_in_runtime": 49,
+            "imports": 52
+          }
+        },
+        "imports": 685,
+        "not_in_runtime": 205,
+        "ordinal": 290
       },
       "warnings": {
         "by_category": {
