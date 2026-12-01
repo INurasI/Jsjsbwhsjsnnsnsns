@@ -706,3 +706,13 @@ what it actually buys, measured rather than estimated:
    Until the audit is re-run, none of the anchoring counts on this page should be quoted as final.
 6. Static work still open from the launcher trace: finish the `CreateProcessA`/`WinExec`
    argument construction path and keep unknown pointer-table slots explicit (do not execute the game).
+
+## Recomp-Framework translation of the installed executable (CI, counts only)
+
+Run `recomp_translate` (`[recomp-translate]`) on the installed `TMNTGame.exe` at Recomp-Framework `80ab744`:
+
+- The image is IA-32 PE32, so the translator is `win32/tools/recomp_w32.py`. `tools/recomp64.py` (x86-64 only) fails on it with `KeyError`.
+- The translator exits 0, but finds **2 functions** in the whole image (1 from data pointers, 1 from the entry point and calls), 0 imports referenced and one `function too large` refusal.
+- The compile check of the 2 functions and the table file passes (2 of 2).
+
+This is the expected result for a packed image: the code that a translator needs is not in the file in its original layout (see the `rr01`/`rr02` sections above). A static translator needs the unpacked image, and the one this repository's analysis produced is a heuristic reconstruction outside Git, not verified by execution. The counts are the measurement for the current input; they do not say that the game can be translated.
