@@ -62,6 +62,10 @@
               "je": 4,
               "jmp": 2,
               "jne": 7
+            },
+            "after_jcc_detail": {
+              "followers": 14,
+              "trap_aligned_16": 1
             }
           },
           "not_adjacent": 131,
@@ -288,6 +292,9 @@
               "indirect": 0,
               "internal_no_ret": 10,
               "internal_with_ret": 15,
+              "internal_with_ret_first_jump": {
+                "no_thunk": 15
+              },
               "thunk": {},
               "unknown": 0
             },
