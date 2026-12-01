@@ -24,6 +24,32 @@
           "parsed": true,
           "unreadable": 0
         },
+        "predecessors": {
+          "adjacent": 41,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 27,
+              "jcc": 12,
+              "jmp_direct": 3
+            },
+            "pop": {
+              "jmp_direct": 128
+            },
+            "push": {
+              "jmp_direct": 2
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 27,
+            "jcc": 12,
+            "jmp_direct": 133
+          },
+          "function_start": 0,
+          "not_adjacent": 131,
+          "parsed": true,
+          "sites": 172,
+          "table_run_at_site": 0
+        },
         "sites": 172
       },
       "build": {
@@ -191,6 +217,24 @@
           },
           "parsed": true,
           "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 25,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 25,
+              "function_start": 2
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 25,
+            "function_start": 2
+          },
+          "function_start": 2,
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 27,
+          "table_run_at_site": 0
         },
         "sites": 27
       },
@@ -373,6 +417,22 @@
           "parsed": true,
           "unreadable": 0
         },
+        "predecessors": {
+          "adjacent": 1,
+          "by_mnemonic": {
+            "int3": {
+              "call_mem": 1
+            }
+          },
+          "by_predecessor": {
+            "call_mem": 1
+          },
+          "function_start": 0,
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 1,
+          "table_run_at_site": 0
+        },
         "sites": 1
       },
       "build": {
@@ -533,6 +593,24 @@
           },
           "parsed": true,
           "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 8,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 7,
+              "call_mem": 1
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 7,
+            "call_mem": 1
+          },
+          "function_start": 0,
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 8,
+          "table_run_at_site": 0
         },
         "sites": 8
       },
@@ -759,6 +837,40 @@
           },
           "parsed": true,
           "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 2,
+          "by_mnemonic": {
+            "arpl": {
+              "other": 2
+            },
+            "enter": {
+              "other": 2
+            },
+            "outsd": {
+              "function_start": 1
+            },
+            "push": {
+              "other": 1
+            },
+            "salc": {
+              "call_reg": 1
+            },
+            "sti": {
+              "jcc": 1
+            }
+          },
+          "by_predecessor": {
+            "call_reg": 1,
+            "function_start": 1,
+            "jcc": 1,
+            "other": 5
+          },
+          "function_start": 1,
+          "not_adjacent": 5,
+          "parsed": true,
+          "sites": 8,
+          "table_run_at_site": 0
         },
         "sites": 9
       },
