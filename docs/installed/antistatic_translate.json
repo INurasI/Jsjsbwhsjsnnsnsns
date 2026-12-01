@@ -2,25 +2,42 @@
   "builds": [
     {
       "build": "devicemapper",
-      "error": [
-        "homerunnerwork_tempantistatictoolsantistaticbuildsdevicemapperpy"
-      ],
+      "discovery": {
+        "errors": 0,
+        "functions": 1528,
+        "instructions": 46282
+      },
       "error_lines": 0,
-      "exit_status": 1,
+      "exceptions": {
+        "cxx_tables": 0,
+        "seh_tables": 0
+      },
+      "exit_status": 0,
+      "generated": {
+        "files": 5,
+        "functions": 1528,
+        "lines": 143400,
+        "warnings": 0
+      },
+      "imports": {
+        "between_modules": 0,
+        "calls_direct": 0,
+        "distinct": 277,
+        "from_runtime": 277
+      },
       "no_code_entries": 0,
       "rejected": {
-        "lines": 0
+        "lines": 32
       },
       "warnings": {
         "by_category": {},
+        "categories": 0,
         "lines": 0
       }
     },
     {
       "build": "tmnt_core",
-      "error": [
-        "homerunnerwork_tempantistatictoolsantistaticbuildstmnt_corepy"
-      ],
+      "error": "ValueError: <path> and <path> overlap",
       "error_lines": 0,
       "exit_status": 1,
       "no_code_entries": 0,
