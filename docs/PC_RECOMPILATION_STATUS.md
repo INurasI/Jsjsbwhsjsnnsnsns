@@ -923,3 +923,17 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
   question of which module starts the game still has to be answered from the unpacked files.
 - Next step for the Android goal: a Ghidra analysis of the unpacked modules in CI, following recomp-kit's own
   `tools/setup.py` with the same pinned version. This is not started.
+
+### Why the recompilation is not finished (CI run `46722943367`, counts only)
+
+- Imports of the translated modules and what the toolkit's runtime has for them (upper bound: a name counts if it
+  appears in the runtime sources). `DeviceMapper.exe`: 277 imports, 264 by name, 5 by ordinal, 8 without a name.
+  `TMNT.exe` + `base.dll` + `local.dll`: 685 distinct imports, 190 by name, 290 by ordinal only, 205 without a name.
+- In the core set, the largest groups are `MFC71` (289 imports, all by ordinal or with no name), `MSVCP71` (129)
+  and `MSVCR71` (65). The runtime has none of them. Their export tables are not in this repository, and the
+  ordinal names cannot be mapped without them.
+- The game's main code is in `TMNTGame.exe`, which is packed and outside the scope of the method. From the
+  entry points, the unpacked modules reach little code (see the reachability table above).
+- So the recompilation cannot be finished under the current rules: the translated code compiles, but it does not
+  link to a runnable program, and the game's entry code is packed. Finishing needs a decision on `TMNTGame.exe`
+  and on the MFC/MSVC runtime, not more translation work.
