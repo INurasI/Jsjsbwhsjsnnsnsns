@@ -1294,3 +1294,110 @@ jobs:
       - name: Remove the downloaded file
         if: always()
         run: rm -rf "$RUNNER_TEMP/installed" "$RUNNER_TEMP/installed.json"
+
+  # Translates the installed PC game executable with Recomp-Framework's static translator (pinned commit), then
+  # compiles the generated C to arm64 objects to check that it is valid C. The generated C is derived from the
+  # game, so it lives only in the runner's temporary directory and is deleted by the last step. The only file this
+  # job commits is docs/installed/recomp_translate.json: counts, hashes and instruction mnemonics. Runs only with the
+  # [recomp-translate] tag in a push's commit message. The archive comes from the DRIVE_GAME_FILE_ID secret.
+  recomp_translate:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[recomp-translate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      FW_REPO: https://github.com/NightSightProductions/Recomp-Framework.git
+      FW_COMMIT: 80ab744ff1fbd67ff40676b4f6e212c41ff88e32
+      ZIG_GLOBAL_CACHE_DIR: /tmp/zig-global-cache
+      ZIG_LOCAL_CACHE_DIR: /tmp/zig-local-cache
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch Recomp-Framework at the pinned commit (outside the repository)
+        run: |
+          set -eu
+          git clone -q "$FW_REPO" "$RUNNER_TEMP/recomp"
+          git -C "$RUNNER_TEMP/recomp" checkout -q "$FW_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/recomp" rev-parse HEAD)" = "$FW_COMMIT"
+      - name: Install the translator and compiler pins
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q \
+            capstone==5.0.6 lief==0.16.6 ziglang==0.17.1
+          mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+      - name: Download the archive from the DRIVE_GAME_FILE_ID secret
+        env:
+          DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
+        run: |
+          set -eu
+          if [ -z "$DRIVE_GAME_FILE_ID" ]; then
+            echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
+            exit 1
+          fi
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/installed"
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
+            -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
+      - name: Extract only the game executable
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/installed/game-archive" "$RUNNER_TEMP/game" <<'PY'
+          import os, shutil, sys, zipfile
+          archive, out = sys.argv[1], sys.argv[2]
+          z = zipfile.ZipFile(archive)
+          hits = [i for i in z.infolist() if not i.is_dir() and os.path.basename(i.filename).lower() == "tmntgame.exe"]
+          if len(hits) != 1:
+              sys.exit("expected exactly one TMNTGame.exe in the archive, found %d" % len(hits))
+          os.makedirs(out, exist_ok=True)
+          with z.open(hits[0]) as src, open(os.path.join(out, "TMNTGame.exe"), "wb") as dst:
+              shutil.copyfileobj(src, dst)
+          print("extracted the game executable:", os.path.getsize(os.path.join(out, "TMNTGame.exe")), "bytes")
+          PY
+          rm -f "$RUNNER_TEMP/installed/game-archive"
+      - name: Translate and compile-check (counts only)
+        run: |
+          set +e
+          "$RUNNER_TEMP/venv/bin/python" tools/recomp_translate_report.py \
+            --framework "$RUNNER_TEMP/recomp" --framework-commit "$FW_COMMIT" \
+            --exe "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/recomp_translate.json \
+            --work "$RUNNER_TEMP/work" --jobs "$(nproc)" --python "$RUNNER_TEMP/venv/bin/python" \
+            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu"
+          status=$?
+          set -e
+          echo "translator and compile check exit status: $status (1 means the translator refused the image; the report says why)"
+          if [ "$status" -gt 1 ]; then
+            echo "::error::the translation harness exited $status; no report was committed"
+            exit 1
+          fi
+          test -f docs/installed/recomp_translate.json
+          {
+            echo '### Recomp-Framework translation of the installed PC copy (counts only)'
+            echo '```json'
+            cat docs/installed/recomp_translate.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the counts (no generated code)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/recomp_translate.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the Recomp-Framework translation counts of the installed PC copy (no generated code)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Remove everything derived from the game
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed"
