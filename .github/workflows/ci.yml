@@ -1480,7 +1480,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" tools/antistatic_translate.py \
             --framework "$RUNNER_TEMP/antistatic" --game "$RUNNER_TEMP/game" \
             --builds tools/antistatic/builds --out docs/installed/antistatic_translate.json \
-            --work "$RUNNER_TEMP/work" --python "$RUNNER_TEMP/venv/bin/python" --selftest
+            --work "$RUNNER_TEMP/work" --python "$RUNNER_TEMP/venv/bin/python" --cc gcc --selftest
           status=$?
           set -e
           echo "translation and self-test exit status: $status (the report records each build's own status)"
