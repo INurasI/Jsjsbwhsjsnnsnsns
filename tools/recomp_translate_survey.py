@@ -468,6 +468,7 @@ def trap_predecessors(gen, path):
 
     out = {"sites": 0, "adjacent": 0, "not_adjacent": 0, "table_run_at_site": 0, "function_start": 0,
            "by_predecessor": {}, "by_mnemonic": {}}
+    trap_list = []
     starts = set()
     for name in sorted(os.listdir(gen)):
         if name.startswith("code_") and name.endswith(".c"):
@@ -489,6 +490,7 @@ def trap_predecessors(gen, path):
                     trap = int(bad.group(1), 16)
                     mnem = bad.group(2).split(" ", 1)[0] or "?"
                     out["sites"] += 1
+                    trap_list.append((trap, mnem))
                     if prev is None:
                         cls, size = "function_start", 0
                         out["function_start"] += 1
@@ -514,11 +516,12 @@ def trap_predecessors(gen, path):
                     prev = int(tag.group(1), 16)
     out["parsed"] = True
     out["by_predecessor"] = dict(sorted(out["by_predecessor"].items(), key=lambda kv: -kv[1]))
-    out["int3_after"] = _int3_followers(followers, raw, starts, code_ranges, binary, base)
+    out["int3_after"] = _int3_followers(followers, raw, starts, code_ranges, binary, base,
+                                        {a for a, _m in trap_list})
     return out
 
 
-def _int3_followers(followers, raw, starts, code_ranges, binary, base):
+def _int3_followers(followers, raw, starts, code_ranges, binary, base, trap_addrs):
     """What an int3 that directly follows a call or a conditional jump is. Counts only.
 
     After a call: an import (the call goes through the import slot), a thunk (a jump through an import slot in .text),
@@ -573,6 +576,25 @@ def _int3_followers(followers, raw, starts, code_ranges, binary, base):
                         out["after_call"]["unknown"] += 1
                     elif has_ret:
                         out["after_call"]["internal_with_ret"] += 1
+                        # the callee's first instruction, followed through direct jumps: where does it end up?
+                        here, names = target, []
+                        for _hop in range(4):
+                            first = next(md.disasm(raw(here, 15), here, 1), None) if raw(here, 15) else None
+                            if first is None:
+                                break
+                            if first.mnemonic == "jmp" and not first.op_str.startswith("["):
+                                try:
+                                    here = int(first.op_str, 16)
+                                except ValueError:
+                                    break
+                                continue
+                            head = raw(here, 6)
+                            if head[:2] == b"\xff\x25" and len(head) == 6:
+                                names.append(iat.get(struct.unpack("<I", head[2:6])[0], "?"))
+                            break
+                        key = "thunk:" + names[0] if names else "no_thunk"
+                        chain = out["after_call"].setdefault("internal_with_ret_first_jump", {})
+                        chain[key] = chain.get(key, 0) + 1
                     else:
                         out["after_call"]["internal_no_ret"] += 1
             else:
@@ -580,6 +602,22 @@ def _int3_followers(followers, raw, starts, code_ranges, binary, base):
         else:
             key = ins.mnemonic
             out["after_jcc"][key] = out["after_jcc"].get(key, 0) + 1
+            if key.startswith("j") and ins.op_str.startswith("0x"):
+                try:
+                    target_va = int(ins.op_str, 16)
+                except ValueError:
+                    target_va = None
+                if target_va is not None:
+                    detail = out.setdefault("after_jcc_detail", {})
+                    k = bisect.bisect_right(starts, trap)
+                    near = k < len(starts) and starts[k] - trap <= 16
+                    for name, flag in (("target_is_function_start", target_va in starts),
+                                       ("target_is_trap", target_va in trap_addrs),
+                                       ("trap_aligned_16", trap % 16 == 0),
+                                       ("function_start_within_16", near)):
+                        if flag:
+                            detail[name] = detail.get(name, 0) + 1
+                    detail["followers"] = detail.get("followers", 0) + 1
     out["after_jcc"] = dict(sorted(out["after_jcc"].items(), key=lambda kv: -kv[1]))
     out["after_call"]["import"] = dict(sorted(out["after_call"]["import"].items(), key=lambda kv: -kv[1]))
     out["after_call"]["thunk"] = dict(sorted(out["after_call"]["thunk"].items(), key=lambda kv: -kv[1]))
