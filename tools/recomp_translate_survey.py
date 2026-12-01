@@ -19,6 +19,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -408,6 +409,104 @@ def classify_sites(path, sites):
     return out
 
 
+TAG = re.compile(r"/\*@([0-9a-fA-F]+)\*/")
+FUNC_START = re.compile(r"^void F_[0-9a-fA-F]+\(CPU \*c\) \{")
+
+
+def _predecessor_class(raw, va):
+    """Class of the instruction that ends at the trap's predecessor: jumps, calls, returns, conditionals, other."""
+    import capstone as cs
+    blob = raw(va, 15)
+    if not blob:
+        return "unreadable", 0
+    md = cs.Cs(cs.CS_ARCH_X86, cs.CS_MODE_32)
+    ins = next(md.disasm(blob, va, 1), None)
+    if ins is None:
+        return "unreadable", 0
+    m, ops = ins.mnemonic, ins.op_str
+    if m == "jmp":
+        cls = "jmp_mem" if "[" in ops else ("jmp_reg" if ops in ("eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp") else "jmp_direct")
+    elif m == "call":
+        cls = "call_mem" if "[" in ops else ("call_reg" if ops in ("eax", "ebx", "ecx", "edx", "esi", "edi") else "call_direct")
+    elif m.startswith("ret"):
+        cls = "ret"
+    elif m.startswith("j"):
+        cls = "jcc"
+    else:
+        cls = "other"
+    return cls, ins.size
+
+
+def trap_predecessors(gen, path):
+    """For every trap site: what the translator emitted just before it, in the same straight-line run.
+
+    The generated C tags each instruction with its guest address, so the previous tagged line is the instruction the
+    walk came from. Counts only: the predecessor class, whether the trap sits right after it (fall-through) or was
+    reached another way, and whether a run of code addresses starts at the trap (an inline jump table)."""
+    import lief
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return {"parsed": False}
+    with open(path, "rb") as f:
+        data = f.read()
+    base = binary.optional_header.imagebase
+    secs = [sec for sec in binary.sections if sec.size and sec.offset]
+    code_ranges = [(base + sec.virtual_address, base + sec.virtual_address + sec.virtual_size)
+                   for sec in binary.sections if int(sec.characteristics) & 0x20 and sec.virtual_size]
+
+    def raw(va, n):
+        for sec in secs:
+            start = base + sec.virtual_address
+            if start <= va < start + sec.size:
+                off = sec.offset + (va - start)
+                return data[off:min(off + n, sec.offset + sec.size)]
+        return b""
+
+    def is_code_address(v):
+        return any(lo <= v < hi for lo, hi in code_ranges)
+
+    out = {"sites": 0, "adjacent": 0, "not_adjacent": 0, "table_run_at_site": 0, "function_start": 0,
+           "by_predecessor": {}, "by_mnemonic": {}}
+    for name in sorted(os.listdir(gen)):
+        if not (name.startswith("code_") and name.endswith(".c")):
+            continue
+        prev = None
+        with open(os.path.join(gen, name), errors="replace") as f:
+            for line in f:
+                if FUNC_START.match(line):
+                    prev = None
+                    continue
+                bad = BAD_INSN.search(line)
+                if bad:
+                    trap = int(bad.group(1), 16)
+                    mnem = bad.group(2).split(" ", 1)[0] or "?"
+                    out["sites"] += 1
+                    if prev is None:
+                        cls, size = "function_start", 0
+                        out["function_start"] += 1
+                    else:
+                        cls, size = _predecessor_class(raw, prev)
+                        adjacent = prev + size == trap
+                        out["adjacent" if adjacent else "not_adjacent"] += 1
+                    out["by_predecessor"][cls] = out["by_predecessor"].get(cls, 0) + 1
+                    bucket = out["by_mnemonic"].setdefault(mnem, {})
+                    bucket[cls] = bucket.get(cls, 0) + 1
+                    words = 0
+                    while words < 2:
+                        word = raw(trap + 4 * words, 4)
+                        if len(word) < 4 or not is_code_address(struct.unpack("<I", word)[0]):
+                            break
+                        words += 1
+                    if words >= 2:
+                        out["table_run_at_site"] += 1
+                tag = TAG.search(line)
+                if tag:
+                    prev = int(tag.group(1), 16)
+    out["parsed"] = True
+    out["by_predecessor"] = dict(sorted(out["by_predecessor"].items(), key=lambda kv: -kv[1]))
+    return out
+
+
 def build_objects(gen, framework, cc_cmd, ar_cmd, outdir, name):
     """Compile every generated unit to an arm64 object and pack them into one static library in outdir.
 
@@ -495,6 +594,7 @@ def survey(args):
                     try:
                         entry["bad_insn"] = bad_insn_census(gen)
                         entry["bad_insn"]["bytes"] = classify_sites(exe, bad_insn_sites(gen))
+                        entry["bad_insn"]["predecessors"] = trap_predecessors(gen, exe)
                         lname = os.path.splitext(base)[0].lower()
                         entry["build"] = build_objects(gen, args.framework, args.cc, args.ar,
                                                        os.path.join(args.objects_dir, lname), lname)

@@ -57,6 +57,58 @@ class SiteBytesTest(unittest.TestCase):
         self.assertEqual(out["unreadable"], 0)
 
 
+class TrapPredecessorTest(unittest.TestCase):
+    def test_trap_sites_are_classified_by_what_precedes_them(self):
+        try:
+            import lief  # noqa: F401
+            import capstone  # noqa: F401
+        except ImportError:
+            self.skipTest("lief and capstone are needed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            data = bytearray(exe.read_bytes())
+            # .text file offset 0x400 = VA 0x401000. Each site is written to the image at its address:
+            # 0x401100 jmp [eax*4+0x401100] (FF 24 85 ...), ending at 0x401107, where an inline table of two code
+            #   addresses starts (site 1: pop es after a memory jump, a table run);
+            # 0x401120 nop, 0x401121 int3 (site 2: fall-through after a nop);
+            # 0x401130 ret, 0x401131 push es (site 3: fall-through after a ret);
+            # 0x401140 int3, reached from 0x401131 by a jump, not by fall-through (site 4).
+            data[0x500:0x507] = bytes([0xFF, 0x24, 0x85, 0x00, 0x11, 0x40, 0x00])
+            data[0x507:0x50F] = bytes([0x00, 0x11, 0x40, 0x00, 0x04, 0x11, 0x40, 0x00])
+            data[0x520:0x522] = bytes([0x90, 0xCC])
+            data[0x530:0x532] = bytes([0xC3, 0x06])
+            data[0x540] = 0xCC
+            exe.write_bytes(bytes(data))
+            gen = pathlib.Path(tmp) / "gen"
+            gen.mkdir()
+            trap = 'bad_insn(c, 0x%xu, "%s"); return; /*@%x*/'
+            (gen / "code_0000.c").write_text("\n".join([
+                "void F_401100(CPU *c) {",
+                "  x(c); /*@401100*/",
+                "  " + trap % (0x401107, "pop es", 0x401107),
+                "}",
+                "void F_401120(CPU *c) {",
+                "  y(c); /*@401120*/",
+                "  " + trap % (0x401121, "int3", 0x401121),
+                "  w(c); /*@401130*/",
+                "  " + trap % (0x401131, "push es", 0x401131),
+                "  " + trap % (0x401140, "int3", 0x401140),
+                "}",
+            ]))
+            out = survey.trap_predecessors(str(gen), str(exe))
+        self.assertEqual(out["sites"], 4, out)
+        self.assertEqual(out["adjacent"], 3, out)
+        self.assertEqual(out["not_adjacent"], 1, out)
+        self.assertEqual(out["table_run_at_site"], 1, out)
+        self.assertEqual(out["function_start"], 0, out)
+        self.assertEqual(out["by_predecessor"], {"other": 2, "jmp_mem": 1, "ret": 1}, out)
+        self.assertEqual(out["by_mnemonic"]["int3"], {"other": 2}, out)
+        self.assertEqual(out["by_mnemonic"]["pop"], {"jmp_mem": 1}, out)
+
+
 class BadInsnCensusTest(unittest.TestCase):
     def test_trap_sites_are_counted_by_mnemonic(self):
         sys.path.insert(0, str(REPO / "tools"))
