@@ -727,6 +727,6 @@ This is the expected result for a packed image: the code that a translator needs
 | `DeviceMapper.exe` | 1526 | 663 / 863 | 254 | none | 5 / 5 |
 | `TMNT.exe` | 1353 | 748 / 605 | 497 | none | 5 / 5 |
 | `local.dll` | 41 | 15 / 26 | 24 | none | 2 / 2 |
-| `TMNTGame.exe` | 2 | 1 / 1 | 0 | `function too large` 1 and 8 others | 2 / 2 |
+| `TMNTGame.exe` | 2 | 1 / 1 | 0 | `function too large` 1; 8 instances of 6 other kinds | 2 / 2 |
 
 The three modules with code are not packed in the way `TMNTGame.exe` is. What they call, and whether `TMNTGame.exe` loads any of them at run time, is not measured yet. The counts do not show that any of this runs correctly.
