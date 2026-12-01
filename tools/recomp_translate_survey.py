@@ -45,6 +45,9 @@ def survey(args):
         members = select_modules(infos)
         if not members:
             raise SystemExit("no game module found in the archive")
+        # The report step deletes its own scratch directory, so the parent is created here, not assumed.
+        if args.work:
+            os.makedirs(args.work, exist_ok=True)
         work_root = tempfile.mkdtemp(prefix="recomp-survey-", dir=args.work or None)
         modules = []
         try:
@@ -83,10 +86,12 @@ def survey(args):
         json.dump(doc, f, indent=2, sort_keys=True)
         f.write("\n")
     for m in modules:
+        if "refused" in m:
+            print("%s: refused (%s)" % (m["module"], m["refused"]))
+            continue
         t = m.get("translator") or {}
-        print("%s: translator exit %s, functions %s, compile %s" % (
-            m["module"], t.get("exit_status", m.get("refused", "refused")), t.get("functions"),
-            (m.get("compile") or {}).get("ok")))
+        print("%s: translator exit %s, functions %s, compile ok %s" % (
+            m["module"], t.get("exit_status"), t.get("functions"), (m.get("compile") or {}).get("ok")))
     return 0
 
 

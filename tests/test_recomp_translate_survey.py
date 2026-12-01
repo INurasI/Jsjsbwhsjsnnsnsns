@@ -48,8 +48,9 @@ class EndToEnd(unittest.TestCase):
                 z.writestr(d + "protect.dll", b"not a game module")
                 z.writestr(d + "d3dx9_24.dll", b"redistributable")
             out = tmp / "survey.json"
+            # the work directory does not exist yet: the survey must create it, as CI's scratch dir may be gone
             cmd = [sys.executable, str(TOOL), "--archive", str(archive), "--framework", FRAMEWORK,
-                   "--out", str(out), "--work", str(tmp), "--jobs", "2",
+                   "--out", str(out), "--work", str(tmp / "scratch"), "--jobs", "2",
                    "--python", sys.executable, "--cc", "%s -m ziglang cc -target aarch64-linux-gnu" % sys.executable]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
