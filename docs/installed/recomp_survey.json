@@ -725,6 +725,91 @@
     }
   ],
   "note": "counts, hashes and sizes only; the generated C is derived from the game and is deleted",
+  "runtime_gap": {
+    "by_library": {
+      "advapi32.dll": {
+        "covered": 0,
+        "unique": 10
+      },
+      "base.dll": {
+        "covered": 0,
+        "unique": 3
+      },
+      "binkw32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "comctl32.dll": {
+        "covered": 0,
+        "unique": 5
+      },
+      "comdlg32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "d3d9.dll": {
+        "covered": 1,
+        "unique": 1
+      },
+      "d3dx9_32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "detectionapi.dll": {
+        "covered": 0,
+        "unique": 13
+      },
+      "dinput8.dll": {
+        "covered": 1,
+        "unique": 1
+      },
+      "gdi32.dll": {
+        "covered": 2,
+        "unique": 41
+      },
+      "kernel32.dll": {
+        "covered": 8,
+        "unique": 165
+      },
+      "msvcp71.dll": {
+        "covered": 0,
+        "unique": 129
+      },
+      "msvcr71.dll": {
+        "covered": 17,
+        "unique": 65
+      },
+      "ole32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "shell32.dll": {
+        "covered": 0,
+        "unique": 2
+      },
+      "shlwapi.dll": {
+        "covered": 0,
+        "unique": 3
+      },
+      "user32.dll": {
+        "covered": 7,
+        "unique": 128
+      },
+      "winmm.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "winspool.drv": {
+        "covered": 0,
+        "unique": 3
+      }
+    },
+    "mangled_names": 153,
+    "plain_covered": 36,
+    "plain_names": 421,
+    "plain_not_covered": 385,
+    "unique_names": 574
+  },
   "schema": 1,
   "tool": "recomp_translate_survey"
 }
