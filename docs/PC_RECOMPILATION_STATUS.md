@@ -819,3 +819,25 @@ What this changes:
 - Real untranslated code would show as traps inside functions after non-call instructions. In `base.dll` there are 12 `int3` after a conditional jump, which should not occur in code and is not explained yet.
 - The earlier reading (“2 of 78 are padding after a terminator, the rest are untranslated code”) is wrong and is replaced by this section.
 - Next: check the 12 `int3` after conditional jumps against their function ends, and check the callees of the 61 call-followed traps for no-return behaviour.
+
+### The int3 after a call, by callee (CI, counts only)
+
+Measured on the same image (`docs/installed/recomp_survey.json`, field `bad_insn.predecessors.int3_after`). "After a call" means the `int3` starts exactly where the call ends. The other follower class is "not a call": a conditional jump or a direct jump.
+
+| module | `int3` after a call | callee | after a non-call (conditional or direct jump) |
+|---|---|---|---|
+| `base.dll` | 27 | `_CxxThrowException` through a thunk 25; `std::terminate` (`?terminate@@YAXXZ`) through a thunk 1; internal, no `ret` 1 | 15 (conditional `jne` 7, `je` 4, `jb` 1, direct `jmp` 2, and the one inside the 131-byte data block) |
+| `DeviceMapper.exe` | 25 | internal, no `ret` 10; internal, with `ret` 15 | none |
+| `TMNT.exe` | 8 | `RaiseException` 1; `_CxxThrowException` through a thunk 2; `std::terminate` through a thunk 1; internal, no `ret` 1; thunk with no import name 3 | none |
+| `local.dll` | 1 | `RaiseException` 1 | none |
+
+What the table says:
+- The C++ throw path is the largest group: 27 `int3` (`_CxxThrowException` 25 in `base.dll` and 2 in `TMNT.exe`) and 2 for `std::terminate`. These functions do not return, so the `int3` after the call cannot be reached. The translator missed that they are no-return. Reason: `noreturn_call` in `tools/recomp_w32.py` checks only a call through the import slot (`call [mem]`). A call to a thunk in `.text` (`jmp [IAT]`) is not checked. The list `NORETURN_IMPORTS` already names `_CxxThrowException` and `terminate`, so the list is right; the lookup misses the thunk form. The mangled name `?terminate@@YAXXZ` is not in that list at all.
+- `RaiseException` (2) is not in `NORETURN_IMPORTS` (only `RaiseException__noreturn`, which is a placeholder). It is no-return only with the continuable flag clear, so it is not counted as such here.
+- Three thunks in `TMNT.exe` have no import name (`?`). The name lookup in the measurement failed for them; not resolved.
+- `internal, no ret` (12 in total) is a heuristic: a callee with no `ret` in its body up to the next function start. It is not a proof that the callee never returns.
+- `DeviceMapper.exe`, 15 `int3` after internal callees with a `ret` in their body: the padding explanation does not cover these. Not resolved.
+- Of the 15 after-jump `int3` in `base.dll`, 12 follow conditional jumps. A conditional jump is never followed by padding in code, so these may be the walk running into data or a desync. Not resolved.
+- The earlier “61 after a call” is now split: 27 + 25 + 8 + 1. Of these, 27 are the C++ throw/terminate thunks (the translator's gap), 12 are the internal no-return heuristic, 15 are unexplained (`DeviceMapper.exe`), and the rest are the import and unnamed cases above.
+
+Next step: make `noreturn_call` see calls through a thunk (this is a change to the framework, to be proposed, not patched in this repository). Then rerun the survey and check that the 27 traps are no longer emitted.
