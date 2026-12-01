@@ -177,6 +177,42 @@ def bad_sites(framework, game, cfg_path, out_dir):
     return sites
 
 
+IMPORT_PROTO = re.compile(r"^void (w_([A-Z0-9]+)_([A-Za-z0-9_]+))\(CPU \*c\);$", re.M)
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def runtime_coverage(framework, gen_dir):
+    """How many of the game's imports the toolkit's runtime has a name for. An upper bound: a name counts
+    as found when it appears anywhere in the runtime sources (the runtime registers its APIs in tables).
+    Ordinal imports (no name) count apart. Numbers only."""
+    protos = os.path.join(gen_dir, "funcs.h")
+    if not os.path.exists(protos):
+        return None
+    with open(protos, errors="replace") as f:
+        names = {}
+        for full, dll, api in IMPORT_PROTO.findall(f.read()):
+            names[full] = (dll, api)
+    tokens = set()
+    for root, _, files in os.walk(os.path.join(framework, "runtime")):
+        for fn in files:
+            if fn.endswith((".c", ".h")):
+                with open(os.path.join(root, fn), errors="replace") as f:
+                    tokens.update(IDENT.findall(f.read()))
+    found = collections.Counter()
+    total = collections.Counter()
+    ordinal = 0
+    for full, (dll, api) in names.items():
+        total[dll] += 1
+        if api.isdigit():
+            ordinal += 1
+        elif api in tokens:
+            found[dll] += 1
+    n = len(names)
+    return {"imports": n, "by_name_in_runtime": sum(found.values()), "ordinal": ordinal,
+            "not_in_runtime": n - sum(found.values()) - ordinal,
+            "dlls": {d: {"imports": total[d], "by_name_in_runtime": found[d]} for d in sorted(total)}}
+
+
 def run_build(framework, game, cfg, work, python, cc=None, sites_out=None):
     name = os.path.splitext(os.path.basename(cfg))[0]
     out_dir = os.path.join(work, name, "gen")
@@ -194,6 +230,10 @@ def run_build(framework, game, cfg, work, python, cc=None, sites_out=None):
     record["rejected"] = {"lines": line_count(os.path.join(out_dir, "rejected.txt"))}
     if cc and proc.returncode == 0:
         record["compile"] = compile_gen(framework, out_dir, cc, work)
+    if proc.returncode == 0:
+        cov = runtime_coverage(framework, out_dir)
+        if cov is not None:
+            record["runtime_coverage"] = cov
     if proc.returncode == 0 and sites_out is not None:
         sites = bad_sites(framework, game, cfg, out_dir)
         record["bad_runs"] = len(sites)

@@ -56,6 +56,24 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(out["lines"], 3)
         self.assertEqual(sorted(out["by_category"].values()), [1, 2])
 
+    def test_runtime_coverage_counts_names_ordinals_and_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = pathlib.Path(tmp) / "gen"
+            gen.mkdir()
+            (gen / "funcs.h").write_text("#pragma once\n"
+                                         "void w_KERNEL32_CreateFileA(CPU *c);\n"
+                                         "void missing_w_KERNEL32_CreateFileA(CPU *c);\n"
+                                         "void w_DSOUND_11(CPU *c);\n"
+                                         "void w_USER32_NoSuchApiXyz(CPU *c);\n"
+                                         "void F_00401000(CPU *c);\n")
+            out = tool.runtime_coverage(str(REPO), str(gen))
+        self.assertEqual(out["imports"], 3)
+        self.assertEqual(out["ordinal"], 1)
+        self.assertEqual(out["not_in_runtime"], 1)
+        self.assertEqual(out["by_name_in_runtime"] + out["ordinal"] + out["not_in_runtime"], out["imports"])
+        self.assertEqual(out["dlls"]["DSOUND"]["imports"], 1)
+        self.assertEqual(out["dlls"]["USER32"]["by_name_in_runtime"], 0)
+
     def test_missing_warnings_file_is_zero(self):
         self.assertEqual(tool.warning_counts("/nonexistent/warnings.txt")["lines"], 0)
 
