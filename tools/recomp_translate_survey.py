@@ -121,7 +121,7 @@ def call_summary(path):
                     targets.setdefault(va, set()).add((name, label))
                 start = pos + 1
     calls = {"through_import_slot": 0, "named": {}, "other_indirect": 0, "direct": 0}
-    refs = {"immediate_hits": 0, "by_name": {}}
+    refs = {"immediate_hits": 0, "by_name": {}, "absolute_operand_hits": 0, "absolute_by_name": {}}
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     for sec in sections:
@@ -149,6 +149,12 @@ def call_summary(path):
                     for name, label in targets[op.imm]:
                         key = "%s/%s" % (name.lower(), label)
                         refs["by_name"][key] = refs["by_name"].get(key, 0) + 1
+                elif op.type == x86.X86_OP_MEM and op.mem.base == 0 and op.mem.index == 0 and op.mem.disp in targets:
+                    # an absolute address operand, e.g. lea reg, [name] or mov reg, [name]
+                    refs["absolute_operand_hits"] += 1
+                    for name, label in targets[op.mem.disp]:
+                        key = "%s/%s" % (name.lower(), label)
+                        refs["absolute_by_name"][key] = refs["absolute_by_name"].get(key, 0) + 1
     occurrences = {"%s/%s" % (n.lower(), lab): sum(1 for v in targets.values() if (n, lab) in v)
                    for n in CODE_STRINGS for lab in ("ascii", "utf16")}
     return {"parsed": True, "calls": calls, "string_refs": refs, "string_occurrences_mapped": occurrences}

@@ -77,6 +77,7 @@ class LinkSummaryTest(unittest.TestCase):
         self.assertEqual(code["string_refs"]["by_name"], {"base.dll/ascii": 1}, code)
         self.assertEqual(code["string_occurrences_mapped"]["base.dll/ascii"], 1, code)
         self.assertEqual(code["calls"]["through_import_slot"], 0)
+        self.assertEqual(code["string_refs"]["absolute_operand_hits"], 0, code)
 
     def test_import_slot_calls_are_named_for_launch_apis(self):
         try:
