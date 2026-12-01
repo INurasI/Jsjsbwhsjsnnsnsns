@@ -744,3 +744,15 @@ The three modules with code are not packed in the way `TMNTGame.exe` is. What th
 - `TMNT.exe` refers to `local.dll` once from code (an immediate operand next to a `LoadLibraryA` call). It holds the text `TMNTGame.exe` (ASCII once, UTF-16 six times), but **no instruction operand points at that text**. How it starts `TMNTGame.exe` is not established by this measurement: the name may be built in pieces or read from data this sweep does not decode.
 - `base.dll`: one reference to its own name, no code references to other game modules.
 - `TMNTGame.exe`: one indirect call, no named calls and no game-module references in its code sections (its packed body is not decoded).
+
+### Recursive reach from the entry point (CI, counts only)
+
+| module | reached instructions | direct functions | named launch calls | indirect calls / jumps not followed |
+|---|---|---|---|---|
+| `TMNT.exe` | 224 | 12 | none | 3 / 6 |
+| `TMNTGame.exe` | 188 | 0 | none | 5 / 0 |
+| `base.dll` | 239 | 9 | none | 4 / 3 |
+| `DeviceMapper.exe` | 6074 | 126 | `ExitProcess`, `GetProcAddress`, `LoadLibraryA` | 51 / 16 |
+| `local.dll` | 196 | 9 | none | 4 / 3 |
+
+From the entry point, `TMNT.exe` reaches little code. The launch calls (`CreateProcessA`, `WinExec`, `ShellExecuteA`) and the `base.dll` calls are not reached by direct transfers: they sit behind indirect calls or jumps (for example, message handlers and virtual methods). Resolving them needs the vtable and jump-table model, which is not built yet. Still no string reference to `TMNTGame.exe` in the reached code.
