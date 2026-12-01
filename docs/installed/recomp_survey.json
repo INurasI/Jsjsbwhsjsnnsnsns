@@ -50,6 +50,26 @@
           "sites": 172,
           "table_run_at_site": 0
         },
+        "references": {
+          "by_first_branch": {
+            "jcc": 2,
+            "jmp_direct": 1
+          },
+          "parsed": true,
+          "referenced": 3,
+          "runs": {
+            "by_length": {
+              "1": 41,
+              "17+": 1,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 42,
+            "longest": 131
+          },
+          "sites": 172,
+          "unreferenced": 169
+        },
         "sites": 172
       },
       "build": {
@@ -235,6 +255,23 @@
           "parsed": true,
           "sites": 27,
           "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 25,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 25,
+            "longest": 1
+          },
+          "sites": 27,
+          "unreferenced": 27
         },
         "sites": 27
       },
@@ -433,6 +470,23 @@
           "sites": 1,
           "table_run_at_site": 0
         },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 1,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 1,
+            "longest": 1
+          },
+          "sites": 1,
+          "unreferenced": 1
+        },
         "sites": 1
       },
       "build": {
@@ -611,6 +665,23 @@
           "parsed": true,
           "sites": 8,
           "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 8,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 8,
+            "longest": 1
+          },
+          "sites": 8,
+          "unreferenced": 8
         },
         "sites": 8
       },
@@ -871,6 +942,25 @@
           "parsed": true,
           "sites": 8,
           "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {
+            "other": 3
+          },
+          "parsed": true,
+          "referenced": 3,
+          "runs": {
+            "by_length": {
+              "1": 6,
+              "17+": 0,
+              "2-4": 1,
+              "5-16": 0
+            },
+            "count": 7,
+            "longest": 2
+          },
+          "sites": 8,
+          "unreferenced": 5
         },
         "sites": 9
       },
