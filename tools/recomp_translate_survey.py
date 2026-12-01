@@ -30,16 +30,13 @@ GAME_MODULES = ("tmntgame.exe", "tmnt.exe", "devicemapper.exe", "base.dll", "loc
 
 
 def select_modules(names):
-    """Archive member names that are game modules: exactly one member per base name, or it is an error."""
-    chosen = {}
-    for name in names:
-        base = os.path.basename(name).lower()
-        if base in GAME_MODULES:
-            chosen.setdefault(base, []).append(name)
-    dupes = sorted(b for b, members in chosen.items() if len(members) != 1)
-    if dupes:
-        raise SystemExit("expected exactly one archive member per game module; ambiguous: %s" % ", ".join(dupes))
-    return [chosen[b][0] for b in sorted(chosen)]
+    """Archive member names of the game modules, sorted by base name then by member path.
+
+    A module can appear more than once in an archive (a copy in another folder). Every copy is measured and told
+    apart in the report by its hash, so none is silently dropped.
+    """
+    chosen = [n for n in names if os.path.basename(n).lower() in GAME_MODULES]
+    return sorted(chosen, key=lambda n: (os.path.basename(n).lower(), n))
 
 
 def survey(args):
@@ -64,8 +61,10 @@ def survey(args):
                     rep = report_tool.build_report(ns)
                 except SystemExit as exc:
                     rep = {"refused": str(exc)}
+                except Exception as exc:  # one broken module must not hide the others; only the type is kept
+                    rep = {"refused": "error: %s" % type(exc).__name__}
                 entry = {"module": base, "bytes": infos[name].file_size}
-                for key in ("source", "framework", "translator", "output", "compile"):
+                for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]
                 modules.append(entry)
@@ -97,12 +96,8 @@ def self_test():
              "Teenage Mutant Ninja Turtles/TMNT.exe", "Teenage Mutant Ninja Turtles/local.dll"]
     got = [os.path.basename(n) for n in select_modules(names)]
     assert got == ["base.dll", "local.dll", "TMNT.exe", "TMNTGame.exe"], got
-    try:
-        select_modules(["a/base.dll", "b/base.dll"])
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("duplicate module names must be refused")
+    dup = select_modules(["b/base.dll", "a/base.dll", "x/readme.txt"])
+    assert dup == ["a/base.dll", "b/base.dll"], dup
     print("self-test ok")
     return 0
 
