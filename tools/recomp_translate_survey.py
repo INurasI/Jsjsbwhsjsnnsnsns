@@ -586,6 +586,33 @@ def trap_references(gen, path):
         key = "1" if n == 1 else "2-4" if n <= 4 else "5-16" if n <= 16 else "17+"
         buckets[key] += 1
     out["runs"] = {"count": len(runs), "longest": max(runs) if runs else 0, "by_length": buckets}
+    # the longest runs: where they sit and which byte values they are made of (counts only, no bytes)
+    spans, start, length = [], None, 0
+    for i, a in enumerate(addrs):
+        if i and a == addrs[i - 1] + 1:
+            length += 1
+        else:
+            if start is not None and length >= 2:
+                spans.append((start, length))
+            start, length = a, 1
+    if start is not None and length >= 2:
+        spans.append((start, length))
+    spans.sort(key=lambda t: -t[1])
+    described = []
+    for start, length in spans[:5]:
+        histogram = {}
+        for k in range(length):
+            b = raw(start + k, 1)
+            key = "%02x" % b[0] if b else "unreadable"
+            histogram[key] = histogram.get(key, 0) + 1
+        section = next((sec.name for sec in binary.sections
+                        if base + sec.virtual_address <= start < base + sec.virtual_address + sec.virtual_size), "?")
+        described.append({"length": length, "section": section,
+                          "offset_in_section": start - base - next(
+                              (sec.virtual_address for sec in binary.sections
+                               if base + sec.virtual_address <= start < base + sec.virtual_address + sec.virtual_size), 0),
+                          "bytes": dict(sorted(histogram.items(), key=lambda kv: -kv[1])[:6])})
+    out["runs"]["longest_runs"] = described
     out["parsed"] = True
     return out
 
