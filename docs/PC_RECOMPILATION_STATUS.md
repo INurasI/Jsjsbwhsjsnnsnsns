@@ -807,7 +807,7 @@ The byte-level test above looked at the byte just before each `int3`. That test 
 
 | module | sites | what precedes them | the one long run | other |
 |---|---|---|---|---|
-| `base.dll` | 172 | `int3` after a direct call 27, after a conditional jump 12, after a direct jump 2 | 131 consecutive trap addresses in `.text`: 128 × `0x07`, 2 × `0x06`, 1 × `int3`. All bytes are from `{06, 07, CC}`: this is a data block that the walk decoded as code | `int3` sites with no branch reaching them: 169 |
+| `base.dll` | 172 | `int3` after a direct call 27, after a conditional jump 12, after a direct jump 2 | 131 consecutive trap addresses in `.text`: 128 × `0x07`, 2 × `0x06`, 1 × `int3`. All bytes are from `{06, 07, CC}`: this is a data block that the walk decoded as code | traps with no branch reaching them: 169 of 172 |
 | `DeviceMapper.exe` | 27 | `int3` right after a direct call 25; first instruction of a function 2 | none | all isolated |
 | `TMNT.exe` | 8 | `int3` right after a call: direct 7, indirect 1 | none | all isolated |
 | `local.dll` | 1 | `int3` right after an indirect call | none | isolated |
