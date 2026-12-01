@@ -2,6 +2,12 @@
   "builds": [
     {
       "build": "devicemapper",
+      "compile": {
+        "compiled": 8,
+        "error_categories": {},
+        "failed": 0,
+        "files": 8
+      },
       "discovery": {
         "errors": 0,
         "functions": 1528,
@@ -38,6 +44,12 @@
     },
     {
       "build": "tmnt_core",
+      "compile": {
+        "compiled": 19,
+        "error_categories": {},
+        "failed": 0,
+        "files": 19
+      },
       "discovery": {
         "errors": 130,
         "functions": 8241,
