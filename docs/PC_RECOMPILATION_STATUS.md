@@ -730,3 +730,10 @@ This is the expected result for a packed image: the code that a translator needs
 | `TMNTGame.exe` | 2 | 1 / 1 | 0 | `function too large` 1; 8 instances of 6 other kinds | 2 / 2 |
 
 The three modules with code are not packed in the way `TMNTGame.exe` is. What they call, and whether `TMNTGame.exe` loads any of them at run time, is not measured yet. The counts do not show that any of this runs correctly.
+
+### Links between the modules (CI, counts and the game-module import names only)
+
+- `TMNT.exe` imports three functions from `base.dll` (memory allocator, matrix identity, allocator malloc, all in the `ubi` namespace). It is the only module that imports from `base.dll` in the survey.
+- `base.dll` exports 2077 functions, `TMNT.exe` 8, `local.dll` 1, `DeviceMapper.exe` 0, `TMNTGame.exe` 0.
+- `TMNTGame.exe` imports 16 libraries, one entry each for most of them (Direct3D 9, DirectSound, DirectInput, XInput, Bink, EAX, Winsock, and others), and no game module. Its byte image contains no game module name, and it has `LoadLibraryA` and `GetProcAddress` names. How it reaches `base.dll`, if it does, is not visible statically.
+- `TMNT.exe` names `TMNTGame.exe` in its bytes once, so it may start the packed executable. Not verified.
