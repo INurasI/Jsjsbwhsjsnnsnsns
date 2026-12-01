@@ -1,6 +1,7 @@
 {
   "builds": [
     {
+      "bad_runs": 0,
       "build": "devicemapper",
       "compile": {
         "compiled": 8,
@@ -43,6 +44,7 @@
       }
     },
     {
+      "bad_runs": 1,
       "build": "tmnt_core",
       "compile": {
         "compiled": 19,
