@@ -1,0 +1,32 @@
+{
+  "compile": null,
+  "framework": {
+    "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+    "license": "MIT",
+    "name": "Recomp-Framework",
+    "translator": "tools/recomp64.py"
+  },
+  "note": "counts only; the generated C is derived from the game and is deleted after this report",
+  "output": null,
+  "schema": 1,
+  "source": {
+    "bytes": 7266304,
+    "pe": {
+      "machine": "0x14c",
+      "sections": 3
+    },
+    "sha256": "d6d011c2bec03b1fc506d86b182b0e8d97e6dcb743aa36f581c329ac931c83c1"
+  },
+  "tool": "recomp_translate_report",
+  "translator": {
+    "dropped_mid_instruction_starts": 0,
+    "error_kind": "KeyError",
+    "exit_status": 1,
+    "extra_functions": null,
+    "functions": null,
+    "imports_referenced": null,
+    "native": null,
+    "pdata_functions": null,
+    "unsupported": {}
+  }
+}
