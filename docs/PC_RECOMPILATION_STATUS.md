@@ -910,3 +910,16 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - The data-run fix from the GUIDE (add the callee to `NORETURN_ADDRS`, or the entry to `NOT_ENTRIES`) does not
   apply here: the preceding instruction is not a call. The next step is to find out which code reaches the run
   (a jump, a pointer, or a fall-through), and only then to change the build config.
+
+## Methods compared for the port (checked against their own documents, not run on this game)
+
+| method | input it needs | targets | APIs in the documents | fit for this game |
+|---|---|---|---|---|
+| AntiStatic Recomp Toolkit `d25ba47` (Unlicense) | unpacked 32-bit PE, build config with addresses | Linux, Windows (no Android in its documents) | Win32 stand-ins, DirectDraw, D3D6–7 on Vulkan, D3D9 through DXVK | measured here: the unpacked modules translate and compile; not linked, not run |
+| recomp-kit `4a7da07` (MIT; `veritr1x/recomp-kit`) | the game's disc or files, Ghidra 12.1.3 listings (`tools/setup.py`), a game repository with `game.toml` | macOS, iOS, Android (NDK arm64, API 29), Linux, Windows | kernel32/user32 shims, DirectDraw, Direct3D 2 and 8, Direct3D 9 (Metal, Vulkan, WebGPU), DirectSound, DirectInput | the only one of these with an Android target and the APIs this game uses; not tried: it needs Ghidra analysis of the unpacked modules first, and it has only one game (Populous) as an example |
+| Recomp-Framework `80ab744` (MIT) | a DRM-free executable | macOS (64-bit and i386 Mach-O) | Metal, DXVK | excluded (see above) |
+
+- The `TMNTGame.exe` file is packed; the game code is in the unpacked modules. Whichever method is chosen, the
+  question of which module starts the game still has to be answered from the unpacked files.
+- Next step for the Android goal: a Ghidra analysis of the unpacked modules in CI, following recomp-kit's own
+  `tools/setup.py` with the same pinned version. This is not started.
