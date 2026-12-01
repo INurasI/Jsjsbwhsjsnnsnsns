@@ -86,9 +86,9 @@ def run_build(framework, game, cfg, work, python):
     log = proc.stdout + proc.stderr
     record = {"build": name, "exit_status": proc.returncode}
     if proc.returncode != 0:
-        # the translator's own message names files and addresses; only its last word is kept
+        # the translator's last line may name files and addresses: paths are replaced, the rest is kept
         last = (log.strip().splitlines() or [""])[-1]
-        record["error"] = re.sub(r"[^A-Za-z_ ]", "", last).split()[-1:] or ["unknown"]
+        record["error"] = category(re.sub(r"\S*[/\\]\S*", "<path>", last))
     record.update(parse_log(log))
     record["warnings"] = warning_counts(os.path.join(out_dir, "warnings.txt"))
     record["rejected"] = {"lines": line_count(os.path.join(out_dir, "rejected.txt"))}
@@ -121,6 +121,9 @@ def main(argv):
     ap.add_argument("--python", default=sys.executable, help="the interpreter with capstone and unicorn")
     ap.add_argument("--selftest", action="store_true", help="also run the toolkit's self-test")
     args = ap.parse_args(argv)
+    # the translator runs with the toolkit's directory as its working directory: every path must be absolute
+    args.framework, args.game, args.builds, args.out, args.work = (
+        os.path.abspath(p) for p in (args.framework, args.game, args.builds, args.out, args.work))
 
     cfgs = sorted(os.path.join(args.builds, f) for f in os.listdir(args.builds)
                   if f.endswith(".py") and not f.startswith("_"))
