@@ -1,13 +1,22 @@
 {
-  "compile": null,
+  "compile": {
+    "attempted": 2,
+    "failed": 0,
+    "ok": 2
+  },
   "framework": {
     "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
     "license": "MIT",
     "name": "Recomp-Framework",
-    "translator": "tools/recomp64.py"
+    "translator": "win32/tools/recomp_w32.py"
   },
   "note": "counts only; the generated C is derived from the game and is deleted after this report",
-  "output": null,
+  "output": {
+    "code_bytes": 7742,
+    "code_files": 1,
+    "functions_declared": 2,
+    "tables_present": true
+  },
   "schema": 1,
   "source": {
     "bytes": 7266304,
@@ -19,14 +28,24 @@
   },
   "tool": "recomp_translate_report",
   "translator": {
+    "data_pointer_functions": 1,
     "dropped_mid_instruction_starts": 0,
-    "error_kind": "KeyError",
-    "exit_status": 1,
+    "entry_and_call_functions": 1,
+    "error_kind": null,
+    "exit_status": 0,
     "extra_functions": null,
-    "functions": null,
-    "imports_referenced": null,
-    "native": null,
+    "functions": 2,
+    "imports_referenced": 0,
+    "native": 0,
     "pdata_functions": null,
-    "unsupported": {}
+    "unsupported": {
+      "<error: function too large>": 1,
+      "arpl": 2,
+      "enter": 2,
+      "outsd": 1,
+      "push": 1,
+      "salc": 1,
+      "sti": 1
+    }
   }
 }
