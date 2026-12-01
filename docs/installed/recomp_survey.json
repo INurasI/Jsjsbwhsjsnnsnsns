@@ -6,6 +6,20 @@
   },
   "modules": [
     {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 42,
+          "pop": 128,
+          "push": 2
+        },
+        "sites": 172
+      },
+      "build": {
+        "library_bytes": 80073004,
+        "objects_ok": 7,
+        "units": 7,
+        "units_failed": 0
+      },
       "bytes": 798720,
       "code": {
         "calls": {
@@ -38,9 +52,10 @@
         }
       },
       "compile": {
-        "attempted": 7,
+        "attempted": 0,
         "failed": 0,
-        "ok": 7
+        "ok": 0,
+        "skipped": "no --cc given"
       },
       "framework": {
         "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
@@ -152,6 +167,18 @@
       }
     },
     {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 27
+        },
+        "sites": 27
+      },
+      "build": {
+        "library_bytes": 51851314,
+        "objects_ok": 5,
+        "units": 5,
+        "units_failed": 0
+      },
       "bytes": 339968,
       "code": {
         "calls": {
@@ -181,9 +208,10 @@
         }
       },
       "compile": {
-        "attempted": 5,
+        "attempted": 0,
         "failed": 0,
-        "ok": 5
+        "ok": 0,
+        "skipped": "no --cc given"
       },
       "framework": {
         "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
@@ -311,6 +339,18 @@
       }
     },
     {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 1
+        },
+        "sites": 1
+      },
+      "build": {
+        "library_bytes": 734252,
+        "objects_ok": 2,
+        "units": 2,
+        "units_failed": 0
+      },
       "bytes": 274432,
       "code": {
         "calls": {
@@ -342,9 +382,10 @@
         }
       },
       "compile": {
-        "attempted": 2,
+        "attempted": 0,
         "failed": 0,
-        "ok": 2
+        "ok": 0,
+        "skipped": "no --cc given"
       },
       "framework": {
         "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
@@ -450,6 +491,18 @@
       }
     },
     {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 8
+        },
+        "sites": 8
+      },
+      "build": {
+        "library_bytes": 33542216,
+        "objects_ok": 5,
+        "units": 5,
+        "units_failed": 0
+      },
       "bytes": 585728,
       "code": {
         "calls": {
@@ -491,9 +544,10 @@
         }
       },
       "compile": {
-        "attempted": 5,
+        "attempted": 0,
         "failed": 0,
-        "ok": 5
+        "ok": 0,
+        "skipped": "no --cc given"
       },
       "framework": {
         "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
@@ -640,6 +694,24 @@
       }
     },
     {
+      "bad_insn": {
+        "by_mnemonic": {
+          "arpl": 2,
+          "enter": 2,
+          "outsd": 1,
+          "push": 1,
+          "salc": 1,
+          "sti": 1,
+          "translator": 1
+        },
+        "sites": 9
+      },
+      "build": {
+        "library_bytes": 63694,
+        "objects_ok": 2,
+        "units": 2,
+        "units_failed": 0
+      },
       "bytes": 7266304,
       "code": {
         "calls": {
@@ -669,9 +741,10 @@
         }
       },
       "compile": {
-        "attempted": 2,
+        "attempted": 0,
         "failed": 0,
-        "ok": 2
+        "ok": 0,
+        "skipped": "no --cc given"
       },
       "framework": {
         "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
