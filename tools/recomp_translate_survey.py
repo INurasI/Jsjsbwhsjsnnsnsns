@@ -350,7 +350,7 @@ def survey(args):
                 ns = argparse.Namespace(
                     framework=args.framework, framework_commit=args.framework_commit, exe=exe,
                     out=os.path.join(work_root, "report_%d.json" % n), work=os.path.join(work_root, "work_%d" % n),
-                    jobs=args.jobs, cc=args.cc, keep_work=False, python=args.python)
+                    jobs=args.jobs, cc=args.cc, keep_work=True, python=args.python)
                 try:
                     rep = report_tool.build_report(ns)
                 except SystemExit as exc:
@@ -358,6 +358,7 @@ def survey(args):
                 except Exception as exc:  # one broken module must not hide the others; only the type is kept
                     rep = {"refused": "error: %s" % type(exc).__name__}
                 entry = {"module": base, "bytes": infos[name].file_size}
+                gen_dir = os.path.join(ns.work, "gen")
                 try:
                     all_pairs.update(import_names(exe))
                 except Exception as exc:
@@ -377,6 +378,17 @@ def survey(args):
                 for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]
+                if rep.get("translator", {}).get("exit_status") == 0 and os.path.isdir(gen_dir):
+                    try:
+                        import recomp_link_check
+                        linked = recomp_link_check.check(args.framework, gen_dir, os.path.join(work_root, "link_%d" % n),
+                                                         args.cc, args.jobs)
+                        entry["link"] = linked
+                    except SystemExit as exc:
+                        entry["link"] = {"refused": str(exc)}
+                    except Exception as exc:
+                        entry["link"] = {"error": type(exc).__name__}
+                shutil.rmtree(ns.work, ignore_errors=True)
                 modules.append(entry)
                 os.remove(exe)
         finally:
