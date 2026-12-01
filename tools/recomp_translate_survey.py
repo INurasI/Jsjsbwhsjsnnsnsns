@@ -160,6 +160,121 @@ def call_summary(path):
     return {"parsed": True, "calls": calls, "string_refs": refs, "string_occurrences_mapped": occurrences}
 
 
+def reach_summary(path, limit=400000):
+    """Recursive disassembly from the entry point over direct calls and jumps, in the executable sections.
+
+    Follows direct calls and jumps and both sides of conditional jumps. Indirect transfers (through a register or a
+    table) are not followed; they are counted. Counts only: how much code is reached, what it calls by name, and how
+    many references to game-module strings sit in reached code.
+    """
+    import capstone
+    import lief
+    from capstone import x86
+    from collections import deque
+    with open(path, "rb") as f:
+        data = f.read()
+    binary = lief.PE.parse(path)
+    if binary is None:
+        return {"parsed": False}
+    base = binary.optional_header.imagebase
+    entry = base + binary.optional_header.addressof_entrypoint
+    slots = {}
+    for imp in binary.imports:
+        for e in imp.entries:
+            if e.name:
+                slots[base + e.iat_address] = (e.name, imp.name.lower())
+    sections = [sec for sec in binary.sections if sec.size and sec.offset]
+    exec_secs = [sec for sec in sections if sec.characteristics & EXECUTE]
+
+    def in_exec(va):
+        return any(base + sec.virtual_address <= va < base + sec.virtual_address + sec.size for sec in exec_secs)
+
+    def bytes_at(va, n=15):
+        for sec in sections:
+            start = base + sec.virtual_address
+            if start <= va < start + sec.size:
+                off = sec.offset + (va - start)
+                return data[off:min(off + n, sec.offset + sec.size)]
+        return b""
+
+    targets = {}
+    for name in CODE_STRINGS:
+        for enc, label in ((name.encode("ascii"), "ascii"), (name.encode("utf-16le"), "utf16")):
+            start = 0
+            while True:
+                pos = data.find(enc, start)
+                if pos < 0:
+                    break
+                for sec in sections:
+                    if sec.offset <= pos < sec.offset + sec.size:
+                        targets.setdefault(base + sec.virtual_address + (pos - sec.offset), set()).add(
+                            "%s/%s" % (name.lower(), label))
+                        break
+                start = pos + 1
+
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+    md.detail = True
+    work = deque([entry])
+    seen_starts = set()
+    functions = set()
+    counts = {"instructions": 0, "direct_calls": 0, "direct_jumps": 0, "indirect_calls": 0,
+              "indirect_jumps": 0, "calls_through_import_slot": 0, "truncated": False}
+    named = {}
+    refs = {}
+    stop_mnemonics = {"ret", "retf", "iret", "hlt", "ud2", "int3"}
+    while work:
+        start = work.popleft()
+        va = start
+        while va not in seen_starts and in_exec(va):
+            if counts["instructions"] >= limit:
+                counts["truncated"] = True
+                work.clear()
+                break
+            raw = bytes_at(va)
+            ins = next(md.disasm(raw, va, count=1), None)
+            if ins is None:
+                break
+            seen_starts.add(va)
+            counts["instructions"] += 1
+            for op in ins.operands:
+                if op.type == x86.X86_OP_IMM and op.imm in targets:
+                    for key in targets[op.imm]:
+                        refs[key] = refs.get(key, 0) + 1
+                if op.type == x86.X86_OP_MEM and op.mem.base == 0 and op.mem.index == 0 and op.mem.disp in targets:
+                    for key in targets[op.mem.disp]:
+                        refs[key] = refs.get(key, 0) + 1
+            nxt = va + ins.size
+            m = ins.mnemonic
+            if m == "call":
+                op = ins.operands[0]
+                if op.type == x86.X86_OP_IMM:
+                    counts["direct_calls"] += 1
+                    functions.add(op.imm)
+                    work.append(op.imm)
+                elif op.type == x86.X86_OP_MEM and op.mem.base == 0 and op.mem.index == 0:
+                    counts["calls_through_import_slot"] += 1
+                    slot = slots.get(op.mem.disp)
+                    if slot and (slot[1] in GAME_MODULES or slot[0] in LAUNCH_APIS):
+                        named[slot[0]] = named.get(slot[0], 0) + 1
+                else:
+                    counts["indirect_calls"] += 1
+            elif m.startswith("j"):
+                op = ins.operands[0]
+                if op.type == x86.X86_OP_IMM:
+                    counts["direct_jumps"] += 1
+                    work.append(op.imm)
+                else:
+                    counts["indirect_jumps"] += 1
+                if m == "jmp":
+                    break
+            if m in stop_mnemonics or (m == "jmp"):
+                break
+            va = nxt
+    return {"parsed": True, "entry_in_exec": in_exec(entry), "reached": counts,
+            "functions_called_directly": len(functions), "named_calls": named,
+            "string_refs_in_reached_code": refs}
+
+
 def survey(args):
     with zipfile.ZipFile(args.archive) as z:
         infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
@@ -196,6 +311,10 @@ def survey(args):
                     entry["code"] = call_summary(exe)
                 except Exception as exc:
                     entry["code"] = {"error": type(exc).__name__}
+                try:
+                    entry["reach"] = reach_summary(exe)
+                except Exception as exc:
+                    entry["reach"] = {"error": type(exc).__name__}
                 for key in ("refused", "source", "framework", "translator", "output", "compile"):
                     if key in rep:
                         entry[key] = rep[key]

@@ -79,6 +79,23 @@ class LinkSummaryTest(unittest.TestCase):
         self.assertEqual(code["calls"]["through_import_slot"], 0)
         self.assertEqual(code["string_refs"]["absolute_operand_hits"], 0, code)
 
+    def test_recursive_reach_from_the_entry_point(self):
+        try:
+            import lief  # noqa: F401
+        except ImportError:
+            self.skipTest("lief is not installed")
+        sys.path.insert(0, str(REPO / "tools"))
+        import recomp_translate_survey as survey
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "synthetic32.exe"
+            _fixture.synthetic_pe32(exe)
+            reach = survey.reach_summary(str(exe))
+        # entry f1 (mov, call f2, ret) and f2 (add, ret): five instructions, one direct call, no indirect transfers
+        self.assertTrue(reach["parsed"])
+        self.assertEqual(reach["reached"]["instructions"], 5, reach)
+        self.assertEqual(reach["reached"]["direct_calls"], 1, reach)
+        self.assertEqual(reach["reached"]["indirect_jumps"], 0, reach)
+
     def test_import_slot_calls_are_named_for_launch_apis(self):
         try:
             import lief  # noqa: F401
