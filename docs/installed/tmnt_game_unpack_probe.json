@@ -1,23 +1,28 @@
 {
-  "api_calls": {},
-  "chunks": 265,
+  "api_calls": {
+    "GetProcAddress": 218,
+    "LoadLibraryA": 16,
+    "VirtualProtect": 2
+  },
+  "chunks": 266,
+  "dump_bytes": 90025984,
+  "dump_sha256": "17a7143ea8085d6affc59ca7ee94dd53f005b22dcfeeb9c73d2178051988538d",
   "entry": "0x59d23f0",
-  "fault_count": 1,
-  "faults": [
-    {
-      "access": 19,
-      "address": "0x3fd8735e",
-      "eip": "0x55f86b4"
-    }
-  ],
+  "fault_count": 0,
+  "faults": [],
   "hot_pages_top": [
     [
       "0x59d2000",
       265
+    ],
+    [
+      "0x76b000",
+      1
     ]
   ],
   "image_base": "0x400000",
-  "instructions_executed_approx": 530000000,
+  "imports_filled": 19,
+  "instructions_executed_approx": 532000000,
   "mnemonic_sample": 5000000,
   "mnemonic_sample_stopped_at": "0x59d24b9",
   "mnemonics_first_instructions": {
@@ -44,7 +49,7 @@
     "xor": 120378
   },
   "schema": 1,
-  "seconds": 55.2,
+  "seconds": 42.7,
   "sections": [
     {
       "name": "rr01",
@@ -67,30 +72,8 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "context": {
-      "instruction": "add byte ptr [eax], al",
-      "registers": {
-        "eax": "0x3fd8735e",
-        "ebp": "0xffffff9d",
-        "ebx": "0x59da2e4",
-        "ecx": "0xffffffff",
-        "edi": "0xe3a3f7ac",
-        "edx": "0x1c8a0117",
-        "esi": "0x401000",
-        "esp": "0x1ffed0"
-      },
-      "selectors": {
-        "cs": "0x8",
-        "ds": "0x10",
-        "es": "0x10",
-        "fs": "0x18",
-        "gs": "0x10",
-        "ss": "0x10"
-      }
-    },
-    "eip": "0x55f86b4",
-    "error": "Invalid memory read (UC_ERR_READ_UNMAPPED)",
-    "reason": "fault"
+    "eip": "0x76b59f",
+    "reason": "entered_unpack_section"
   },
   "tool": "unpack_probe",
   "unknown_apis": {}
