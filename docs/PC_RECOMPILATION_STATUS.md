@@ -955,3 +955,45 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
   set resolve to these, not to the toolkit. A translation of them, or a stand-in for MFC, is a separate, large piece of
   work, and it is a question of licence and of what the APK may contain (no archive-derived code or data). This is a
   decision for the owner, not a step to take silently.
+
+## Reference project: phys-winner/pc_decomp_cdre (Crashday Redline Edition, Android, GPL-3.0)
+
+Read from its `ca8f2f7` (version 0.3-dev). Facts only; no game data was downloaded.
+
+- Same class of method. Its x86-to-C generation is `reference/pcrecomp` (MIT, sp00nz, "The Void"). Our CI
+  translator is AntiStatic Recomp Toolkit, which vendors the same lineage. Both are x86-to-C per function, with
+  one build config per exact file.
+- Pinning: `config/modules.json` lists every module with its SHA-256, its load base and its jump-table checks.
+  The translated images are checked against canonical reports before a build. This is the step we already have
+  in the build configs (SHA-256 and explicit bases), and it should stay.
+- System runtime libraries are translated from the original files, not stubbed: `msvcr120`, `msvcp120`, `msvcrt`,
+  `d3dx9_43`, `d3dx9_31`, `d3dcompiler_43`, `d3dcompiler_41`, each with its own base, hash and function catalogue.
+  This is the answer to the open question about the MFC71, MSVCP71 and MSVCR71 imports of TMNT. The same route is
+  open for them (they are in the archive; see `installed_copy_metadata.json`).
+- Graphics: their Direct3D 9 renderer is their own port layer (OpenGL ES on Android; Vulkan/DXVK kept for
+  developers only). Not AntiStatic's DXVK route.
+- Build: Python tools, the Android NDK (arm64, API 29 or later), no Gradle. APK signing uses the owner's existing
+  key and certificate, validated before packaging; they never generate a key.
+- Their known limitations are listed honestly in the readme (a full career not tested, multiplayer unavailable,
+  physical controllers not tested).
+
+### Where the example conflicts with this project's rules
+
+1. **Wrapper removal.** `tools/extract_steam_wrapper.py` decodes the game's executable wrapper: a header of XOR-chained
+   words with signature `0xC0DEC0DF`, and an XTEA-CBC body. That is protection removal. Our rule forbids unpacking
+   `protect.*` by hand, and `TMNTGame.exe` is in the same class (packed). We do not do this for TMNTGame.exe unless
+   the owner changes the rule explicitly. The example's method does not reach the game code without it.
+2. **Shipped derived data.** The example commits the canonical generated C, its headers, dispatch and reports, and
+   bundles "eight prepared program images" in the APK. Our rules forbid committing or packaging anything derived from
+   the game's files, and the APK may contain only code. So the example's layout cannot be copied as it stands. Only the
+   method (the pipeline and the checks) can be taken: generation is done in CI, and only counts and hashes are kept.
+3. **Original binaries are needed on the player's side.** Their build expects the owner's own copies at the paths in
+   `config/modules.json`. The port here would follow the same rule: the translation runs in CI from the archive, and no
+   game file leaves the CI job.
+
+### What this project takes from the example now
+
+- The runtime DLLs of the game archive (`msvcr71.dll`, `msvcp71.dll`, `MFC71.dll`) are extracted in CI with the executables.
+  Their SHA-256 and size are recorded in `docs/installed/antistatic_modules.txt` (no content). The next step is to pin
+  them in the build config and translate them with the game, as the example does with its runtime.
+- Not taken: the wrapper removal (conflicts with the rules), committed generated C, and images in the APK.
