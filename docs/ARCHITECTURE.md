@@ -1,7 +1,9 @@
 # Architecture decision — TMNT (2007) PC → Android ARM64
 
-**Date:** 2026-11-14  
-**Status:** Direction locked and implemented — all 13 stages complete, 13/13 host smoke tests pass. On-device build pending Android SDK/NDK.  
+> **Active scope:** The target is the Windows PC release. PS2 is out of scope. PC BIG v42 and one LZO/FileEntry subset are now directly validated; other format and runtime assumptions remain provisional until checked against original PC data.
+
+**Date:** 2026-11-15
+**Status:** Native Android scaffolding exists, but it is not a playable PC port. Direct PC BIG v42/LZO/FileEntry validation now passes on the authorized archive subset; PC scene geometry/material decoding and on-device scene rendering remain incomplete. Historical host smoke tests are not gameplay acceptance evidence.
 **Constraint:** Native ARM64 APK, no Wine/Winlator/emulator, no proprietary data in repo.
 
 ## 1. Goals and non-goals
@@ -56,7 +58,7 @@ What B requires (per task):
 * **Cons:** Highest complexity. D3D9 translation alone is a project (state machine, shaders, render targets, shadows, post). SecuROM-protected EXE may not be liftable at all. Legal status of generated/derived code must be distinguished from new integration code (as rePOP's license does). No PC TMNT precedent for this route was found.
 * **Risks:** Chosen before studying the PE, it commits to shimming the entire Windows surface. One wrong assumption about the import table stalls the whole port.
 
-**Current evidence:** None of the B prerequisites are met (no PE dump, no import list, no D3D call trace). B must stay **investigate-only** until Milestone 0.
+**Current evidence (2026-11-15):** the PE dump and import list now exist, and a heuristic lift of 1,822 candidate functions compiles into a partial x86-64 relocatable object. A validated control-flow model, complete dynamic-API inventory, D3D9 render-call traces, ARM64 linking and device launch do not exist. See [PC executable recompilation status](PC_RECOMPILATION_STATUS.md). B stays **investigate-only**: the partial lift shows lifting is tractable on selected functions, not that the port works.
 
 ### Path C — Hybrid native port
 

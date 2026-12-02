@@ -1,0 +1,216 @@
+{
+  "builds": [
+    {
+      "bad_runs": 0,
+      "build": "devicemapper",
+      "compile": {
+        "compiled": 8,
+        "error_categories": {},
+        "failed": 0,
+        "files": 8
+      },
+      "discovery": {
+        "errors": 0,
+        "functions": 1528,
+        "instructions": 46282
+      },
+      "error_categories": {},
+      "error_lines": 0,
+      "exceptions": {
+        "cxx_tables": 0,
+        "seh_tables": 0
+      },
+      "exit_status": 0,
+      "generated": {
+        "files": 5,
+        "functions": 1528,
+        "lines": 143400,
+        "warnings": 0
+      },
+      "imports": {
+        "between_modules": 0,
+        "calls_direct": 0,
+        "distinct": 277,
+        "from_runtime": 277
+      },
+      "no_code_entries": 0,
+      "rejected": {
+        "lines": 32
+      },
+      "runtime_coverage": {
+        "by_name_in_runtime": 264,
+        "dlls": {
+          "ADVAPI32": {
+            "by_name_in_runtime": 8,
+            "imports": 9
+          },
+          "COMCTL32": {
+            "by_name_in_runtime": 1,
+            "imports": 4
+          },
+          "DINPUT8": {
+            "by_name_in_runtime": 1,
+            "imports": 1
+          },
+          "GDI32": {
+            "by_name_in_runtime": 26,
+            "imports": 29
+          },
+          "KERNEL32": {
+            "by_name_in_runtime": 111,
+            "imports": 113
+          },
+          "OLEAUT32": {
+            "by_name_in_runtime": 0,
+            "imports": 4
+          },
+          "SHLWAPI": {
+            "by_name_in_runtime": 2,
+            "imports": 2
+          },
+          "USER32": {
+            "by_name_in_runtime": 112,
+            "imports": 112
+          },
+          "WINSPOOL": {
+            "by_name_in_runtime": 3,
+            "imports": 3
+          }
+        },
+        "imports": 277,
+        "not_in_runtime": 8,
+        "ordinal": 5
+      },
+      "warnings": {
+        "by_category": {},
+        "categories": 0,
+        "lines": 0
+      }
+    },
+    {
+      "bad_runs": 42,
+      "build": "tmnt_core",
+      "compile": {
+        "compiled": 59,
+        "error_categories": {},
+        "failed": 0,
+        "files": 59
+      },
+      "discovery": {
+        "errors": 183,
+        "functions": 22442,
+        "instructions": 536624
+      },
+      "error_categories": {
+        "unexpected instruction pop es": 20
+      },
+      "error_lines": 20,
+      "exceptions": {
+        "cxx_tables": 1638,
+        "seh_tables": 4
+      },
+      "exit_status": 0,
+      "generated": {
+        "files": 56,
+        "functions": 22442,
+        "lines": 1663485,
+        "warnings": 318
+      },
+      "imports": {
+        "between_modules": 773,
+        "calls_direct": 757,
+        "distinct": 593,
+        "from_runtime": 869
+      },
+      "no_code_entries": 2,
+      "rejected": {
+        "lines": 2073
+      },
+      "runtime_coverage": {
+        "by_name_in_runtime": 545,
+        "dlls": {
+          "ADVAPI32": {
+            "by_name_in_runtime": 3,
+            "imports": 5
+          },
+          "COMCTL32": {
+            "by_name_in_runtime": 0,
+            "imports": 2
+          },
+          "COMDLG32": {
+            "by_name_in_runtime": 1,
+            "imports": 1
+          },
+          "DETECTIONAPI": {
+            "by_name_in_runtime": 0,
+            "imports": 13
+          },
+          "GDI32": {
+            "by_name_in_runtime": 96,
+            "imports": 115
+          },
+          "KERNEL32": {
+            "by_name_in_runtime": 233,
+            "imports": 239
+          },
+          "OLEAUT32": {
+            "by_name_in_runtime": 0,
+            "imports": 1
+          },
+          "SHELL32": {
+            "by_name_in_runtime": 1,
+            "imports": 2
+          },
+          "SHLWAPI": {
+            "by_name_in_runtime": 6,
+            "imports": 7
+          },
+          "USER32": {
+            "by_name_in_runtime": 205,
+            "imports": 208
+          }
+        },
+        "imports": 593,
+        "not_in_runtime": 47,
+        "ordinal": 1
+      },
+      "warnings": {
+        "by_category": {
+          "#: # arpl word ptr [esp + ebp*# + #], sp: instruction": 1,
+          "#: # bound ebp, qword ptr [ebp + #]: instruction": 1,
+          "#: # bound ebp, qword ptr gs:[ebx + #]: instruction": 1,
+          "#: # bound esi, qword ptr [eax + #]: instruction": 1,
+          "#: # in al, dx: instruction": 4,
+          "#: # in ax, dx: instruction": 1,
+          "#: # in eax, dx: instruction": 1,
+          "#: # insd dword ptr es:[edi], dx: instruction": 6,
+          "#: # int #: instruction": 16,
+          "#: # les eax, ptr [ecx]: instruction": 1,
+          "#: # mov gs, word ptr [ebp + eax + #]: register gs": 2,
+          "#: # out dx, al: instruction": 2,
+          "#: # outsb dx, byte ptr [esi]: instruction": 2,
+          "#: # pop es: register es": 128,
+          "#: # push es: register es": 2,
+          "#: # push ss: register ss": 1,
+          "#: exception handler goes on at #: not translated": 141,
+          "#: no code at the entry": 2,
+          "#: successor # of # not in function": 1,
+          "#: successor a#e of # not in function": 1
+        },
+        "categories": 23,
+        "lines": 318
+      }
+    }
+  ],
+  "framework": {
+    "commit": "d25ba47b3aed5440857643c29218168aae4fb567",
+    "name": "AntiStatic Recomp Toolkit"
+  },
+  "note": "counts only; the generated C is derived from the game and was deleted after this report. Packed images and the protection layer are not translated.",
+  "schema": 1,
+  "selftest": {
+    "exit_status": 0,
+    "last_line": "419 of 419 pcrecomp cases matched (their fixed inputs)"
+  },
+  "tool": "antistatic_translate"
+}

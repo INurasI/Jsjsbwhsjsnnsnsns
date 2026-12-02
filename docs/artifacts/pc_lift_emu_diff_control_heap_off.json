@@ -1,0 +1,97 @@
+{
+  "functions_selected": 49,
+  "lifted_functions_scanned": 1818,
+  "excluded_by_rule": {
+    "indirect call or trap in body (needs runtime pointer targets)": 769,
+    "branchy body is not a bounded loop-free DAG in the window": 581,
+    "guest bytes are not straight-line to a plain ret": 302,
+    "trap/coprocessor/rep string op in body": 117
+  },
+  "functions_writing_memory": 6,
+  "tests_generated": 147,
+  "host_results": 147,
+  "compared": 147,
+  "skipped": 0,
+  "skip_reasons": {},
+  "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
+  "mismatches": 0,
+  "match_rate_pct": 100.0,
+  "fault_comparison": true,
+  "fault_verdicts": {
+    "both-returned": 120,
+    "both-faulted": 27
+  },
+  "fault_examples": [
+    {
+      "func": "0x4284e0",
+      "test": 0,
+      "host_fault_va": "7B9CFA2F",
+      "emu_fault_va": "7B9CFA2F",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4284e0",
+      "test": 1,
+      "host_fault_va": "2CCEAF0F",
+      "emu_fault_va": "2CCEAF0F",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4284e0",
+      "test": 2,
+      "host_fault_va": "53F311BD",
+      "emu_fault_va": "53F311BD",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 0,
+      "host_fault_va": "39414B89",
+      "emu_fault_va": "39414B89",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 1,
+      "host_fault_va": "68AADFE1",
+      "emu_fault_va": "68AADFE1",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 2,
+      "host_fault_va": "57A74DF1",
+      "emu_fault_va": "57A74DF1",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x428620",
+      "test": 0,
+      "host_fault_va": "6A40150D",
+      "emu_fault_va": "6A40150D",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x428620",
+      "test": 1,
+      "host_fault_va": "4FFB8C1D",
+      "emu_fault_va": "4FFB8C1D",
+      "emu_access": "1@2"
+    }
+  ],
+  "functions_that_crashed_the_host": 0,
+  "crashed": [],
+  "crash_means": "with --fault-equiv a host crash is recorded and compared, so a nonzero exit here means the runner died somewhere the fault handler was not yet armed; the count is the number of functions that did that",
+  "seeded_words": 186,
+  "seeded": true,
+  "stores_allowed": true,
+  "branches_allowed": true,
+  "memory_hash_compared": true,
+  "synthetic_heap": false,
+  "heap_window": null,
+  "calls_allowed": true,
+  "pre_state_mismatches": 0,
+  "entry_eflags": "0x46",
+  "mismatch_sample": [],
+  "note": "straight-line lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage"
+}

@@ -18,6 +18,8 @@ venv/
 local.properties
 
 # Game data — proprietary, user-supplied only
+google_drive/
+research-output/
 *.bf
 *.big
 *.fat
@@ -29,3 +31,5 @@ tmnt-inventory.json
 # Tool temp
 /tmp/
 /tmp_*/
+
+.scratch/

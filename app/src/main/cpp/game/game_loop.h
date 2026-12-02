@@ -35,8 +35,10 @@ public:
     bool init(tmnt::renderer::Renderer* renderer, const tmnt::input::InputConfig& inCfg,
               const PhysicsConfig& physCfg, const CameraConfig& camCfg, std::string& error);
 
-    // One loop iteration: input tick → gameplay tick → (render) → sample
+    // One loop iteration using the loop-owned input manager.
     void step();
+    // One loop iteration with input gathered by the Android UI thread.
+    void stepWithInput(const tmnt::input::InputState& input);
 
     // Direct access to subsystems (tests / JNI diagnostics)
     tmnt::input::InputManager& input() { return *input_; }

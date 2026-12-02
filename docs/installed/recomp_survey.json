@@ -1,0 +1,1350 @@
+{
+  "framework": {
+    "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+    "license": "MIT",
+    "name": "Recomp-Framework"
+  },
+  "modules": [
+    {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 42,
+          "pop": 128,
+          "push": 2
+        },
+        "bytes": {
+          "by_opcode": {
+            "06": 2,
+            "07": 128
+          },
+          "int3": {
+            "after_terminator": 0,
+            "other": 42
+          },
+          "parsed": true,
+          "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 41,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 27,
+              "jcc": 12,
+              "jmp_direct": 3
+            },
+            "pop": {
+              "jmp_direct": 128
+            },
+            "push": {
+              "jmp_direct": 2
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 27,
+            "jcc": 12,
+            "jmp_direct": 133
+          },
+          "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 1,
+              "internal_with_ret": 0,
+              "thunk": {
+                "?terminate@@YAXXZ": 1,
+                "_CxxThrowException": 25
+              },
+              "unknown": 0
+            },
+            "after_jcc": {
+              "jb": 1,
+              "je": 4,
+              "jmp": 2,
+              "jne": 7
+            },
+            "after_jcc_detail": {
+              "followers": 14,
+              "trap_aligned_16": 1
+            }
+          },
+          "not_adjacent": 131,
+          "parsed": true,
+          "sites": 172,
+          "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {
+            "jcc": 2,
+            "jmp_direct": 1
+          },
+          "parsed": true,
+          "referenced": 3,
+          "runs": {
+            "by_length": {
+              "1": 41,
+              "17+": 1,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 42,
+            "longest": 131,
+            "longest_runs": [
+              {
+                "bytes": {
+                  "06": 2,
+                  "07": 128,
+                  "cc": 1
+                },
+                "length": 131,
+                "offset_in_section": 214140,
+                "section": ".text"
+              }
+            ]
+          },
+          "sites": 172,
+          "unreferenced": 169
+        },
+        "sites": 172
+      },
+      "build": {
+        "library_bytes": 80073004,
+        "objects_ok": 7,
+        "units": 7,
+        "units_failed": 0
+      },
+      "bytes": 798720,
+      "code": {
+        "calls": {
+          "direct": 5928,
+          "named": {
+            "CreateFileA": 1,
+            "LoadLibraryA": 1
+          },
+          "other_indirect": 1865,
+          "through_import_slot": 1559
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 1,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
+      "compile": {
+        "attempted": 0,
+        "failed": 0,
+        "ok": 0,
+        "skipped": "no --cc given"
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 7,
+          "ok": 7
+        },
+        "link": {
+          "binary_bytes": 15937288,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
+      "links": {
+        "exports": 2077,
+        "imports": {
+          "by_library": {
+            "kernel32.dll": {
+              "entries": 56
+            },
+            "msvcp71.dll": {
+              "entries": 92
+            },
+            "msvcr71.dll": {
+              "entries": 35
+            },
+            "user32.dll": {
+              "entries": 2
+            }
+          },
+          "game_module_import_names": {},
+          "game_modules_imported": [],
+          "libraries": 4
+        },
+        "loader_name_hits": {
+          "getprocaddress": 0,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 1,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
+      "module": "base.dll",
+      "output": {
+        "code_bytes": 7988415,
+        "code_files": 6,
+        "functions_declared": 2329,
+        "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 9,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 9,
+          "direct_calls": 13,
+          "direct_jumps": 36,
+          "indirect_calls": 4,
+          "indirect_jumps": 3,
+          "instructions": 239,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
+      "source": {
+        "bytes": 798720,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 5
+        },
+        "sha256": "74359a0ce66a7456830ef1bf0507a8e3ebf9e48e3f7ea2755db01491c06010ee"
+      },
+      "translator": {
+        "data_pointer_functions": 1217,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 1112,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 2329,
+        "imports_referenced": 104,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {
+          "pop": 128,
+          "push": 2
+        }
+      }
+    },
+    {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 27
+        },
+        "bytes": {
+          "by_opcode": {},
+          "int3": {
+            "after_terminator": 2,
+            "other": 25
+          },
+          "parsed": true,
+          "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 25,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 25,
+              "function_start": 2
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 25,
+            "function_start": 2
+          },
+          "function_start": 2,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 10,
+              "internal_with_ret": 15,
+              "internal_with_ret_first_jump": {
+                "no_thunk": 15
+              },
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 27,
+          "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 25,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 25,
+            "longest": 1,
+            "longest_runs": []
+          },
+          "sites": 27,
+          "unreferenced": 27
+        },
+        "sites": 27
+      },
+      "build": {
+        "library_bytes": 51851314,
+        "objects_ok": 5,
+        "units": 5,
+        "units_failed": 0
+      },
+      "bytes": 339968,
+      "code": {
+        "calls": {
+          "direct": 381,
+          "named": {},
+          "other_indirect": 127,
+          "through_import_slot": 46
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 2,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
+      "compile": {
+        "attempted": 0,
+        "failed": 0,
+        "ok": 0,
+        "skipped": "no --cc given"
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 5,
+          "ok": 5
+        },
+        "link": {
+          "binary_bytes": 12733056,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
+      "links": {
+        "exports": 0,
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 9
+            },
+            "comctl32.dll": {
+              "entries": 4
+            },
+            "dinput8.dll": {
+              "entries": 1
+            },
+            "gdi32.dll": {
+              "entries": 29
+            },
+            "kernel32.dll": {
+              "entries": 113
+            },
+            "oleaut32.dll": {
+              "entries": 4
+            },
+            "shlwapi.dll": {
+              "entries": 2
+            },
+            "user32.dll": {
+              "entries": 112
+            },
+            "winspool.drv": {
+              "entries": 3
+            }
+          },
+          "game_module_import_names": {},
+          "game_modules_imported": [],
+          "libraries": 9
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
+      "module": "DeviceMapper.exe",
+      "output": {
+        "code_bytes": 5362285,
+        "code_files": 4,
+        "functions_declared": 1526,
+        "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 126,
+        "named_calls": {
+          "ExitProcess": 2,
+          "GetProcAddress": 3,
+          "LoadLibraryA": 1
+        },
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 129,
+          "direct_calls": 387,
+          "direct_jumps": 887,
+          "indirect_calls": 51,
+          "indirect_jumps": 16,
+          "instructions": 6074,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
+      "source": {
+        "bytes": 339968,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 4
+        },
+        "sha256": "278e6b572289e461ccad33f123901c02b2307516ba328c443e07312ad8b36150"
+      },
+      "translator": {
+        "data_pointer_functions": 663,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 863,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 1526,
+        "imports_referenced": 254,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 1
+        },
+        "bytes": {
+          "by_opcode": {},
+          "int3": {
+            "after_terminator": 0,
+            "other": 1
+          },
+          "parsed": true,
+          "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 1,
+          "by_mnemonic": {
+            "int3": {
+              "call_mem": 1
+            }
+          },
+          "by_predecessor": {
+            "call_mem": 1
+          },
+          "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {
+                "RaiseException": 1
+              },
+              "indirect": 0,
+              "internal_no_ret": 0,
+              "internal_with_ret": 0,
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 1,
+          "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 1,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 1,
+            "longest": 1,
+            "longest_runs": []
+          },
+          "sites": 1,
+          "unreferenced": 1
+        },
+        "sites": 1
+      },
+      "build": {
+        "library_bytes": 734252,
+        "objects_ok": 2,
+        "units": 2,
+        "units_failed": 0
+      },
+      "bytes": 274432,
+      "code": {
+        "calls": {
+          "direct": 51,
+          "named": {
+            "ExitProcess": 1
+          },
+          "other_indirect": 7,
+          "through_import_slot": 36
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 1,
+          "local.dll/utf16": 1,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 1,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
+      "compile": {
+        "attempted": 0,
+        "failed": 0,
+        "ok": 0,
+        "skipped": "no --cc given"
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "link": {
+          "binary_bytes": 826984,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
+      "links": {
+        "exports": 1,
+        "imports": {
+          "by_library": {
+            "kernel32.dll": {
+              "entries": 17
+            },
+            "msvcr71.dll": {
+              "entries": 12
+            },
+            "user32.dll": {
+              "entries": 2
+            }
+          },
+          "game_module_import_names": {},
+          "game_modules_imported": [],
+          "libraries": 3
+        },
+        "loader_name_hits": {
+          "getprocaddress": 0,
+          "loadlibrarya": 0,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 1,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
+      "module": "local.dll",
+      "output": {
+        "code_bytes": 81082,
+        "code_files": 1,
+        "functions_declared": 41,
+        "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 9,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 2,
+          "direct_calls": 13,
+          "direct_jumps": 31,
+          "indirect_calls": 4,
+          "indirect_jumps": 3,
+          "instructions": 196,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
+      "source": {
+        "bytes": 274432,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 5
+        },
+        "sha256": "4263704a8ab97cb47b621492c2bc9a8f41bb8f99f23615393fdd76d18eb2c4e3"
+      },
+      "translator": {
+        "data_pointer_functions": 15,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 26,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 41,
+        "imports_referenced": 24,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bad_insn": {
+        "by_mnemonic": {
+          "int3": 8
+        },
+        "bytes": {
+          "by_opcode": {},
+          "int3": {
+            "after_terminator": 0,
+            "other": 8
+          },
+          "parsed": true,
+          "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 8,
+          "by_mnemonic": {
+            "int3": {
+              "call_direct": 7,
+              "call_mem": 1
+            }
+          },
+          "by_predecessor": {
+            "call_direct": 7,
+            "call_mem": 1
+          },
+          "function_start": 0,
+          "int3_after": {
+            "after_call": {
+              "import": {
+                "RaiseException": 1
+              },
+              "indirect": 0,
+              "internal_no_ret": 1,
+              "internal_with_ret": 0,
+              "thunk": {
+                "?": 3,
+                "?terminate@@YAXXZ": 1,
+                "_CxxThrowException": 2
+              },
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
+          "not_adjacent": 0,
+          "parsed": true,
+          "sites": 8,
+          "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {},
+          "parsed": true,
+          "referenced": 0,
+          "runs": {
+            "by_length": {
+              "1": 8,
+              "17+": 0,
+              "2-4": 0,
+              "5-16": 0
+            },
+            "count": 8,
+            "longest": 1,
+            "longest_runs": []
+          },
+          "sites": 8,
+          "unreferenced": 8
+        },
+        "sites": 8
+      },
+      "build": {
+        "library_bytes": 33542216,
+        "objects_ok": 5,
+        "units": 5,
+        "units_failed": 0
+      },
+      "bytes": 585728,
+      "code": {
+        "calls": {
+          "direct": 1587,
+          "named": {
+            "?GetGeneralAlloc@Mem@ubi@@SAPAVAllocator@2@XZ": 5,
+            "?Malloc@Allocator@ubi@@QAEPAXI@Z": 3,
+            "CreateFileA": 2,
+            "CreateProcessA": 1,
+            "ExitProcess": 1,
+            "GetProcAddress": 1,
+            "LoadLibraryA": 2,
+            "ShellExecuteA": 1,
+            "WinExec": 1
+          },
+          "other_indirect": 870,
+          "through_import_slot": 939
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 1,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 2,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 7,
+          "tmntgame.exe/ascii": 1,
+          "tmntgame.exe/utf16": 6
+        },
+        "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
+          "by_name": {
+            "local.dll/ascii": 1
+          },
+          "immediate_hits": 1
+        }
+      },
+      "compile": {
+        "attempted": 0,
+        "failed": 0,
+        "ok": 0,
+        "skipped": "no --cc given"
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 5,
+          "ok": 5
+        },
+        "link": {
+          "binary_bytes": 6609672,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
+      "links": {
+        "exports": 8,
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 5
+            },
+            "base.dll": {
+              "entries": 3
+            },
+            "comctl32.dll": {
+              "entries": 2
+            },
+            "comdlg32.dll": {
+              "entries": 1
+            },
+            "detectionapi.dll": {
+              "entries": 13
+            },
+            "gdi32.dll": {
+              "entries": 20
+            },
+            "kernel32.dll": {
+              "entries": 72
+            },
+            "mfc71.dll": {
+              "entries": 289
+            },
+            "msvcp71.dll": {
+              "entries": 91
+            },
+            "msvcr71.dll": {
+              "entries": 53
+            },
+            "oleaut32.dll": {
+              "entries": 1
+            },
+            "shell32.dll": {
+              "entries": 2
+            },
+            "shlwapi.dll": {
+              "entries": 1
+            },
+            "user32.dll": {
+              "entries": 50
+            }
+          },
+          "game_module_import_names": {
+            "base.dll": [
+              "?GetGeneralAlloc@Mem@ubi@@SAPAVAllocator@2@XZ",
+              "?Identity@Matrix44@ubi@@2V12@B",
+              "?Malloc@Allocator@ubi@@QAEPAXI@Z"
+            ]
+          },
+          "game_modules_imported": [
+            "base.dll"
+          ],
+          "libraries": 14
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 1,
+          "devicemapper.exe": 0,
+          "local.dll": 2,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 1
+        }
+      },
+      "module": "TMNT.exe",
+      "output": {
+        "code_bytes": 2769611,
+        "code_files": 4,
+        "functions_declared": 1353,
+        "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 12,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 9,
+          "direct_calls": 15,
+          "direct_jumps": 29,
+          "indirect_calls": 3,
+          "indirect_jumps": 6,
+          "instructions": 224,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
+      "source": {
+        "bytes": 585728,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 4
+        },
+        "sha256": "a0839f451c95d060981efdc75d210e2f95a372bd121e2155338b7cc082587a99"
+      },
+      "translator": {
+        "data_pointer_functions": 748,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 605,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 1353,
+        "imports_referenced": 497,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {}
+      }
+    },
+    {
+      "bad_insn": {
+        "by_mnemonic": {
+          "arpl": 2,
+          "enter": 2,
+          "outsd": 1,
+          "push": 1,
+          "salc": 1,
+          "sti": 1,
+          "translator": 1
+        },
+        "bytes": {
+          "by_opcode": {
+            "0e": 1,
+            "other:arpl": 2,
+            "other:enter": 2,
+            "other:outsd": 1,
+            "other:salc": 1,
+            "other:sti": 1,
+            "other:translator": 1
+          },
+          "int3": {
+            "after_terminator": 0,
+            "other": 0
+          },
+          "parsed": true,
+          "unreadable": 0
+        },
+        "predecessors": {
+          "adjacent": 2,
+          "by_mnemonic": {
+            "arpl": {
+              "other": 2
+            },
+            "enter": {
+              "other": 2
+            },
+            "outsd": {
+              "function_start": 1
+            },
+            "push": {
+              "other": 1
+            },
+            "salc": {
+              "call_reg": 1
+            },
+            "sti": {
+              "jcc": 1
+            }
+          },
+          "by_predecessor": {
+            "call_reg": 1,
+            "function_start": 1,
+            "jcc": 1,
+            "other": 5
+          },
+          "function_start": 1,
+          "int3_after": {
+            "after_call": {
+              "import": {},
+              "indirect": 0,
+              "internal_no_ret": 0,
+              "internal_with_ret": 0,
+              "thunk": {},
+              "unknown": 0
+            },
+            "after_jcc": {}
+          },
+          "not_adjacent": 5,
+          "parsed": true,
+          "sites": 8,
+          "table_run_at_site": 0
+        },
+        "references": {
+          "by_first_branch": {
+            "other": 3
+          },
+          "parsed": true,
+          "referenced": 3,
+          "runs": {
+            "by_length": {
+              "1": 6,
+              "17+": 0,
+              "2-4": 1,
+              "5-16": 0
+            },
+            "count": 7,
+            "longest": 2,
+            "longest_runs": [
+              {
+                "bytes": {
+                  "0e": 1,
+                  "c8": 1
+                },
+                "length": 2,
+                "offset_in_section": 75,
+                "section": "rr02"
+              }
+            ]
+          },
+          "sites": 8,
+          "unreferenced": 5
+        },
+        "sites": 9
+      },
+      "build": {
+        "library_bytes": 63694,
+        "objects_ok": 2,
+        "units": 2,
+        "units_failed": 0
+      },
+      "bytes": 7266304,
+      "code": {
+        "calls": {
+          "direct": 0,
+          "named": {},
+          "other_indirect": 1,
+          "through_import_slot": 0
+        },
+        "parsed": true,
+        "string_occurrences_mapped": {
+          "base.dll/ascii": 0,
+          "base.dll/utf16": 0,
+          "devicemapper.exe/ascii": 0,
+          "devicemapper.exe/utf16": 0,
+          "local.dll/ascii": 0,
+          "local.dll/utf16": 0,
+          "tmnt.exe/ascii": 0,
+          "tmnt.exe/utf16": 0,
+          "tmntgame.exe/ascii": 0,
+          "tmntgame.exe/utf16": 0
+        },
+        "string_refs": {
+          "absolute_by_name": {},
+          "absolute_operand_hits": 0,
+          "by_name": {},
+          "immediate_hits": 0
+        }
+      },
+      "compile": {
+        "attempted": 0,
+        "failed": 0,
+        "ok": 0,
+        "skipped": "no --cc given"
+      },
+      "framework": {
+        "commit": "80ab744ff1fbd67ff40676b4f6e212c41ff88e32",
+        "license": "MIT",
+        "name": "Recomp-Framework",
+        "translator": "win32/tools/recomp_w32.py"
+      },
+      "link": {
+        "gen": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "link": {
+          "binary_bytes": 640952,
+          "elf_machine": "0xb7",
+          "ok": true,
+          "undefined_symbols": 0
+        },
+        "portable": {
+          "attempted": 2,
+          "ok": 2
+        },
+        "runtime": {
+          "attempted": 10,
+          "ok": 10
+        }
+      },
+      "links": {
+        "exports": 0,
+        "imports": {
+          "by_library": {
+            "advapi32.dll": {
+              "entries": 1
+            },
+            "binkw32.dll": {
+              "entries": 1
+            },
+            "d3d9.dll": {
+              "entries": 1
+            },
+            "d3dx9_32.dll": {
+              "entries": 1
+            },
+            "dinput8.dll": {
+              "entries": 1
+            },
+            "dsound.dll": {
+              "entries": 1
+            },
+            "eax.dll": {
+              "entries": 1
+            },
+            "gdi32.dll": {
+              "entries": 1
+            },
+            "kernel32.dll": {
+              "entries": 4
+            },
+            "ole32.dll": {
+              "entries": 1
+            },
+            "oleaut32.dll": {
+              "entries": 1
+            },
+            "shell32.dll": {
+              "entries": 1
+            },
+            "user32.dll": {
+              "entries": 1
+            },
+            "winmm.dll": {
+              "entries": 1
+            },
+            "ws2_32.dll": {
+              "entries": 1
+            },
+            "xinput1_3.dll": {
+              "entries": 1
+            }
+          },
+          "game_module_import_names": {},
+          "game_modules_imported": [],
+          "libraries": 16
+        },
+        "loader_name_hits": {
+          "getprocaddress": 1,
+          "loadlibrarya": 1,
+          "loadlibraryexa": 0,
+          "loadlibraryw": 0
+        },
+        "string_hits": {
+          "base.dll": 0,
+          "devicemapper.exe": 0,
+          "local.dll": 0,
+          "tmnt.exe": 0,
+          "tmntgame.exe": 0
+        }
+      },
+      "module": "TMNTGame.exe",
+      "output": {
+        "code_bytes": 7742,
+        "code_files": 1,
+        "functions_declared": 2,
+        "tables_present": true
+      },
+      "reach": {
+        "entry_in_exec": true,
+        "functions_called_directly": 0,
+        "named_calls": {},
+        "parsed": true,
+        "reached": {
+          "calls_through_import_slot": 0,
+          "direct_calls": 0,
+          "direct_jumps": 37,
+          "indirect_calls": 5,
+          "indirect_jumps": 0,
+          "instructions": 188,
+          "truncated": false
+        },
+        "string_refs_in_reached_code": {}
+      },
+      "source": {
+        "bytes": 7266304,
+        "pe": {
+          "machine": "0x14c",
+          "sections": 3
+        },
+        "sha256": "d6d011c2bec03b1fc506d86b182b0e8d97e6dcb743aa36f581c329ac931c83c1"
+      },
+      "translator": {
+        "data_pointer_functions": 1,
+        "dropped_mid_instruction_starts": 0,
+        "entry_and_call_functions": 1,
+        "error_kind": null,
+        "exit_status": 0,
+        "extra_functions": null,
+        "functions": 2,
+        "imports_referenced": 0,
+        "native": 0,
+        "pdata_functions": null,
+        "unsupported": {
+          "<error: function too large>": 1,
+          "arpl": 2,
+          "enter": 2,
+          "outsd": 1,
+          "push": 1,
+          "salc": 1,
+          "sti": 1
+        }
+      }
+    }
+  ],
+  "note": "counts, hashes and sizes only; the generated C is derived from the game and is deleted",
+  "runtime_gap": {
+    "by_library": {
+      "advapi32.dll": {
+        "covered": 0,
+        "unique": 10
+      },
+      "base.dll": {
+        "covered": 0,
+        "unique": 3
+      },
+      "binkw32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "comctl32.dll": {
+        "covered": 0,
+        "unique": 5
+      },
+      "comdlg32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "d3d9.dll": {
+        "covered": 1,
+        "unique": 1
+      },
+      "d3dx9_32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "detectionapi.dll": {
+        "covered": 0,
+        "unique": 13
+      },
+      "dinput8.dll": {
+        "covered": 1,
+        "unique": 1
+      },
+      "gdi32.dll": {
+        "covered": 2,
+        "unique": 41
+      },
+      "kernel32.dll": {
+        "covered": 8,
+        "unique": 165
+      },
+      "msvcp71.dll": {
+        "covered": 0,
+        "unique": 129
+      },
+      "msvcr71.dll": {
+        "covered": 17,
+        "unique": 65
+      },
+      "ole32.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "shell32.dll": {
+        "covered": 0,
+        "unique": 2
+      },
+      "shlwapi.dll": {
+        "covered": 0,
+        "unique": 3
+      },
+      "user32.dll": {
+        "covered": 7,
+        "unique": 128
+      },
+      "winmm.dll": {
+        "covered": 0,
+        "unique": 1
+      },
+      "winspool.drv": {
+        "covered": 0,
+        "unique": 3
+      }
+    },
+    "mangled_names": 153,
+    "plain_covered": 36,
+    "plain_names": 421,
+    "plain_not_covered": 385,
+    "unique_names": 574
+  },
+  "schema": 1,
+  "tool": "recomp_translate_survey"
+}

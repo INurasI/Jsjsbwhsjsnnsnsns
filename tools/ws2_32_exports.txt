@@ -1,0 +1,51 @@
+# ws2_32.dll exports by ordinal: ordinal, name, stdcall argument bytes.
+# Source: the export list (ordinal, name, argument types) in Wine's ws2_32.spec, a public file.
+# Wine itself is not run. The Winsock ordinal numbers are the Windows ones; the argument bytes are
+# computed from the listed argument types (4 bytes each, 8 for 64-bit types).
+1 accept 12
+2 bind 12
+3 closesocket 4
+4 connect 12
+5 getpeername 12
+6 getsockname 12
+7 getsockopt 20
+8 htonl 4
+9 htons 4
+10 ioctlsocket 12
+11 inet_addr 4
+12 inet_ntoa 4
+13 listen 8
+14 ntohl 4
+15 ntohs 4
+16 recv 16
+17 recvfrom 24
+18 select 20
+19 send 16
+20 sendto 24
+21 setsockopt 20
+22 shutdown 8
+23 socket 12
+51 gethostbyaddr 12
+52 gethostbyname 4
+53 getprotobyname 4
+54 getprotobynumber 4
+55 getservbyname 8
+56 getservbyport 8
+57 gethostname 8
+101 WSAAsyncSelect 16
+102 WSAAsyncGetHostByAddr 28
+103 WSAAsyncGetHostByName 20
+104 WSAAsyncGetProtoByNumber 20
+105 WSAAsyncGetProtoByName 20
+106 WSAAsyncGetServByPort 24
+107 WSAAsyncGetServByName 24
+108 WSACancelAsyncRequest 4
+109 WSASetBlockingHook 4
+110 WSAUnhookBlockingHook 0
+111 WSAGetLastError 0
+112 WSASetLastError 4
+113 WSACancelBlockingCall 0
+114 WSAIsBlocking 0
+115 WSAStartup 8
+116 WSACleanup 0
+151 __WSAFDIsSet 8

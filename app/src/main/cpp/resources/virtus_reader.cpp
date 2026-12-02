@@ -21,7 +21,7 @@ struct Sig {
 
 const Sig kSignatures[] = {
     {"PE MZ",        "MZ"},
-    {"BIG\\0 v37",   "BIG\0"},
+    {"BIG\\0 family candidate", "BIG\0"},
     {"ZLIB stream",  "\x78\x9c"},
     {"ZLIB best",    "\x78\xda"},
     {"RDA (Ubi)",    "Resource File V1.0"},

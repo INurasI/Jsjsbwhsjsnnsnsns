@@ -42,14 +42,14 @@ std::string BfReader::typeName(BfType t) {
 }
 BfReader::~BfReader() { if(fd_>=0) ::close(fd_); }
 BfReader::BfReader(BfReader&& other) noexcept
-    : fd_(other.fd_), fileSize_(other.fileSize_), opened_(other.opened_) {
-    other.fd_=-1; other.fileSize_=0; other.opened_=false;
+    : fd_(other.fd_), fileSize_(other.fileSize_), baseOffset_(other.baseOffset_), opened_(other.opened_) {
+    other.fd_=-1; other.fileSize_=0; other.baseOffset_=0; other.opened_=false;
 }
 BfReader& BfReader::operator=(BfReader&& other) noexcept {
     if(this!=&other) {
         if(fd_>=0) ::close(fd_);
-        fd_=other.fd_; fileSize_=other.fileSize_; opened_=other.opened_;
-        other.fd_=-1; other.fileSize_=0; other.opened_=false;
+        fd_=other.fd_; fileSize_=other.fileSize_; baseOffset_=other.baseOffset_; opened_=other.opened_;
+        other.fd_=-1; other.fileSize_=0; other.baseOffset_=0; other.opened_=false;
     }
     return *this;
 }
@@ -59,7 +59,7 @@ bool BfReader::open(const std::string& path,std::string& error) {
     struct stat st{};
     if(::fstat(fd,&st)!=0 || st.st_size<0){::close(fd);error="cannot determine file size";return false;}
     if(fd_>=0) ::close(fd_);
-    fd_=fd; fileSize_=static_cast<uint64_t>(st.st_size); opened_=true; return true;
+    fd_=fd; fileSize_=static_cast<uint64_t>(st.st_size); baseOffset_=0; opened_=true; return true;
 }
 bool BfReader::openFd(int sourceFd,uint64_t sizeHint,std::string& error) {
     if(sourceFd<0){error="invalid file descriptor";return false;}
@@ -70,13 +70,29 @@ bool BfReader::openFd(int sourceFd,uint64_t sizeHint,std::string& error) {
     const uint64_t actual=static_cast<uint64_t>(st.st_size);
     if(sizeHint!=UINT64_MAX && actual!=0 && sizeHint!=actual){::close(fd);error="file size hint mismatch";return false;}
     if(fd_>=0) ::close(fd_);
-    fd_=fd; fileSize_=sizeHint==UINT64_MAX?actual:sizeHint; opened_=true; return true;
+    fd_=fd; fileSize_=sizeHint==UINT64_MAX?actual:sizeHint; baseOffset_=0; opened_=true; return true;
+}
+bool BfReader::openFdRange(int sourceFd,uint64_t baseOffset,uint64_t length,std::string& error) {
+    if(sourceFd<0){error="invalid file descriptor";return false;}
+    if(baseOffset>UINT64_MAX-length){error="file range overflows";return false;}
+    int fd=::fcntl(sourceFd,F_DUPFD_CLOEXEC,0);
+    if(fd<0){error="cannot duplicate file descriptor";return false;}
+    struct stat st{};
+    if(::fstat(fd,&st)!=0){::close(fd);error="cannot stat file descriptor";return false;}
+    if(st.st_size>0){
+        const uint64_t actual=static_cast<uint64_t>(st.st_size);
+        if(baseOffset>actual || length>actual-baseOffset){::close(fd);error="file range exceeds descriptor";return false;}
+    }
+    if(fd_>=0) ::close(fd_);
+    fd_=fd; fileSize_=length; baseOffset_=baseOffset; opened_=true; return true;
 }
 bool BfReader::readAt(uint64_t off,void* dst,size_t len) const {
-    if(!opened_ || fd_<0 || off>fileSize_ || len>fileSize_-off) return false;
+    if(!opened_ || fd_<0 || off>fileSize_ || len>fileSize_-off || baseOffset_>UINT64_MAX-off) return false;
+    const uint64_t absolute=baseOffset_+off;
+    if(absolute>static_cast<uint64_t>(INT64_MAX) || len>static_cast<uint64_t>(INT64_MAX)-absolute) return false;
     size_t done=0;
     while(done<len) {
-        ssize_t n=::pread(fd_,static_cast<uint8_t*>(dst)+done,len-done,static_cast<off_t>(off+done));
+        ssize_t n=::pread(fd_,static_cast<uint8_t*>(dst)+done,len-done,static_cast<off_t>(absolute+done));
         if(n<0 && errno==EINTR) continue;
         if(n<=0) return false;
         done+=static_cast<size_t>(n);

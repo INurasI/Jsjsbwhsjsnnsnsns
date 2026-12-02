@@ -1,0 +1,197 @@
+{
+  "functions_selected": 49,
+  "lifted_functions_scanned": 1818,
+  "excluded_by_rule": {
+    "indirect call or trap in body (needs runtime pointer targets)": 769,
+    "branchy body is not a bounded loop-free DAG in the window": 581,
+    "guest bytes are not straight-line to a plain ret": 302,
+    "trap/coprocessor/rep string op in body": 117
+  },
+  "functions_writing_memory": 6,
+  "tests_generated": 147,
+  "host_results": 147,
+  "compared": 147,
+  "skipped": 0,
+  "skip_reasons": {},
+  "compared_state": "eax + all 8 GPRs + esp delta + 16-byte windows around each store",
+  "mismatches": 3,
+  "match_rate_pct": 97.96,
+  "fault_comparison": true,
+  "fault_verdicts": {
+    "both-returned": 131,
+    "both-faulted": 16
+  },
+  "fault_examples": [
+    {
+      "func": "0x4284e0",
+      "test": 1,
+      "host_fault_va": "251382A3",
+      "emu_fault_va": "251382A3",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4284e0",
+      "test": 2,
+      "host_fault_va": "0FB8F845",
+      "emu_fault_va": "0FB8F845",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 0,
+      "host_fault_va": "0000000C",
+      "emu_fault_va": "0000000C",
+      "emu_access": "1@4"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 1,
+      "host_fault_va": "0000000C",
+      "emu_fault_va": "0000000C",
+      "emu_access": "1@4"
+    },
+    {
+      "func": "0x4285a0",
+      "test": 2,
+      "host_fault_va": "0000000C",
+      "emu_fault_va": "0000000C",
+      "emu_access": "1@4"
+    },
+    {
+      "func": "0x428620",
+      "test": 0,
+      "host_fault_va": "5D60D6AB",
+      "emu_fault_va": "5D60D6AB",
+      "emu_access": "1@2"
+    },
+    {
+      "func": "0x60a1b0",
+      "test": 0,
+      "host_fault_va": "1390E173",
+      "emu_fault_va": "1390E173",
+      "emu_access": "1@4"
+    },
+    {
+      "func": "0x60b4d0",
+      "test": 0,
+      "host_fault_va": "5F30589F",
+      "emu_fault_va": "5F30589F",
+      "emu_access": "1@4"
+    }
+  ],
+  "functions_that_crashed_the_host": 0,
+  "crashed": [],
+  "crash_means": "with --fault-equiv a host crash is recorded and compared, so a nonzero exit here means the runner died somewhere the fault handler was not yet armed; the count is the number of functions that did that",
+  "seeded_words": 186,
+  "seeded": true,
+  "stores_allowed": true,
+  "branches_allowed": true,
+  "memory_hash_compared": true,
+  "synthetic_heap": true,
+  "heap_window": [
+    "0x5000000",
+    "0x5040000"
+  ],
+  "calls_allowed": true,
+  "pre_state_mismatches": 0,
+  "entry_eflags": "0x46",
+  "mismatch_sample": [
+    {
+      "func": "0x432950",
+      "test": 0,
+      "insns": 2,
+      "writes": 1,
+      "differing": {
+        "dump[0x141a968]": [
+          "0x0",
+          "0x500fe4c"
+        ],
+        "image_crc_after_call": [
+          "0x55c9d59b",
+          "0x8efb6e22"
+        ]
+      },
+      "regs": [
+        "0x4e22500",
+        "0x17cb6e0",
+        "0x4fdfa34",
+        "0x397df18",
+        "0x586e880",
+        "0x120995c",
+        "0x299ab3c"
+      ],
+      "args": [],
+      "seeds": [
+        "0x141a960",
+        "0x141a964",
+        "0x141a968",
+        "0x141a96c"
+      ]
+    },
+    {
+      "func": "0x432950",
+      "test": 1,
+      "insns": 2,
+      "writes": 1,
+      "differing": {
+        "dump[0x141a968]": [
+          "0x0",
+          "0x537db8df"
+        ],
+        "image_crc_after_call": [
+          "0x43a9491d",
+          "0x9e31383"
+        ]
+      },
+      "regs": [
+        "0x301d7b0",
+        "0x6c700c",
+        "0x1b86c6c",
+        "0x53d62c",
+        "0x1117efc",
+        "0x3a27468",
+        "0x5467840"
+      ],
+      "args": [],
+      "seeds": [
+        "0x141a960",
+        "0x141a964",
+        "0x141a968",
+        "0x141a96c"
+      ]
+    },
+    {
+      "func": "0x432950",
+      "test": 2,
+      "insns": 2,
+      "writes": 1,
+      "differing": {
+        "dump[0x141a968]": [
+          "0x0",
+          "0x656c0ef9"
+        ],
+        "image_crc_after_call": [
+          "0x3b3351fb",
+          "0x37c27ae8"
+        ]
+      },
+      "regs": [
+        "0x18ea0b0",
+        "0x33b3534",
+        "0x46d23f4",
+        "0x30b3ac8",
+        "0x1738774",
+        "0x16d06e0",
+        "0x3180894"
+      ],
+      "args": [],
+      "seeds": [
+        "0x141a960",
+        "0x141a964",
+        "0x141a968",
+        "0x141a96c"
+      ]
+    }
+  ],
+  "note": "straight-line lifted functions vs Unicorn on the guest bytes; a translation-semantics check on individual functions, not an Android run and not a port percentage"
+}

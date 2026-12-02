@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-14  
 **Question from discussion:** *Prince of Persia ойындарының порты бар Android-та. Ал ол да Jade движок.*  
-**Short answer:** Иә — PoP үшін Jade негізіндегі native Android порт бар, және ол TMNT портына жол көрсеткіш бола алады, бірақ дайын TMNT порты емес.
+**Short answer:** Yes. TMNT (2007) is listed as a Jade-engine game, and Prince of Persia titles came from the same Jade engine family. A native Android release of OpenJade exists for the PoP trilogy. That does **not** mean it can load TMNT files. The fastest credible first step is a small compatibility spike against TMNT's own files—not assuming the PoP engine or assets are drop-in compatible.
 
 > Бұл құжат `RESEARCH_FINDINGS.md` және `ARCHITECTURE.md` толықтырады. Ешқандай TMNT порты дайын деп мәлімдемейді.
 
@@ -24,8 +24,8 @@ These two *are* directly relevant:
 * Initial announcement: *PoP Trilogy is now available on Android natively!* — OpenJade runs natively with **Vulkan**, **on-screen controls**, **graphics presets**, **custom Vulkan driver support**, requires you to copy your PC game data + PoP Mod Manager first. Early note said Snapdragon + Adreno guaranteed, Mali may have compatibility issues [Reddit r/PrinceOfPersia](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/).
 * Update — **Mali support added**: `experimental-android` release lists `feat: mali support (2faf5e37)` and `custom drivers for Mali` in changelog; developer comment confirms Mali support was added — *“I added support for Mali in the latest version. Even custom drivers for Mali. It runs at 10 FPS on older Mali GPUs. If you have a fairly recent phone, you may see better results.”* [GitHub release experimental-android](https://github.com/dekamaru/openjade/releases/tag/experimental-android) + developer reply [Reddit](https://www.reddit.com/r/PrinceOfPersia/comments/1xcd82i/pop_trilogy_is_now_available_on_android_natively/).
 * Social confirmation: X post summarizes same — Vulkan, on-screen controls, mod manager [X @mdaman010](https://x.com/mdaman010/status/2113342055531635063).
-* Codebase: native x64 Windows `openjade.exe` + Android APK `openjade-arm64.apk` (13.6 MB), OpenAL audio, 60+ FPS, frame-rate-independent logic, modern display support (ultrawide, borderless) — documented in repo README [dekamaru/openjade](https://github.com/dekamaru/openjade).
-* Status: supports **PoP SoT / Warrior Within / Two Thrones** trilogy; TMNT **not** listed. Requires local PC data, like TMNT will. **User verification on Mali:** local test reports OpenJade runs *normally* on Mali — consistent with the recent Mali fix (older Mali ~10 FPS, newer Mali normal).
+* The public `experimental-android` release contains an ARM64 APK and Android launcher/engine changes; its release notes document Vulkan orientation, SDL window creation, touch controls, and Android-specific fixes [GitHub release](https://github.com/dekamaru/openjade/releases/tag/experimental-android). The default `main` README still describes installing `openjade.exe`, and the public `main` source tree has no Android project paths. Treat the APK as a real PoP Android reference, but do not assume the published main branch alone reproduces that Android build.
+* Status: targets **PoP Sands of Time / Warrior Within / Two Thrones**; TMNT is **not listed**. The `dekamaru/openjade` repository has no GitHub license metadata, so its code is not presumed reusable without a license review. (This is distinct from DarkArshyn/OpenJade, which is GPL-3.0-or-later.)
 
 **Lesson for TMNT:** proves a from-scratch **Jade reimplementation can reach Android ARM64 with Vulkan + touch**, now validated on **both Adreno and Mali** (with generation-dependent perf). It is the *Path A/C hybrid done for PoP*.
 
@@ -49,11 +49,21 @@ These two *are* directly relevant:
 | Device fragmentation improved: Adreno guaranteed, Mali **now supported in OpenJade experimental-android** (custom drivers, ~10 FPS on older Mali, normal on newer — user verified), Mali still needs shader rebuilds in reSOT | TMNT must still test on **both** Adreno and Mali from first triangle, log FPS per device, not claim performance before measurement — per `TESTING.md`, but Mali is no longer a blocker. |
 | No Store distribution of copyrighted data; hash-checked installer; derived code ≠ MIT | TMNT must keep same legal line: metadata-only inventory, user-supplied `turtles.bf` etc. at runtime via system picker, no EXE/assets in repo. |
 
-## 3. Recommended reuse (bounded)
+## 3. Fastest credible route for TMNT (decision)
 
-* Study OpenJade's Android **host layer** (`port/android` in reSOT, `app/src/main` when we create it): Activity → JNI → native lib, Vulkan init via SDL GPU, touch overlay, gamepad mapping, file-picker flow. **Do not copy GPL code without audit** (DarkArshyn OpenJade is GPL-3.0-or-later).
-* Study reSOT's **build + validation discipline**: shader compilation off executor, pipeline caches, per-device FPS logs, synthetic GPU tests — relevant if we ever pursue Path B.
-* **Do not** expect `openjade.apk` or `reSOT-android.apk` to load `turtles.bf`. Next step remains: `tools/tmnt_bf_inspect.py` + `tmnt_inventory.py` JSON → lock TMNT PC header → then choose Path A/C vs contingent B.
+**Current target: Windows PC release only. PS2 is out of scope.** Neither PoP Android project is a drop-in TMNT port. The active work sequence is: safely index the user's own PC InstallShield set; confirm the local executable and resource formats; then choose a native Android implementation path based on actual evidence. Do not infer support from the presence of old PS2 experiments in this repository.
+
+1. Keep executable and asset research read-only; never launch the installer or Windows game binary.
+2. Validate Jade/archive compatibility against actual user-owned PC files before considering any format reuse.
+3. Treat PoP projects as architectural references only. TMNT's PC executable, ABI, rendering and asset pipeline need independent analysis.
+
+The Android APK proves that a Jade-related PoP game can be made to run natively on Android. It does not prove that OpenJade supports TMNT or that its code is available for lawful reuse. DarkArshyn/OpenJade is GPL-3.0-or-later; `dekamaru/openjade` has no GitHub license metadata, so code reuse requires an explicit license/compatibility review.
+
+## 4. Bounded reuse
+
+* Study the PoP Android release for platform integration patterns—file picker, Vulkan setup, touch/gamepad flow, lifecycle and device diagnostics. Reimplement those patterns in this project rather than copying unlicensed/uncleared code.
+* Study reSOT's build and validation discipline—static recompilation boundaries, per-device tests and platform replacement—but do not transplant its Xbox-only generated game code.
+* Neither APK should be expected to load `turtles.bf` or a PS2 ISO directly.
 
 ## 4. Sources
 

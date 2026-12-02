@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 #include <fcntl.h>
@@ -32,11 +33,21 @@ int main(){
  {auto r=open(make(dir,"bad-range.bf",37,false,true));std::vector<BfEntry>e;BfDiagnostics d;assert(r.listEntries(e,10,d));assert(e[0].storedSize==0&&e[0].diagnostic.find("outside file")!=std::string::npos);}
  {auto r=open(make(dir,"overlap.bf",37,true));std::vector<BfEntry>e;BfDiagnostics d;assert(r.listEntries(e,10,d));assert(r.readMetadata(e,d));assert(!e[0].hasName&&!e[1].hasName);}
  {
+  const fs::path inner=make(dir,"range-inner.bf");
+  std::ifstream source(inner,std::ios::binary);
+  std::vector<uint8_t> payload((std::istreambuf_iterator<char>(source)),{});
+  const fs::path wrapped=dir/"range-wrapper.iso";
+  {std::ofstream f(wrapped,std::ios::binary);std::vector<uint8_t>prefix(777,0xa5);f.write(reinterpret_cast<const char*>(prefix.data()),prefix.size());f.write(reinterpret_cast<const char*>(payload.data()),payload.size());}
+  int fd=::open(wrapped.c_str(),O_RDONLY);assert(fd>=0);
+  BfReader r;std::string err;assert(r.openFdRange(fd,777,payload.size(),err));::close(fd);
+  BfHeader h;BfDiagnostics d;assert(r.parseHeader(h,d));assert(h.fileSize==payload.size()&&h.entryCount==2);
+ }
+ {
   fs::path p=dir/"data.virtus"; {std::ofstream f(p,std::ios::binary);f<<"VIRTUS";}
   int fd=::open(p.c_str(),O_RDONLY);assert(fd>=0);
   VirtusReader v;std::string err;assert(v.openFd(fd,6,err));::close(fd);
   VirtusHeader h;VirtusDiagnostics d;assert(v.probeHeader(h,d));
   assert(h.hasKnownSignature&&h.fileSize==6);
  }
- fs::remove_all(dir);std::cout<<"C++ archive reader tests: 5/5 passed\n";
+ fs::remove_all(dir);std::cout<<"C++ archive reader tests: 6/6 passed\n";
 }

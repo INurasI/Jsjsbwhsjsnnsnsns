@@ -1,24 +1,39 @@
 name: CI
-# Үнемді workflow — biasanya тек метадерек құралыны тексереді, ауыр NDK/CMake build жоқ.
-# APK-сборка запускается вручную или при push в main/arena/**/work/** ветки.
+# Fast tests run on pushes; the resource-intensive Android/NDK build is manual on demand.
 on:
   push:
     branches: [main, "arena/**", "work/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_android_apk:
+        description: "Build the ARM64 debug APK (uses Android SDK/NDK minutes)"
+        required: true
+        type: boolean
+        default: false
+      publish_preview:
+        description: "Publish a prerelease after the APK build; otherwise keep it as a workflow artifact"
+        required: true
+        type: boolean
+        default: false
+      pc_pipeline:
+        description: "Run the PC asset pipeline over the real BIG v42 archive on the runner (downloads 757 MB; the archive is never committed)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   apk:
-    # APK-сборка: ручной запрос либо push в arena-ветку
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/') || startsWith(github.ref, 'refs/heads/work/')))
+    # Expensive APK build is manual, or can be requested in a push commit message with [build-apk].
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_android_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-apk]'))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     permissions:
       contents: write
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,9 +65,237 @@ jobs:
 
       - name: Build arm64-v8a debug APK
         run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
-          exit ${PIPESTATUS[0]}
+          set +e
+          # The stamp the app shows on its diagnostics screen, so one capture names the exact build.
+          # versionCode tracks the run number: monotonic across previews, which is what `adb install -r`
+          # requires, and it costs nothing because no installed build of this app is upgrade-compatible.
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
+            -Ptmnt.versionCode="${GITHUB_RUN_NUMBER}" > /tmp/build.log 2>&1
+          status=$?
+          tail -n 160 /tmp/build.log
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### ARM64 APK build failure (last 160 log lines)"
+              echo '```text'
+              tail -n 160 /tmp/build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '(^e: |error:|FAILURE:|What went wrong:|Execution failed)' /tmp/build.log | tail -n 20 | while IFS= read -r line; do
+              echo "::error title=Gradle build::$line"
+            done
+          fi
+          exit "$status"
+
+      - name: Verify the build identity reached the APK
+        # The claim this branch makes about the stamp is that a screenshot of the diagnostics screen names the
+        # build. Gradle accepting `-Ptmnt.buildLabel` proves nothing about the bytes in the APK, so check the
+        # binary: versionName lives in AndroidManifest.xml as a length-prefixed pool string, and `strings`
+        # finds it in whichever encoding aapt2 chose. Failing here means the app would print an unlabelled
+        # version line again, which is the ambiguity that made three published previews indistinguishable.
+        run: |
+          set -e
+          label="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          { unzip -p "$apk" AndroidManifest.xml | strings -el; unzip -p "$apk" AndroidManifest.xml | strings; } \
+            > /tmp/manifest-strings.txt
+          if ! grep -qF "0.10.0-pc-static-geometry-preview+${label}" /tmp/manifest-strings.txt; then
+            echo "::error title=Build stamp::AndroidManifest.xml carries no versionName with ${label}; the" \
+                 "diagnostics screen would show an unlabelled build"
+            grep -i "0\.10\.0" /tmp/manifest-strings.txt | head -3 || echo "(no 0.10.0 string in the manifest)"
+            exit 1
+          fi
+          {
+            echo "### APK build identity"
+            echo
+            echo "The published ``app-debug.apk`` has versionName ``0.10.0-pc-static-geometry-preview+${label}``,"
+            echo "which the app prints on its diagnostics screen and in its first log line."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build arm64-v8a release APK (release keystore from secrets, otherwise a per-build test key)
+        env:
+          TMNT_RELEASE_KEYSTORE_B64: ${{ secrets.TMNT_RELEASE_KEYSTORE_B64 }}
+          TMNT_RELEASE_STORE_PASSWORD: ${{ secrets.TMNT_RELEASE_STORE_PASSWORD }}
+          TMNT_RELEASE_KEY_ALIAS: ${{ secrets.TMNT_RELEASE_KEY_ALIAS }}
+          TMNT_RELEASE_KEY_PASSWORD: ${{ secrets.TMNT_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+            key_source="the release keystore from the TMNT_RELEASE_KEYSTORE_B64 secret"
+            printf '%s' "$TMNT_RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tmnt-release.jks"
+            export TMNT_RELEASE_KEYSTORE="$RUNNER_TEMP/tmnt-release.jks"
+          else
+            # No release secrets are configured. Generate a key for this job only: it lives in the runner's temp
+            # directory, is never committed or printed, and expires in two days. Each build gets its own key, which is
+            # what the debug key already did on a fresh runner, so an earlier preview must be uninstalled first.
+            key_source="a per-build test key generated in this job (no release secrets are configured)"
+            export TMNT_RELEASE_STORE_PASSWORD="$(openssl rand -hex 24)"
+            export TMNT_RELEASE_KEY_PASSWORD="$TMNT_RELEASE_STORE_PASSWORD"
+            export TMNT_RELEASE_KEY_ALIAS=tmnt-test
+            openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=TMNT 2007 per-build test key" \
+              -keyout "$RUNNER_TEMP/tmnt-test.key" -out "$RUNNER_TEMP/tmnt-test.crt" 2>/dev/null
+            openssl pkcs12 -export -inkey "$RUNNER_TEMP/tmnt-test.key" -in "$RUNNER_TEMP/tmnt-test.crt" \
+              -name "$TMNT_RELEASE_KEY_ALIAS" -passout env:TMNT_RELEASE_STORE_PASSWORD \
+              -out "$RUNNER_TEMP/tmnt-test.p12"
+            rm -f "$RUNNER_TEMP/tmnt-test.key"
+            export TMNT_RELEASE_KEYSTORE="$RUNNER_TEMP/tmnt-test.p12"
+          fi
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -Ptmnt.buildLabel="${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID}" \
+            -Ptmnt.versionCode="${GITHUB_RUN_NUMBER}" > /tmp/release.log 2>&1 || {
+              tail -n 160 /tmp/release.log
+              grep -E '(^e: |error:|FAILURE:|What went wrong:|Execution failed)' /tmp/release.log | tail -n 20 | while IFS= read -r line; do
+                echo "::error title=Gradle release build::$line"
+              done
+              exit 1
+            }
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          sha256sum "$apk" | tee /tmp/tmnt2007-release-arm64.sha256
+          {
+            echo "### Release APK"
+            echo
+            echo "\`app-release.apk\` is built with the release build type (not debuggable) and is signed with $key_source."
+            echo
+            echo "sha256: \`$(cut -c1-64 /tmp/tmnt2007-release-arm64.sha256)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the release APK contents and signature
+        # Proves what the package carries (manifest, dex, the arm64 library and the level manifest; no other ABI,
+        # no game data) and that it is signed. It needs no device. apksigner, when the runner ships it, also verifies
+        # the signature cryptographically; the structural check runs either way.
+        run: |
+          set -e
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          python3 tools/check_apk_contents.py "$apk" --require-signature | tee /tmp/apk-contents.txt
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$apksigner" ]; then
+            # Keep apksigner's own exit status: a pipe into tee would hide a failed verification.
+            set +e
+            "$apksigner" verify --verbose --print-certs "$apk" > /tmp/apksigner.txt 2>&1
+            apksigner_rc=$?
+            set -e
+            cat /tmp/apksigner.txt
+            if [ "$apksigner_rc" -ne 0 ]; then
+              echo "::error title=apksigner::verify exited $apksigner_rc: $(tr '\n' ' ' < /tmp/apksigner.txt | cut -c1-400)"
+              exit 1
+            fi
+          else
+            echo "apksigner not found under ANDROID_HOME; the structural check above still ran"
+          fi
+          if [ -z "$TMNT_RELEASE_KEYSTORE_B64" ]; then
+            # The per-build test key must be the signer. Without this, a debug-key fallback would pass unnoticed.
+            # apksigner names the signer when it is on the runner; otherwise read the v1 signature file with openssl.
+            signers=""
+            if [ -n "$apksigner" ] && [ -s /tmp/apksigner.txt ]; then
+              signers=$(grep -i 'certificate DN' /tmp/apksigner.txt || true)
+            fi
+            if [ -z "$signers" ]; then
+              signers=$(unzip -p "$apk" META-INF/CERT.RSA 2>/dev/null | openssl pkcs7 -inform DER -print_certs 2>/dev/null | grep -E '^(subject|issuer)=' || true)
+            fi
+            echo "$signers" | tee /tmp/apk-signer.txt
+            if ! echo "$signers" | grep -qF "TMNT 2007 per-build test key"; then
+              seen=$(echo "$signers" | tr '\n' ' ' | cut -c1-300)
+              meta=$(unzip -Z1 "$apk" | grep '^META-INF/' | tr '\n' ' ' | cut -c1-200)
+              apksigner_seen=$(tr '\n' ' ' < /tmp/apksigner.txt 2>/dev/null | cut -c1-300)
+              echo "::error title=Release signer::not signed with the per-build test key; apksigner=[${apksigner:-none}] signers seen: [${seen}]; apksigner output: [${apksigner_seen}]; META-INF: [${meta}]"
+              exit 1
+            fi
+          fi
+          {
+            echo "### Release APK contents"
+            echo
+            echo '```'
+            cat /tmp/apk-contents.txt
+            grep -i 'certificate' /tmp/apksigner.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release APK artifact (best effort; quota may be full)
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmnt2007-release-arm64
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            /tmp/tmnt2007-release-arm64.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Run Kotlin SAF scanner tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Publish prerelease APK for device testing
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_preview) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-preview]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-preview-${GITHUB_RUN_ID}"
+          APK="$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit 2>/dev/null)"
+          if [ -z "$APK" ]; then
+            echo "::error::the assembleDebug step left no .apk under app/build/outputs/apk, so there is nothing to publish"
+            find app/build/outputs -maxdepth 4 -type f 2>/dev/null | sed 's/^/found: /' | head -20
+            exit 1
+          fi
+          sha256sum "$APK" > /tmp/tmnt2007-debug-arm64.sha256
+          # Retrying a failed run reuses its run id, and `gh release create` refuses a tag that already has
+          # a release. Drop that half-published row first so the retry can attach bytes; the tag is left
+          # alone because it names the commit, not the build.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists from an earlier attempt; replacing it"
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes || true
+          fi
+          # Every way this can fail has to land in the check annotations. The job log is served from
+          # objects.githubusercontent.com, so a reader who cannot reach it sees only "Process completed
+          # with exit code 1" — which is exactly how the previous attempt stayed undiagnosed: the APK built,
+          # the Kotlin tests passed, and nobody could tell whether the quota, gh, or a missing file killed it.
+          if ! gh release create "$TAG" \
+            "$APK" /tmp/tmnt2007-debug-arm64.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "TMNT Android debug preview ${GITHUB_RUN_NUMBER}" \
+            --notes "ARM64 Android package with code only. It contains no game data: no archive, no resource bytes, no resource names or sizes, no executables. To use it, pick your own copy of turtles.bf on the device (PC BIG v42 button); the app reads that file in memory, and the level list shows the full index of the file. Decoding, walking and the bounded static preview are unchanged; World membership, materials/textures, animation, walls, ceilings and scripted gameplay remain unsupported, so this is not a playable port. The app's diagnostics screen reports ${GITHUB_SHA:0:7}-run${GITHUB_RUN_ID} in its version line, and the build job fails if that string is not inside this APK, so the file names its own commit and run." 2>/tmp/gh-release.err; then
+            msg="$(tr '\n' '|' < /tmp/gh-release.err | tr -d '\r' | sed 's/%/%25/g' | cut -c1-700)"
+            echo "::error::gh release create $TAG failed: ${msg:-(gh wrote nothing to stderr; see the asset-count check below)}"
+            exit 1
+          fi
+          # A release row with no bytes attached looks like success to the step that made it, so verify the
+          # payload before calling this published: this job has previously left a tag, a title, and nothing
+          # a phone could install.
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
+          if [ "$assets" != "2" ]; then
+            echo "::error::release $TAG exists but carries $assets asset(s) instead of 2, so the APK is not downloadable"
+            exit 1
+          fi
+          echo "published $TAG: $assets assets, APK $(du -h "$APK" | cut -f1), sha256 $(cut -c1-16 /tmp/tmnt2007-debug-arm64.sha256)"
+
+      - name: Attach the release APK to the same prerelease
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish_preview) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-preview]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-preview-${GITHUB_RUN_ID}"
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::the release build left no $apk, so there is no release APK to attach"
+            exit 1
+          fi
+          sha256sum "$apk" > /tmp/tmnt2007-release-arm64.sha256
+          if ! gh release upload "$TAG" "$apk" /tmp/tmnt2007-release-arm64.sha256 --repo "$GITHUB_REPOSITORY"; then
+            echo "::error::gh release upload $TAG failed for the release APK"
+            exit 1
+          fi
+          # The debug publish step attached 2 assets; this adds the release APK and its sha256.
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
+          if [ "$assets" != "4" ]; then
+            echo "::error::release $TAG carries $assets asset(s) after the release upload, not 4"
+            exit 1
+          fi
+          echo "attached release APK to $TAG: $assets assets"
 
       - name: Gzip build log
         if: always()
@@ -61,38 +304,572 @@ jobs:
             gzip -c /tmp/build.log > /tmp/build.log.gz
           fi
 
-      - name: Upload build log
+      # The two uploads below are the source of the `Failed to CreateArtifact: Artifact storage quota
+      # has been hit` annotation this run also carried, and they are the *only* thing that error was
+      # about. They stay continue-on-error because a build log is a nice-to-have; publishing the APK
+      # above does not depend on them, and reading that annotation as the cause of a release failure is
+      # the mistake this comment exists to prevent.
+      - name: Upload build log (best effort; quota may be full)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-build-log
           path: /tmp/build.log.gz
           if-no-files-found: ignore
+          retention-days: 3
 
-      - name: Publish build log to ci-build-logs branch on failure
-        if: failure()
-        run: |
-          set -e
-          git config user.email "ci@github.actions"
-          git config user.name "CI"
-          git checkout -B ci-build-logs 2>/dev/null || true
-          mkdir -p logs
-          tail -c 200000 /tmp/build.log > "logs/build-${GITHUB_RUN_ID}.log"
-          git add logs
-          if git diff --cached --quiet; then
-            echo "nothing to publish"
-          else
-            git commit -m "ci: build log for run ${GITHUB_RUN_ID}"
-            git push origin ci-build-logs:ci-build-logs
-            echo "log published"
-          fi
-
-      - name: Upload APK
+      - name: Upload APK artifact (best effort; quota may be full)
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: tmnt2007-debug-arm64
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Report whether the artifacts landed
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # `continue-on-error` is why both upload steps above can read as successes while `actions/artifacts`
+          # returns zero rows: the quota error is real and the step conclusion is not. Say the count out loud,
+          # because a missing build log is what forces every later diagnosis to be inferred from annotations.
+          # The release is a different store and is checked by the step that publishes it, not by this one.
+          n="$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.total_count' 2>/dev/null || echo '?')"
+          if [ "$n" = "0" ]; then
+            echo "::warning::this run holds 0 artifacts, so neither /tmp/build.log nor the APK is downloadable from the run page (Actions storage quota). Use the release assets for the APK and treat the absence of a build log as expected, not as a clean build."
+          else
+            echo "artifacts for this run: $n"
+          fi
+
+  analyze_drive_archive:
+    # Read the user-authorized public link on an ephemeral runner. Only the
+    # metadata/prefix report is committed; the 757 MB source is never committed.
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[analyze-drive]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Probe index and resource prefixes without extraction
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            tools/tmnt_pc_big42_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_world_reader.cpp \
+            -o "$RUNNER_TEMP/tmnt_pc_big42_probe"
+          "$RUNNER_TEMP/tmnt_pc_big42_probe" "$RUNNER_TEMP/turtles.bf" > docs/PC_BIG42_SCAN.md
+          printf '\n- SHA-256: `%s`\n' "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" >> docs/PC_BIG42_SCAN.md
+          cat docs/PC_BIG42_SCAN.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit metadata-only scan report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/PC_BIG42_SCAN.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Record read-only PC BIG v42 prefix scan"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+  pc_real_archive:
+    # Measure the shipped pipeline against the user-authorized archive on an ephemeral runner. The 757 MB
+    # source is downloaded, read through pread, and thrown away with the runner; what stays is a JSON report
+    # of *counts*, because every bound in the app so far came from a 1,702-resource sample rather than from
+    # the archive the app actually opens, and that is what turned two real levels into a rejection on a phone.
+    if: (github.event_name == 'workflow_dispatch' && inputs.pc_pipeline) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[pc-pipeline]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # 90 rather than the 60 the pass over the entries alone needed: the refused levels are now walked a second
+    # time against the archive's own record-key map, which decodes the archive again. No local run has ever
+    # timed any of it, because no local run has ever had the archive. A timeout that truncates the measurement
+    # is worse than a slow job.
+    timeout-minutes: 90
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the harness from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_walk_host.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/tmnt_pc_big42_walk_host"
+          # The synthetic fixture first: if the measurement path is broken, say so here rather than after a
+          # 757 MB download and an hour of minutes on a report nobody can trust.
+          "$RUNNER_TEMP/tmnt_pc_big42_walk_host" --self-test > /dev/null
+      - name: Measure every resource in the archive
+        run: |
+          set +e
+          "$RUNNER_TEMP/tmnt_pc_big42_walk_host" "$RUNNER_TEMP/turtles.bf" \
+            --out docs/artifacts/pc_big42_walk_host.json \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" \
+            --only-biggest 60 --examples 60 \
+            --levels-out docs/artifacts/pc_big42_levels.json \
+            --entries-out docs/artifacts/pc_big42_entries.json
+          status=$?
+          set -e
+          echo "tool exit status: $status (3 means some index entries lack a validated data range)" \
+            >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("docs/artifacts/pc_big42_walk_host.json"))
+          print("### PC asset pipeline over the real archive\n")
+          for key in ("entries_listed", "entries_with_valid_ranges", "bin_entries", "wow_named_entries"):
+              print(f"- {key}: {d[key]}")
+          print(f"- stages: {d['stages']}")
+          print(f"- totals: {d['totals']}")
+          print(f"- previous bounds would have rejected: {d['previous_bounds_would_have_rejected']}")
+          print(f"- axis: {d['axis_choices']} {d['axis']}")
+          print(f"- ground: {d['ground']}")
+          print("- rejections:")
+          for kind, count in sorted(d["rejections"].items(), key=lambda kv: -kv[1])[:12]:
+              print(f"  - {count} x `{kind}`")
+          print(f"- levels with detail rows: {d['levels_total']}")
+          print(f"- resources the name gate keeps from the assembler: {d.get('not_bin_census')}")
+          print(f"- their geometry refusals: {d.get('not_bin_reject_causes')} {d.get('not_bin_reject_values')}")
+          print(f"- colours refused for one entry per vertex, and where their array sits: "
+                f"{d.get('colors_reject_reasons')} {d.get('color_sections')}")
+          print(f"- what the colour-aware parse would build from them: "
+                f"{d.get('color_sections', {}).get('would_parse')} records, "
+                f"{d.get('color_sections', {}).get('would_parse_triangles')} triangles, "
+                f"{d.get('color_sections', {}).get('recovery_shortfalls')} shortfalls")
+          print(f"- the same question of the resources the name gate keeps out: "
+                f"{d.get('not_bin_colors_reasons')} {d.get('not_bin_color_sections')}")
+          import os
+          if os.path.exists("docs/artifacts/pc_big42_levels.json"):
+              m = json.load(open("docs/artifacts/pc_big42_levels.json"))
+              print(f"- level manifest: {m['levels_grounded']} grounded, {m['levels_refused']} refused, "
+                    f"{os.path.getsize('docs/artifacts/pc_big42_levels.json')} bytes")
+          PY
+          # 3 is a statement about the archive's index, not a failure of this job: the report is still the
+          # measurement of what the app can do with it. Anything else stops the commit.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
+            echo "::error::the pipeline harness exited $status; no report was committed"
+            exit 1
+          fi
+      - name: Commit the measurement report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The APK carries code only: the measurement stays in docs/artifacts and is never copied into the app.
+          git add docs/artifacts/pc_big42_walk_host.json docs/artifacts/pc_big42_levels.json \
+            docs/artifacts/pc_big42_entries.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Measure the shipped PC pipeline against the real BIG v42 archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "committed docs/artifacts/pc_big42_walk_host.json"
+          else
+            echo "the report is unchanged; nothing to commit"
+          fi
+
+
+  ponderation_probe:
+    # Counts the skinning weights that the PC geometry reader skips, over every resource in the real archive.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-ponderation]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_ponderation_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/ponderation_probe"
+          "$RUNNER_TEMP/ponderation_probe" --self-test
+      - name: Count the ponderation weights over the archive
+        run: |
+          set +e
+          "$RUNNER_TEMP/ponderation_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/ponderation.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### Skinning ponderation over the real archive"
+            echo '```json'
+            cat "$RUNNER_TEMP/ponderation.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/ponderation.json" docs/artifacts/pc_big42_ponderation_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_ponderation_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the skinning ponderation census of the real archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+  action_probe:
+    # Asks whether the PS2 ActionKit reader understands PC action kits, over every resource in the real archive.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-actions]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_action_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/action_probe"
+          "$RUNNER_TEMP/action_probe" --self-test
+      - name: Ask the PS2 ActionKit reader about the PC records
+        run: |
+          set +e
+          "$RUNNER_TEMP/action_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/action.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### PC action kits read by the PS2 reader"
+            echo '```json'
+            cat "$RUNNER_TEMP/action.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/action.json" docs/artifacts/pc_big42_action_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_action_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the action-kit census of the real archive"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+  link_probe:
+    # Measures which PC object records (.gao) name the accepted action kits, over every resource in the real archive.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-links]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_link_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/link_probe"
+          "$RUNNER_TEMP/link_probe" --self-test
+      - name: Ask the PS2 ActionKit reader about the PC records
+        run: |
+          set +e
+          "$RUNNER_TEMP/link_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/link.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### PC object records that name the accepted action kits"
+            echo '```json'
+            cat "$RUNNER_TEMP/link.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/link.json" docs/artifacts/pc_big42_link_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_link_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the object-to-action-kit census of the real archive"
+            # Two probe jobs may report in the same run: rebase onto the other report before the push, and retry.
+            for attempt in 1 2 3; do
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+              sleep 5
+            done
+          fi
+
+  zip_listing:
+    # Lists the members of the split archive turtles.zip (+ .z01 to .z05) that sits next to turtles.bf on Google Drive.
+    # Only the central directory is read: names and sizes. Nothing is extracted, executed or uploaded. The report keeps
+    # member names and sizes, the same kind of record as the committed resource index.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-zip]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download the split archive parts on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/zip"
+          gdown --fuzzy "https://drive.google.com/file/d/1JBRb9NyVAWXrRTmmaJxMNFPLJYkWfRgX/view" --output "$RUNNER_TEMP/zip/turtles.z01"
+          gdown --fuzzy "https://drive.google.com/file/d/1ir7ZLcNTvYj7MLZjpC7KrVKobk-7LI3t/view" --output "$RUNNER_TEMP/zip/turtles.z02"
+          gdown --fuzzy "https://drive.google.com/file/d/1YpVf2ZxwuIIl3Btbk1cMaKiC4k-1jMDR/view" --output "$RUNNER_TEMP/zip/turtles.z03"
+          gdown --fuzzy "https://drive.google.com/file/d/1glUwZ24Xl_5wyvo4ktcnUtHKyEnIKVSf/view" --output "$RUNNER_TEMP/zip/turtles.z04"
+          gdown --fuzzy "https://drive.google.com/file/d/1dQABZtjf65ONe37qsqhbWfjF-sDCy9OZ/view" --output "$RUNNER_TEMP/zip/turtles.z05"
+          gdown --fuzzy "https://drive.google.com/file/d/1IG6qK_xKb_zWPMr7soGViKEanSg9NCHn/view" --output "$RUNNER_TEMP/zip/turtles.zip"
+          for part in z01 z02 z03 z04 z05; do test "$(stat -c '%s' "$RUNNER_TEMP/zip/turtles.$part")" = "104857600"; done
+          test "$(stat -c '%s' "$RUNNER_TEMP/zip/turtles.zip")" = "85514988"
+      - name: Join the parts and list the central directory only
+        run: |
+          command -v zip >/dev/null || sudo apt-get install -y -q zip
+          cd "$RUNNER_TEMP/zip"
+          zip -q -s 0 turtles.zip --out joined.zip
+          python3 - <<'PY' > "$RUNNER_TEMP/zip_listing.json"
+          import json, os, zipfile
+          path = os.path.join(os.environ["RUNNER_TEMP"], "zip", "joined.zip")
+          with zipfile.ZipFile(path) as z:
+              infos = z.infolist()
+          names = [i.filename for i in infos]
+          sizes = [i.file_size for i in infos]
+          extensions = {}
+          for n in names:
+              ext = os.path.splitext(n)[1].lower() or "(none)"
+              extensions[ext] = extensions.get(ext, 0) + 1
+          report = {
+              "schema": 1,
+              "parts": 6,
+              "part_bytes_each": 104857600,
+              "joined_bytes": os.path.getsize(path),
+              "members": len(names),
+              "member_bytes": sum(sizes),
+              "bf_members": sum(1 for n in names if n.lower().endswith(".bf")),
+              "extensions": dict(sorted(extensions.items(), key=lambda kv: -kv[1])),
+              "names": names,
+          }
+          print(json.dumps(report, indent=1, ensure_ascii=False))
+          PY
+          python3 -c "import json,os; d=json.load(open(os.environ['RUNNER_TEMP']+'/zip_listing.json')); print('members', d['members'], 'bf', d['bf_members'], 'extensions', list(d['extensions'].items())[:12])" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/zip/joined.zip"
+      - name: Commit the listing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/zip_listing.json" docs/artifacts/pc_turtles_zip_listing.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_turtles_zip_listing.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the member list of the split turtles.zip"
+            for attempt in 1 2 3; do
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+              sleep 5
+            done
+          fi
+
+  sound_probe:
+    # Measures the sound records of the real archive: which are RIFF/WAVE shaped, with what formats and chunks.
+    # The archive is downloaded to the ephemeral runner and discarded with it. The only output is a report of
+    # counts, bone indices and resource names; no payload bytes are printed or uploaded.
+    if: (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[probe-sound]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Download linked archive on the ephemeral runner
+        run: |
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          gdown --fuzzy "https://drive.google.com/file/d/15Apwy_D96e0OoaYngdEMF6kqftYBC_P7/view" \
+            --output "$RUNNER_TEMP/turtles.bf"
+          test "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")" = "757573632"
+      - name: Build the probe from the app's own sources
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_sound_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o "$RUNNER_TEMP/sound_probe"
+          "$RUNNER_TEMP/sound_probe" --self-test
+      - name: Ask the PS2 ActionKit reader about the PC records
+        run: |
+          set +e
+          "$RUNNER_TEMP/sound_probe" "$RUNNER_TEMP/turtles.bf" \
+            --out "$RUNNER_TEMP/sound.json" \
+            --source-sha256 "$(sha256sum "$RUNNER_TEMP/turtles.bf" | cut -d' ' -f1)" \
+            --source-bytes "$(stat -c '%s' "$RUNNER_TEMP/turtles.bf")"
+          status=$?
+          set -e
+          {
+            echo "### Sound records of the PC archive"
+            echo '```json'
+            cat "$RUNNER_TEMP/sound.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 0
+      - name: Commit the probe report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The report is counts and resource names only, the same kind of file pc_real_archive commits.
+          # The job log is not readable from outside GitHub, so the committed file is the way its result is read.
+          cp "$RUNNER_TEMP/sound.json" docs/artifacts/pc_big42_sound_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/artifacts/pc_big42_sound_probe.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the sound-record census of the real archive"
+            # Two probe jobs may report in the same run: rebase onto the other report before the push, and retry.
+            for attempt in 1 2 3; do
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+              sleep 5
+            done
+          fi
+
 
   validate:
     runs-on: ubuntu-latest
@@ -109,8 +886,141 @@ jobs:
       - name: Compile tools
         run: python3 -m py_compile tools/*.py
 
+      - name: Compile bounded PC scene and material probes
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_scene_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp -o /tmp/tmnt_pc_scene_probe
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_material_probe.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp -o /tmp/tmnt_pc_material_probe
+          /tmp/tmnt_pc_material_probe --help
+
+      - name: Build and self-test the PC asset pipeline harness
+        # No archive is available here, so this checks the measurement path end to end on a synthetic BIG
+        # v42 fixture the tool writes itself: index parse, payload read, decoder bounds, geometry assembly,
+        # up-axis assessment and ground extraction, then the JSON it would commit. The real-archive run is the
+        # `pc_real_archive` job; this step is what keeps that job from being the only thing exercising it.
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            tools/tmnt_pc_big42_walk_host.cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp \
+            app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            -o /tmp/tmnt_pc_big42_walk_host
+          /tmp/tmnt_pc_big42_walk_host --self-test > /tmp/walk_host_selftest.json
+          # The colour-array probe census is retired with the Ray1Map layout and is not asserted here; the
+          # sentinel is the one refusal in the actor shape, under its group-count bit.
+          python3 -c "import json; d = json.load(open('/tmp/walk_host_selftest.json')); assert d['tool'] == 'pc_big42_walk_host'; assert d['stages']['geometry'] == 7, d['stages']; assert d['totals']['oversized_blocks'] == 2, d['totals']; assert d['totals']['largest_block_bytes'] == 9 * 1024 * 1024, d['totals']; assert d['stage_kinds']['geometry'] == {'wow': 4, 'other': 3}, d['stage_kinds']; assert d['key_multiplicity']['rows_with_duplicate_geometry_keys'] == 1, d['key_multiplicity']; assert d['cross_resource']['levels_assembled'] == 1, d['cross_resource']; assert d['cross_resource']['levels_grounded'] == 1, d['cross_resource']; assert d['cross_resource']['records_resolved'] == 2, d['cross_resource']; assert d['cross_resource']['key_map_ambiguous_keys'] == 0, d['cross_resource']; assert d['cross_resource']['levels_recoverable_by_file_link_rule'] == 0, d['cross_resource']; assert d['cross_resource']['that_type_unique_in_its_holder'] == 0, d['cross_resource']; assert d['cross_resource']['non_geometry_links_skipped'] == 1, d['cross_resource']; assert d['schema'] == 17, d['schema']; assert all(v == 0 for k, v in d['color_sections'].items() if not isinstance(v, dict)), d['color_sections']; assert d['color_sections'] == d['link_pass_color_sections'], (d['color_sections'], d['link_pass_color_sections']); assert d['not_bin_reject_signatures'] == {'32': 1}, d['not_bin_reject_signatures']; assert d['not_bin_reject_alone']['group_count'] == 1 and sum(d['not_bin_reject_alone'].values()) == 1, d['not_bin_reject_alone']; assert d['not_bin_census']['parsed'] == 1, d['not_bin_census']; assert d['not_bin_reject_causes']['causes']['group_count'] == 1 and d['not_bin_reject_values']['group']['sentinel'] == 1, (d['not_bin_reject_causes'], d['not_bin_reject_values']); assert d['refused_record_types']['shapes']['no FileEntry chain in the decoded stream'] == {'levels': 2, 'gao_records': 0, 'gao_records_version13': 0, 'record_types': {}, 'gao_versions': {}}, d['refused_record_types']; assert d['geometry_naming'] == {'levels_refused': 4, 'levels_with_unnamed_geometry_records': 1, 'refused_levels_geometry_records_here': 3, 'refused_levels_geometry_records_named': 0}, d['geometry_naming']; assert d['cross_resource']['records_refused'] == d['cross_resource']['keys_ambiguous'] + d['cross_resource']['unique_holder_without_that_record_type'] + d['cross_resource']['refusals_from_cache'] + d['cross_resource']['empty_records'], d['cross_resource']; print('harness self-test ok:', d['entries_listed'], 'entries,', d['stages'])"
+
+      - name: Tie the level manifest to the report it was written from
+        # Both files come out of one walk, so they cannot disagree about how many levels are grounded, which
+        # refused level holds geometry nothing names, or which archive either of them measured. Skipped rather
+        # than passed when the manifest is not in the tree yet: an absent file is not a checked file.
+        run: |
+          if [ ! -f docs/artifacts/pc_big42_levels.json ]; then
+            echo "no manifest committed yet; docs/artifacts/pc_big42_levels.json comes with the next walk"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json
+          d = json.load(open("docs/artifacts/pc_big42_walk_host.json"))
+          m = json.load(open("docs/artifacts/pc_big42_levels.json"))
+          assert m["tool"] == "pc_big42_levels" and m["schema"] == 1, m.get("tool")
+          assert m["source_sha256"] == d["source_sha256"], "the manifest describes a different archive"
+          assert m["archive_bytes"] == d["source_bytes"], "the manifest's archive size is not the report's"
+          assert m["levels_grounded"] == d["stage_kinds"]["ground"]["wow"], (m["levels_grounded"], d["stage_kinds"])
+          assert len(m["levels"]) == m["levels_grounded"], "the grounded count is not the grounded rows"
+          assert len(m["refused"]) == m["levels_refused"], "the refused count is not the refused rows"
+          naming = d["geometry_naming"]
+          assert naming["levels_refused"] == sum(1 for r in m["refused"] if r["stage"] == "geometry"), naming
+          unnamed = sum(1 for r in m["refused"]
+                        if r.get("geometry_records_here", 0) > r.get("geometry_records_named_here", 0))
+          assert unnamed == naming["levels_with_unnamed_geometry_records"], (unnamed, naming)
+          census = d.get("geometry_reject_causes", {})
+          if census:
+              rows_pf = sum(x.get("geometry_parse_failures", 0) for x in m["levels"] + m["refused"])
+              assert rows_pf <= census["parse_failures"], (rows_pf, census)
+              rows_causes = [sum(x.get("geometry_reject_causes", [0] * 7)[i] for x in m["levels"] + m["refused"])
+                             for i in range(7)]
+              assert all(rc <= census["causes"][name] for rc, name in
+                         zip(rows_causes, ["header_too_short", "type_or_revision", "vertex_count", "colors",
+                                           "uv_count", "group_count", "metadata"])), rows_causes
+          vals = d.get("geometry_reject_values", {})
+          if vals:
+              rows_v = [sum(x.get("geometry_reject_values", [0] * 7)[i] for x in m["levels"] + m["refused"])
+                        for i in range(7)]
+              rep_v = [vals["group"]["sentinel"], vals["group"]["zero"], vals["group"]["other"],
+                       vals["metadata"]["one"], vals["metadata"]["other"],
+                       vals["colors"]["flag_one"], vals["colors"]["other"]]
+              assert all(rv <= pv for rv, pv in zip(rows_v, rep_v)), (rows_v, rep_v)
+          print(f"manifest ok: {m['levels_grounded']} grounded levels, {unnamed} of {len(m['refused'])} "
+                "refused ones holding geometry no GAO names")
+          PY
+
       - name: Run Python archive reader tests
-        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+        run: |
+          set +e
+          python3 -m unittest discover -s tests -p "test_*.py" -v > /tmp/pytests.log 2>&1
+          status=$?
+          tail -n 4 /tmp/pytests.log
+          if [ "$status" -ne 0 ]; then
+            # The raw job log is served from a blob store that not every reader can reach, and
+            # "Process completed with exit code 1" on line N is not a diagnosis. The failing test names
+            # are the difference between a red tick and something to act on, so they go in the step
+            # summary and in check annotations, which is the same trick the APK build step already uses.
+            {
+              echo '### Python suite failure'
+              echo '```text'
+              grep -E '^(FAIL|ERROR): ' /tmp/pytests.log | head -n 20
+              tail -n 60 /tmp/pytests.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(FAIL|ERROR): ' /tmp/pytests.log | head -n 10 | while IFS= read -r line; do
+              echo "::error title=Python test::$line"
+            done
+          fi
+          exit "$status"
+
+      - name: Syntax-check all native gameplay translation units
+        run: |
+          for source in app/src/main/cpp/game/*.cpp; do
+            g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+              -fsyntax-only "$source"
+          done
+      - name: Type-check the JNI translation unit against host stubs
+        run: |
+          # app/src/main/cpp/tmnt_jni.cpp is otherwise only compiled by the NDK, i.e. only after a
+          # [build-apk] push, so a wrong signature in the render path survives review and dies on a phone.
+          # tests/host_stubs declares the handful of JNI and GLES2 entry points the file calls — types
+          # only, no semantics — which is enough for -fsyntax-only to catch the class of mistake that a
+          # no-op stub cannot. It is not a runnable link: the GL block needs a driver, not a stub.
+          g++ -std=c++17 -Wall -Wextra -Iapp/src/main/cpp -Itests/host_stubs -D__ANDROID__=1 \
+            -fsyntax-only app/src/main/cpp/tmnt_jni.cpp
 
       - name: Build and run native BF reader tests
         run: |
@@ -118,6 +1028,179 @@ jobs:
             app/src/main/cpp/resources/bf_reader.cpp app/src/main/cpp/resources/virtus_reader.cpp tests/test_bf_reader.cpp \
             -o /tmp/test_bf_reader
           /tmp/test_bf_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp tests/test_tmnt_big42_reader.cpp \
+            -o /tmp/test_tmnt_big42_reader
+          /tmp/test_tmnt_big42_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_tmnt_pc_resource_decoder.cpp -o /tmp/test_tmnt_pc_resource_decoder
+          /tmp/test_tmnt_pc_resource_decoder
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp tests/test_tmnt_pc_file_entry_reader.cpp \
+            -o /tmp/test_tmnt_pc_file_entry_reader
+          /tmp/test_tmnt_pc_file_entry_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_scene_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            tests/test_tmnt_pc_geometry_reader.cpp -o /tmp/test_tmnt_pc_geometry_reader
+          /tmp/test_tmnt_pc_geometry_reader
+          # The colour-array probe, on records this test writes itself: the fixture is what proves the probe
+          # both finds a real array and refuses to invent one — a colourless record, an array of coordinates
+          # and a record where two placements both fit must all come back without an answer.
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            tests/test_tmnt_pc_geometry_color_section.cpp -o /tmp/test_tmnt_pc_geometry_color_section
+          /tmp/test_tmnt_pc_geometry_color_section
+          # The cross-resource resolver, on a synthetic BIG v42 file it writes itself: this is the check that
+          # a key found outside a level's own resource resolves, and that an absent or ambiguous one is still
+          # refused. lzokay is in the link because the resource decoder needs it, which is why this line has no
+          # -Werror: the vendored file warns, and the warning is not this port's to fix.
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/tmnt_big42_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_resource_decoder.cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_geometry_color_section.cpp \
+            app/src/main/cpp/resources/tmnt_pc_cross_resource_linker.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_tmnt_pc_cross_resource_linker.cpp -o /tmp/test_tmnt_pc_cross_resource_linker
+          /tmp/test_tmnt_pc_cross_resource_linker
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_material_reader.cpp tests/test_tmnt_pc_material_reader.cpp \
+            -o /tmp/test_tmnt_pc_material_reader
+          /tmp/test_tmnt_pc_material_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_file_entry_reader.cpp \
+            app/src/main/cpp/resources/tmnt_pc_indexed_texture_reader.cpp \
+            tests/test_tmnt_pc_indexed_texture_reader.cpp -o /tmp/test_tmnt_pc_indexed_texture_reader
+          /tmp/test_tmnt_pc_indexed_texture_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/tmnt_pc_world_reader.cpp tests/test_tmnt_pc_world_reader.cpp \
+            -o /tmp/test_tmnt_pc_world_reader
+          /tmp/test_tmnt_pc_world_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/folder_scanner.cpp tests/test_folder_scanner.cpp \
+            -o /tmp/test_folder_scanner
+          /tmp/test_folder_scanner
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_fat_reader.cpp \
+            -o /tmp/test_ps2_fat_reader
+          /tmp/test_ps2_fat_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_iso_reader.cpp app/src/main/cpp/resources/ps2_big_reader.cpp \
+            app/src/main/cpp/resources/ps2_fat_reader.cpp tests/test_ps2_iso_reader.cpp \
+            -o /tmp/test_ps2_iso_reader
+          /tmp/test_ps2_iso_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -fsanitize=undefined -fno-sanitize-recover=all \
+            -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_resource_decoder.cpp -o /tmp/test_ps2_resource_decoder
+          /tmp/test_ps2_resource_decoder
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_native_controls.cpp app/src/main/cpp/input/input.cpp \
+            app/src/main/cpp/game/gameplay.cpp app/src/main/cpp/game/physics.cpp \
+            app/src/main/cpp/game/collision.cpp app/src/main/cpp/game/character.cpp \
+            app/src/main/cpp/game/camera.cpp app/src/main/cpp/game/scene.cpp \
+            -o /tmp/test_native_controls
+          /tmp/test_native_controls
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_fixed_step_clock.cpp -o /tmp/test_fixed_step_clock
+          /tmp/test_fixed_step_clock
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_normal_matrix.cpp -o /tmp/test_normal_matrix
+          /tmp/test_normal_matrix
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_scene_clip_range.cpp -o /tmp/test_scene_clip_range
+          /tmp/test_scene_clip_range
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            tests/test_frustum_culling.cpp -o /tmp/test_frustum_culling
+          /tmp/test_frustum_culling
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/game/ps2_scene_collision.cpp app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/game/physics.cpp tests/test_ps2_scene_collision.cpp \
+            -o /tmp/test_ps2_scene_collision
+          /tmp/test_ps2_scene_collision
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/game/pc_scene_collision.cpp app/src/main/cpp/game/collision.cpp \
+            app/src/main/cpp/game/physics.cpp app/src/main/cpp/game/gameplay.cpp \
+            app/src/main/cpp/game/character.cpp app/src/main/cpp/game/camera.cpp \
+            app/src/main/cpp/game/scene.cpp app/src/main/cpp/input/input.cpp \
+            tests/test_pc_scene_collision.cpp -o /tmp/test_pc_scene_collision
+          /tmp/test_pc_scene_collision
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -Iapp/src/main/cpp \
+            app/src/main/cpp/game/player_proxy.cpp tests/test_player_proxy.cpp \
+            -o /tmp/test_player_proxy
+          /tmp/test_player_proxy
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/wavefront_obj_reader.cpp tests/test_wavefront_obj_reader.cpp \
+            -o /tmp/test_wavefront_obj_reader
+          /tmp/test_wavefront_obj_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp app/src/main/cpp/resources/ps2_skinning.cpp \
+            tests/test_ps2_geo_mesh_reader.cpp -o /tmp/test_ps2_geo_mesh_reader
+          /tmp/test_ps2_geo_mesh_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_jade_scene_reader.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_jade_scene_reader.cpp -o /tmp/test_ps2_jade_scene_reader
+          /tmp/test_ps2_jade_scene_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_iso_scene_loader.cpp app/src/main/cpp/resources/ps2_jade_scene_reader.cpp \
+            app/src/main/cpp/resources/ps2_iso_reader.cpp app/src/main/cpp/resources/ps2_big_reader.cpp \
+            app/src/main/cpp/resources/ps2_fat_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_iso_scene_loader.cpp -o /tmp/test_ps2_iso_scene_loader
+          /tmp/test_ps2_iso_scene_loader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp app/src/main/cpp/resources/ps2_skinning.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_skeleton_reader.cpp \
+            -o /tmp/test_ps2_skeleton_reader
+          /tmp/test_ps2_skeleton_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            app/src/main/cpp/resources/ps2_skeleton_debug.cpp tests/test_ps2_skeleton_debug.cpp \
+            -o /tmp/test_ps2_skeleton_debug
+          /tmp/test_ps2_skeleton_debug
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_animation_reader.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_animation_reader.cpp \
+            -o /tmp/test_ps2_animation_reader
+          /tmp/test_ps2_animation_reader
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_animation_pose.cpp app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/resources/ps2_skinning.cpp app/src/main/cpp/resources/ps2_resource_decoder.cpp \
+            app/src/main/cpp/vendor/lzokay/lzokay.cpp tests/test_ps2_animation_pose.cpp \
+            -o /tmp/test_ps2_animation_pose
+          /tmp/test_ps2_animation_pose
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp -Iapp/src/main/cpp/vendor/lzokay \
+            app/src/main/cpp/resources/ps2_iso_geo_loader.cpp app/src/main/cpp/resources/ps2_iso_reader.cpp \
+            app/src/main/cpp/resources/ps2_big_reader.cpp app/src/main/cpp/resources/ps2_fat_reader.cpp \
+            app/src/main/cpp/resources/ps2_resource_decoder.cpp app/src/main/cpp/resources/ps2_geo_mesh_reader.cpp \
+            app/src/main/cpp/resources/ps2_skeleton_reader.cpp app/src/main/cpp/resources/ps2_animation_reader.cpp \
+            app/src/main/cpp/resources/ps2_iso_bulk_scanner.cpp app/src/main/cpp/vendor/lzokay/lzokay.cpp \
+            tests/test_ps2_iso_geo_loader.cpp \
+            -o /tmp/test_ps2_iso_geo_loader
+          /tmp/test_ps2_iso_geo_loader
+          mkdir -p /tmp/unshield-objects
+          for src in component converter directory file file_group helper libunshield log; do
+            gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \
+              -Iapp/src/main/cpp/vendor/unshield/lib -Iapp/src/main/cpp/vendor/unshield/lib/md5 \
+              -c "app/src/main/cpp/vendor/unshield/lib/${src}.c" -o "/tmp/unshield-objects/${src}.o"
+          done
+          gcc -std=c11 -D_POSIX_C_SOURCE=200809L -DUSE_OUR_OWN_MD5=1 -Iapp/src/main/cpp/vendor/unshield \
+            -Iapp/src/main/cpp/vendor/unshield/lib -Iapp/src/main/cpp/vendor/unshield/lib/md5 \
+            -c app/src/main/cpp/vendor/unshield/lib/md5/md5c.c -o /tmp/unshield-objects/md5c.o
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iapp/src/main/cpp \
+            -Iapp/src/main/cpp/vendor/unshield -Iapp/src/main/cpp/vendor/unshield/lib \
+            app/src/main/cpp/resources/installshield_reader.cpp tests/test_installshield_reader.cpp \
+            /tmp/unshield-objects/*.o -lz -o /tmp/test_installshield_reader
+          /tmp/test_installshield_reader
 
       - name: Inventory tool help
         run: python3 tools/tmnt_inventory.py --help
@@ -138,4 +1221,337 @@ jobs:
           test -f docs/ARCHITECTURE.md
           test -f docs/BUILD_GUIDE.md
           test -f docs/TESTING.md
+          test -f agent.md
+          test -f docs/PS2_RESEARCH.md
           echo "docs present"
+
+  # Downloads the installed PC copy of the game from the Google Drive file whose id is kept in the
+  # DRIVE_GAME_FILE_ID repository secret (the repository is public, so the id is never written to the code,
+  # the commit message or a log line; GitHub masks secret values in the logs), prints only metadata of the file,
+  # and deletes it. The file is never committed, uploaded as an artifact, or executed. Runs only with the
+  # [drive-inspect] tag in a push's commit message.
+  drive_inspect:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[drive-inspect]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the archive from the Google Drive file id in this workflow
+        env:
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
+        run: |
+          set -eu
+          if [ -z "$DRIVE_GAME_FILE_ID" ]; then
+            echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
+            exit 1
+          fi
+          # The secret may hold the bare file id or the whole share link; keep only the id.
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/installed"
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
+            -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
+          find "$RUNNER_TEMP/installed" -type f -printf '%s bytes\n'
+      - name: Inspect the file without executing it
+        run: |
+          set -eu
+          f=$(find "$RUNNER_TEMP/installed" -type f | head -n 1)
+          test -n "$f"
+          python3 tools/tmnt_installed_inspect.py "$f" --out "$RUNNER_TEMP/installed.json" > "$RUNNER_TEMP/installed.txt"
+          cat "$RUNNER_TEMP/installed.txt"
+          {
+            echo '### Installed PC copy (metadata only)'
+            echo '```json'
+            cat "$RUNNER_TEMP/installed.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the metadata (no file bytes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the metadata printed above is committed: size, sha256, kind, zip member names and PE imports.
+          # The job log and the step summary are not readable from outside GitHub, so this file is the record.
+          set -eu
+          mkdir -p docs/installed
+          cp "$RUNNER_TEMP/installed.json" docs/installed/installed_copy_metadata.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/installed_copy_metadata.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the metadata of the installed PC copy (no file bytes)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Remove the downloaded file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/installed" "$RUNNER_TEMP/installed.json"
+
+  # Translates the installed PC game executable and the game's own modules with Recomp-Framework's static translator
+  # (pinned commit; the copy-protection modules are not measured), then
+  # compiles the generated C to arm64 objects to check that it is valid C. The generated C is derived from the
+  # game, so it lives only in the runner's temporary directory and is deleted by the last step. The only file this
+  # job commits is docs/installed/recomp_translate.json: counts, hashes and instruction mnemonics. Runs only with the
+  # [recomp-translate] tag in a push's commit message. The archive comes from the Google Drive file id set in this workflow.
+  recomp_translate:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[recomp-translate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      FW_REPO: https://github.com/NightSightProductions/Recomp-Framework.git
+      FW_COMMIT: 80ab744ff1fbd67ff40676b4f6e212c41ff88e32
+      ZIG_GLOBAL_CACHE_DIR: /tmp/zig-global-cache
+      ZIG_LOCAL_CACHE_DIR: /tmp/zig-local-cache
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch Recomp-Framework at the pinned commit (outside the repository)
+        run: |
+          set -eu
+          git clone -q "$FW_REPO" "$RUNNER_TEMP/recomp"
+          git -C "$RUNNER_TEMP/recomp" checkout -q "$FW_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/recomp" rev-parse HEAD)" = "$FW_COMMIT"
+      - name: Install the translator and compiler pins
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q \
+            capstone==5.0.6 lief==0.16.6 ziglang==0.17.1
+          mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+      - name: Download the archive from the Google Drive file id in this workflow
+        env:
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
+        run: |
+          set -eu
+          if [ -z "$DRIVE_GAME_FILE_ID" ]; then
+            echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
+            exit 1
+          fi
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/installed"
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
+            -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
+      - name: Extract only the game executable
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/installed/game-archive" "$RUNNER_TEMP/game" <<'PY'
+          import os, shutil, sys, zipfile
+          archive, out = sys.argv[1], sys.argv[2]
+          z = zipfile.ZipFile(archive)
+          hits = [i for i in z.infolist() if not i.is_dir() and os.path.basename(i.filename).lower() == "tmntgame.exe"]
+          if len(hits) != 1:
+              sys.exit("expected exactly one TMNTGame.exe in the archive, found %d" % len(hits))
+          os.makedirs(out, exist_ok=True)
+          with z.open(hits[0]) as src, open(os.path.join(out, "TMNTGame.exe"), "wb") as dst:
+              shutil.copyfileobj(src, dst)
+          print("extracted the game executable:", os.path.getsize(os.path.join(out, "TMNTGame.exe")), "bytes")
+          PY
+      - name: Translate and compile-check (counts only)
+        run: |
+          set +e
+          "$RUNNER_TEMP/venv/bin/python" tools/recomp_translate_report.py \
+            --framework "$RUNNER_TEMP/recomp" --framework-commit "$FW_COMMIT" \
+            --exe "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/recomp_translate.json \
+            --work "$RUNNER_TEMP/work" --jobs "$(nproc)" --python "$RUNNER_TEMP/venv/bin/python" \
+            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu"
+          status=$?
+          set -e
+          echo "translator and compile check exit status: $status (1 means the translator refused the image; the report says why)"
+          if [ "$status" -gt 1 ]; then
+            echo "::error::the translation harness exited $status; no report was committed"
+            exit 1
+          fi
+          test -f docs/installed/recomp_translate.json
+          "$RUNNER_TEMP/venv/bin/python" tools/recomp_translate_survey.py \
+            --archive "$RUNNER_TEMP/installed/game-archive" --framework "$RUNNER_TEMP/recomp" \
+            --framework-commit "$FW_COMMIT" --out docs/installed/recomp_survey.json \
+            --work "$RUNNER_TEMP/work" --jobs "$(nproc)" --python "$RUNNER_TEMP/venv/bin/python" \
+            --cc "$RUNNER_TEMP/venv/bin/python -m ziglang cc -target aarch64-linux-gnu" \
+            --ar "$RUNNER_TEMP/venv/bin/python -m ziglang ar" --objects-dir "$RUNNER_TEMP/objects"
+          test -f docs/installed/recomp_survey.json
+          {
+            echo '### Recomp-Framework translation of the installed PC copy (counts only)'
+            echo '```json'
+            cat docs/installed/recomp_translate.json
+            echo '```'
+            echo '### Recomp-Framework survey of the game modules in the archive (counts only)'
+            echo '```json'
+            cat docs/installed/recomp_survey.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the counts (no generated code)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/recomp_translate.json docs/installed/recomp_survey.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the Recomp-Framework translation and survey counts of the installed PC copy (no generated code)"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Remove everything derived from the game
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed" "$RUNNER_TEMP/objects"
+
+  antistatic_translate:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[antistatic-translate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      AS_REPO: https://github.com/AntAir267/AntiStatic-Recomp-Toolkit.git
+      AS_COMMIT: d25ba47b3aed5440857643c29218168aae4fb567
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch AntiStatic Recomp Toolkit at the pinned commit (outside the repository)
+        run: |
+          set -eu
+          git clone -q "$AS_REPO" "$RUNNER_TEMP/antistatic"
+          git -C "$RUNNER_TEMP/antistatic" checkout -q "$AS_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/antistatic" rev-parse HEAD)" = "$AS_COMMIT"
+      - name: Install the toolkit's interpreter packages
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q capstone==5.0.6 unicorn==2.1.4 pefile==2024.8.26
+      - name: Download the archive from the Google Drive file id in this workflow
+        env:
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
+        run: |
+          set -eu
+          if [ -z "$DRIVE_GAME_FILE_ID" ]; then
+            echo "::error::The DRIVE_GAME_FILE_ID secret is not set."
+            exit 1
+          fi
+          file_id=$(printf '%s' "$DRIVE_GAME_FILE_ID" | sed -E 's#^.*/d/([^/?&[:space:]]+).*$#\1#')
+          test -n "$file_id"
+          python3 -m pip install --disable-pip-version-check gdown==5.2.0
+          mkdir -p "$RUNNER_TEMP/installed"
+          gdown --fuzzy "https://drive.google.com/file/d/${file_id}/view" \
+            -O "$RUNNER_TEMP/installed/game-archive" > /dev/null
+      - name: Extract only the unpacked executables and DLLs named in the build configs
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/installed/game-archive" "$RUNNER_TEMP/game" <<'PY'
+          import os, shutil, sys, zipfile
+          archive, out = sys.argv[1], sys.argv[2]
+          # the game's executables and DLLs, and the Microsoft runtime DLLs they import (translated the same way,
+          # pinned by SHA-256 in the build config; they are not committed)
+          # TMNTGame.exe is extracted only to measure its structure (tools/measure_pe.py); protect.* is never extracted
+          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe", "msvcr71.dll", "msvcp71.dll", "mfc71.dll",
+                    "tmntgame.exe"}
+          z = zipfile.ZipFile(archive)
+          os.makedirs(out, exist_ok=True)
+          for name in sorted(wanted):
+              hits = [i for i in z.infolist() if not i.is_dir() and os.path.basename(i.filename).lower() == name]
+              if len(hits) != 1:
+                  sys.exit("expected exactly one %s in the archive, found %d" % (name, len(hits)))
+              with z.open(hits[0]) as src, open(os.path.join(out, os.path.basename(hits[0].filename)), "wb") as dst:
+                  shutil.copyfileobj(src, dst)
+          print("extracted %d executables and DLLs" % len(wanted))
+          PY
+      - name: Measure the structure of TMNTGame.exe (counts, names and hashes only; no bytes)
+        if: always()
+        run: |
+          set +e
+          python3 tools/measure_pe.py "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/tmnt_game_pe.json
+          echo "measure exit status: $?"
+          exit 0
+      - name: Emulate the unpacking of TMNTGame.exe and the start that follows (counts and names only)
+        if: always()
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/venv/bin/python" tools/unpack_probe.py "$RUNNER_TEMP/game/TMNTGame.exe" \
+            --out docs/installed/tmnt_game_unpack_probe.json --dump "$RUNNER_TEMP/unpacked/tmntgame_image.bin" \
+            --continue-after-rr --max-insns 3000000000 --max-seconds 900 --trace-range 0x76a000:0x76e000
+          echo "probe exit status: $?"
+          exit 0
+      - name: Record the SHA-256 and size of each extracted file (no content)
+        run: |
+          set -eu
+          mkdir -p docs/installed
+          {
+            echo "# SHA-256 and size of the extracted executables and DLLs (no content)"
+            for f in "$RUNNER_TEMP"/game/*; do
+              echo "$(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f") $(basename "$f")"
+            done
+          } > docs/installed/antistatic_modules.txt
+          cat docs/installed/antistatic_modules.txt
+      - name: Translate with the toolkit and run its self-test (counts only)
+        run: |
+          set +e
+          "$RUNNER_TEMP/venv/bin/python" tools/antistatic_translate.py \
+            --framework "$RUNNER_TEMP/antistatic" --game "$RUNNER_TEMP/game" \
+            --builds tools/antistatic/builds --out docs/installed/antistatic_translate.json \
+            --work "$RUNNER_TEMP/work" --python "$RUNNER_TEMP/venv/bin/python" --cc gcc \
+            --sites docs/installed/antistatic_sites.txt --selftest
+          status=$?
+          set -e
+          echo "translation and self-test exit status: $status (the report records each build's own status)"
+          test -f docs/installed/antistatic_translate.json
+          {
+            echo '### AntiStatic Recomp Toolkit translation of the unpacked game modules (counts only)'
+            echo '```json'
+            cat docs/installed/antistatic_translate.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Find what refers to the undecodable runs (addresses and mnemonics only)
+        if: always()
+        run: |
+          set +e
+          if [ -s docs/installed/antistatic_sites.txt ]; then
+            "$RUNNER_TEMP/venv/bin/python" tools/antistatic_run_refs.py \
+              --framework "$RUNNER_TEMP/antistatic" --game "$RUNNER_TEMP/game" \
+              --build tools/antistatic/builds/tmnt_core.py --sites docs/installed/antistatic_sites.txt \
+              --out docs/installed/antistatic_refs.txt
+            echo "refs exit status: $?"
+          fi
+          exit 0
+      - name: Commit the counts (no generated code)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt docs/installed/antistatic_modules.txt
+          if [ -f docs/installed/tmnt_game_pe.json ]; then git add docs/installed/tmnt_game_pe.json; fi
+          if [ -f docs/installed/tmnt_game_unpack_probe.json ]; then git add docs/installed/tmnt_game_unpack_probe.json; fi
+          if [ -f docs/installed/antistatic_refs.txt ]; then git add docs/installed/antistatic_refs.txt; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
+            git pull -q --rebase origin "$GITHUB_REF_NAME"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Remove everything derived from the game
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed" "$RUNNER_TEMP/unpacked"

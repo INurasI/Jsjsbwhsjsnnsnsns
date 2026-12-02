@@ -77,3 +77,23 @@ The test uses generated synthetic archives only. It does not prove that the real
 TMNT PC turtles.bf uses this BIG v37 layout. The Android UI now lets the user select a single .bf file through the system picker;
 Kotlin passes its ParcelFileDescriptor to JNI and the native reader duplicates the FD.
 Recursive folder scanning and SAF-based sound.big/.fat access are not implemented yet.
+
+## Android PC BIG v42 raw-resource bridge
+
+The Android `turtles.bf` action also probes the separately implemented BIG v42
+candidate reader. For archives matching its checked 68-byte single-index contract,
+the UI lists bounded, valid entry paths and lets the user save one entry through
+the Android Storage Access Framework. The native reader revalidates the entry's
+size prefix and byte range when reading it; one whole-resource read is capped at
+16 MiB. The app does not alter the source archive or execute exported files.
+
+This is primarily a **raw byte browser/exporter**, not a PC asset decoder. If
+an entry is explicitly named `.obj`, the UI can instead pass its bounded stored
+bytes through the Wavefront parser and load a recognized triangle mesh into the
+existing GLES mesh viewer. This verifies only standard OBJ text entries; it does
+not decode proprietary PC `.geo`/scene/material/texture formats. No compression
+codec or PC-world scene loader has been validated against retail payloads. The
+existing WOW v3 header parser is only a candidate, and the sampled `_wow`
+resources did not match its expected magic. A successful index scan therefore
+does not establish that a resource can be used in-game. The `sound.big` /
+`sound.fat` pair is a separate format/path.

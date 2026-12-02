@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <sstream>
 
 #include "audio/audio_engine.h"
@@ -81,44 +82,69 @@ bool testGameplay(std::string& detail) {
     int landed = -1;
     for (int i = 0; i < 200; ++i) { g.tick(0.016f, in); if (g.playerPos().y <= 0) { landed = i; break; } }
     if (landed < 0) { detail = "never landed"; return false; }
-    detail = "move+jump+land ok, landed frame " + std::to_string(landed);
+    tmnt::game::Gameplay actionGame(tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{});
+    tmnt::input::InputState action;
+    action.move = {0.0f, -1.0f};
+    action.camera = {1.0f, 0.0f};
+    action.dodge = true;
+    actionGame.tick(0.016f, action);
+    if (!actionGame.dodging() || actionGame.cameraYaw() <= 0.0f || actionGame.playerPos().z <= 0.0f) {
+        detail = "camera-relative dodge input did not affect gameplay"; return false;
+    }
+    action.dodge = false; action.special = true;
+    actionGame.tick(0.016f, action);
+    if (!actionGame.specialActive()) { detail = "special action did not start"; return false; }
+    detail = "move+jump+land and camera-relative dodge/special ok, landed frame " + std::to_string(landed);
     return true;
 }
 
 bool testInput(std::string& detail) {
     tmnt::input::InputManager mgr(tmnt::input::InputConfig{});
-    mgr.onTouchDown(0, 0.24f, 0.82f);
+    mgr.setScreenSize(400, 800); // portrait aspect correction
+    mgr.onTouchDown(11, 0.33f, 0.78f); // fixed left stick, full right
     auto s = mgr.tick();
-    if (s.move.x < 0.9f) { detail = "stick move not full"; return false; }
-    mgr.onTouchMove(0, 0.9f, 0.1f);
+    if (s.move.x < 0.99f || std::fabs(s.move.y) > 0.01f) { detail = "portrait left-stick direction/range incorrect"; return false; }
+    mgr.onTouchMove(11, 0.18f, 0.705f); // up in physical screen coordinates
     s = mgr.tick();
-    if (s.move.x != 0) { detail = "drag-out did not zero move"; return false; }
-    mgr.onTouchDown(1, 0.8f, 0.9f);
+    if (std::fabs(s.move.y + 1.0f) > 0.01f) { detail = "portrait stick y/aspect correction incorrect"; return false; }
+
+    // Finger identity stays attached to its initial role; releasing one action does not cancel another.
+    mgr.onTouchDown(1, 0.87f, 0.78f); // attack
+    mgr.onTouchDown(2, 0.66f, 0.78f); // jump
     s = mgr.tick();
-    if (!s.attack) { detail = "attack zone not set"; return false; }
+    if (!s.attack || !s.jump) { detail = "simultaneous attack+jump touches not recognized"; return false; }
     mgr.onTouchUp(1);
     s = mgr.tick();
-    if (s.attack) { detail = "attack not cleared"; return false; }
+    if (s.attack || !s.jump) { detail = "releasing attack incorrectly cleared another held button"; return false; }
+    mgr.onTouchUp(2);
+    mgr.onTouchUp(11);
+    s = mgr.tick();
+    if (s.jump || s.move.x != 0.0f) { detail = "touch release did not clear owned inputs"; return false; }
+
+    // Independent camera stick and all action buttons.
+    mgr.onTouchDown(3, 0.90f, 0.36f);
+    mgr.onTouchDown(4, 0.72f, 0.56f);
+    mgr.onTouchDown(5, 0.91f, 0.56f);
+    mgr.onTouchDown(6, 0.94f, 0.13f);
+    s = mgr.tick();
+    if (s.camera.x < 0.45f || !s.dodge || !s.special || !s.pause) { detail = "camera/dodge/special/pause controls not mapped"; return false; }
+    mgr.resetTouches();
+
+    // Gamepad sticks, diagonal clamp, d-pad and button coexistence.
+    mgr.onGamepadStick(true, 1.0f, 1.0f);
+    s = mgr.tick();
+    if (std::sqrt(s.move.x*s.move.x + s.move.y*s.move.y) > 1.001f) { detail = "gamepad diagonal was not normalized"; return false; }
+    mgr.onGamepadDpad(-1.0f, 0.0f);
+    mgr.onGamepadStick(false, -1.0f, 0.5f);
     mgr.onGamepadButton(tmnt::input::Action::Jump, true);
     s = mgr.tick();
-    if (!s.jump) { detail = "gamepad jump not set"; return false; }
+    if (!s.jump || s.move.x >= 0.0f || s.camera.x > -0.8f || s.camera.y < 0.3f) { detail = "gamepad d-pad/sticks/buttons mapping failed"; return false; }
     mgr.onGamepadButton(tmnt::input::Action::Jump, false);
-    s = mgr.tick();
-    if (s.jump) { detail = "gamepad jump not cleared"; return false; }
-    // gamepad sticks: left → move, right → camera, deadzone applied
-    mgr.onGamepadStick(true, 1.0f, 0.0f);
-    s = mgr.tick();
-    if (s.move.x != 1.0f) { detail = "gamepad left stick x not mapped"; return false; }
-    mgr.onGamepadStick(true, 0.0f, 1.0f);
-    s = mgr.tick();
-    if (s.move.y != 1.0f) { detail = "gamepad left stick y not mapped"; return false; }
     mgr.onGamepadStick(true, 0.03f, 0.0f);
+    mgr.onGamepadDpad(0, 0);
     s = mgr.tick();
-    if (s.move.x != 0.0f) { detail = "gamepad stick deadzone not applied"; return false; }
-    mgr.onGamepadStick(false, -1.0f, 0.5f);
-    s = mgr.tick();
-    if (s.camera.x != -1.0f) { detail = "gamepad right stick x not mapped"; return false; }
-    detail = "stick in/out, attack zone, gamepad buttons + sticks ok";
+    if (s.jump || s.move.x != 0.0f) { detail = "gamepad release/deadzone not applied"; return false; }
+    detail = "portrait-correct sticks, independent multitouch actions, camera, d-pad and gamepad edges pass";
     return true;
 }
 
@@ -154,10 +180,10 @@ bool testGameLoop(std::string& detail) {
     if (!loop.init(stub, tmnt::input::InputConfig{}, tmnt::game::PhysicsConfig{}, tmnt::game::CameraConfig{}, err)) {
         detail = "loop init failed: " + err; return false;
     }
-    for (int i = 0; i < 30; ++i) loop.input().onTouchDown(0, 0.24f, 0.82f);
+    for (int i = 0; i < 30; ++i) loop.input().onTouchDown(0, 0.33f, 0.78f);
     for (int i = 0; i < 30; ++i) loop.step();
-    if (loop.gameplay().playerPos().x <= 0.1f) { detail = "loop move failed"; return false; }
-    loop.input().onTouchDown(1, 0.55f, 0.9f); loop.step(); loop.input().onTouchUp(1);
+    if (loop.gameplay().playerPos().x >= -0.1f) { detail = "screen-right loop movement failed"; return false; }
+    loop.input().onTouchDown(1, 0.66f, 0.78f); loop.step(); loop.input().onTouchUp(1);
     int landed = -1;
     for (int i = 0; i < 200; ++i) { loop.step(); if (loop.gameplay().playerPos().y <= 0) { landed = i; break; } }
     if (landed < 0) { detail = "loop jump never landed"; return false; }
@@ -312,7 +338,7 @@ bool testGameLoopAudioAttack(std::string& detail) {
     for (int i = 0; i < 5; ++i) loop.step();
     if (audio.activeCount() != 0) { detail = "audio active without input"; return false; }
     // attack edge → sound plays
-    loop.input().onTouchDown(0, 0.8f, 0.9f);
+    loop.input().onTouchDown(0, 0.87f, 0.78f);
     loop.step();
     if (audio.activeCount() != 1) { detail = "attack edge did not trigger"; return false; }
     // attack held → no repeat (one-shot)
@@ -320,7 +346,7 @@ bool testGameLoopAudioAttack(std::string& detail) {
     if (audio.activeCount() != 1) { detail = "held attack repeated sound"; return false; }
     // jump also triggers alongside attack
     loop.input().onTouchUp(0);
-    loop.input().onTouchDown(0, 0.55f, 0.9f); // jump zone
+    loop.input().onTouchDown(0, 0.66f, 0.78f); // jump zone
     loop.step();
     if (audio.activeCount() != 2) { detail = "jump+attack not both active"; return false; }
     delete stub;
@@ -351,7 +377,7 @@ bool testGameLoopAudioJump(std::string& detail) {
     for (int i = 0; i < 5; ++i) loop.step();
     if (audio.activeCount() != 0) { detail = "audio active without jump"; return false; }
     // jump edge → audio plays
-    loop.input().onTouchDown(0, 0.55f, 0.9f);
+    loop.input().onTouchDown(0, 0.66f, 0.78f);
     loop.step();
     if (audio.activeCount() != 1) { detail = "jump edge did not trigger audio"; return false; }
     // jump held → no repeat
@@ -362,7 +388,7 @@ bool testGameLoopAudioJump(std::string& detail) {
     loop.step();
     if (audio.activeCount() != 0) { detail = "audio not stopped on release"; return false; }
     // re-jump → new edge
-    loop.input().onTouchDown(0, 0.55f, 0.9f);
+    loop.input().onTouchDown(0, 0.66f, 0.78f);
     loop.step();
     if (audio.activeCount() != 1) { detail = "re-jump edge did not trigger"; return false; }
     delete stub;
@@ -385,7 +411,7 @@ bool testGameLoopLoadSave(std::string& detail) {
     }
     // move right, force save
     for (int i = 0; i < 50; ++i) {
-        loop.input().onTouchDown(0, 0.24f, 0.82f);
+        loop.input().onTouchDown(0, 0.33f, 0.78f);
         loop.step();
     }
     float savedX = loop.gameplay().playerPos().x;
@@ -421,7 +447,7 @@ bool testGameLoopAutoSave(std::string& detail) {
         detail = "loop init failed: " + err; return false;
     }
     for (int i = 0; i < 65; ++i) {
-        loop.input().onTouchDown(0, 0.24f, 0.82f);
+        loop.input().onTouchDown(0, 0.33f, 0.78f);
         loop.step();
     }
     uint32_t saves = loop.totalSaves();
@@ -588,8 +614,8 @@ bool testFullPipeline(std::string& detail) {
     }
     loop.setAudio(&audio, 1, -1);
     // 5. Step + move + jump
-    for (int i = 0; i < 40; ++i) { loop.input().onTouchDown(0, 0.24f, 0.82f); loop.step(); }
-    loop.input().onTouchDown(1, 0.55f, 0.9f); // jump
+    for (int i = 0; i < 40; ++i) { loop.input().onTouchDown(0, 0.33f, 0.78f); loop.step(); }
+    loop.input().onTouchDown(1, 0.66f, 0.78f); // jump
     loop.step();
     loop.input().onTouchUp(1);
     loop.step(); // process the release edge → audio stop

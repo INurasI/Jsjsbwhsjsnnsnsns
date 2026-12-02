@@ -19,18 +19,18 @@ bool GameLoop::init(tmnt::renderer::Renderer* renderer, const tmnt::input::Input
     // InputManager and Gameplay have no default ctors — heap-construct
     input_ = new tmnt::input::InputManager(inCfg);
     gameplay_ = new Gameplay(inCfg, physCfg, camCfg);
-    // Synthetic menu scene so the loop runs before real assets load
-    Scene sc; SceneDiagnostics sd;
-    sc.createSyntheticMenu(sd);
-    gameplay_->setScene(sc);
-    gameplay_->setTurtle(Turtle::Leo);
+    // Keep the game loop asset-neutral: no synthetic menu or proxy character is
+    // presented as TMNT content. Imported original meshes are owned by rendering.
     initialized_ = true;
     return true;
 }
 
 void GameLoop::step() {
+    stepWithInput(input_->tick());
+}
+
+void GameLoop::stepWithInput(const tmnt::input::InputState& st) {
     sampler_.beginFrame();
-    auto st = input_->tick();
     gameplay_->tick(cfg_.tickDt, st);
     // Audio: play sounds on input edges, stop on release
     if (audio_) {
