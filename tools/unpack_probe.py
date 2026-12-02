@@ -81,6 +81,10 @@ def setup_fs(mu, stack_top, stack_base, image_base):
         + descriptor(TEB_BASE, 0xFFF, 0x92, 0x00)
     mu.mem_write(GDT_BASE, gdt)
     mu.reg_write(UC_X86_REG_GDTR, (0, GDT_BASE, 0x1F, 0))
+    # flat code and data for the other segments (a zero selector would give them no base and no limit)
+    mu.reg_write(UC_X86_REG_CS, 0x08)
+    for reg in (UC_X86_REG_DS, UC_X86_REG_ES, UC_X86_REG_SS, UC_X86_REG_GS):
+        mu.reg_write(reg, 0x10)
     mu.reg_write(UC_X86_REG_FS, FS_SELECTOR)
 
 
