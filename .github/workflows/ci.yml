@@ -1492,7 +1492,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unpacked"
           "$RUNNER_TEMP/venv/bin/python" tools/unpack_probe.py "$RUNNER_TEMP/game/TMNTGame.exe" \
             --out docs/installed/tmnt_game_unpack_probe.json --dump "$RUNNER_TEMP/unpacked/tmntgame_image.bin" \
-            --continue-after-rr --max-insns 3000000000 --max-seconds 900
+            --continue-after-rr --max-insns 3000000000 --max-seconds 900 --trace-range 0x76a000:0x76e000
           echo "probe exit status: $?"
           exit 0
       - name: Record the SHA-256 and size of each extracted file (no content)

@@ -157,6 +157,7 @@ def main(argv):
     ap.add_argument("--max-seconds", type=int, default=1200)
     ap.add_argument("--chunk", type=int, default=2_000_000)
     ap.add_argument("--mnemonic-sample", type=int, default=5_000_000)
+    ap.add_argument("--trace-range", default="", help="lo:hi in hex: record the last instructions executed there")
     ap.add_argument("--continue-after-rr", action="store_true",
                     help="keep emulating after the first entry into the unpack section, up to the budget")
     args = ap.parse_args(argv)
@@ -445,6 +446,23 @@ def main(argv):
 
     mnemonic_handle = mu.hook_add(UC_HOOK_CODE, mnemonic_hook, None, base, base + size_image - 1)
 
+    # the last instructions before a fault, but only in a narrow code range around the first fault site (addresses,
+    # mnemonics and two registers; no bytes). The range is set by --trace-range lo:hi (hex), default off.
+    tail_ring = collections.deque(maxlen=60)
+    if args.trace_range:
+        trace_lo, trace_hi = (int(x, 16) for x in args.trace_range.split(":"))
+        from capstone import Cs as _Cs, CS_ARCH_X86 as _A, CS_MODE_32 as _M
+        trace_cs = _Cs(_A, _M)
+
+        def trace_hook(uc, address, size, user):
+            try:
+                ins = next(trace_cs.disasm(bytes(uc.mem_read(address, 16)), address))
+                mnem = ins.mnemonic
+            except Exception:
+                mnem = "undecoded"
+            tail_ring.append([hex(address), mnem, hex(uc.reg_read(UC_X86_REG_ECX)), hex(uc.reg_read(UC_X86_REG_EAX))])
+        mu.hook_add(UC_HOOK_CODE, trace_hook, None, trace_lo, trace_hi)
+
     if rr_range:
         def rr_hook(uc, address, size, user):
             if args.continue_after_rr:
@@ -504,6 +522,7 @@ def main(argv):
                 stop["error"] = str(e)[:120]
                 stop["eip"] = hex(mu.reg_read(UC_X86_REG_EIP))
                 stop["context"] = fault_context(mu)
+                report["fault_tail"] = list(tail_ring)
                 break
             eip = mu.reg_read(UC_X86_REG_EIP)
             executed += args.chunk
