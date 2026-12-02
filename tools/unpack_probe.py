@@ -123,6 +123,8 @@ def main(argv):
     ap.add_argument("--max-seconds", type=int, default=1200)
     ap.add_argument("--chunk", type=int, default=2_000_000)
     ap.add_argument("--mnemonic-sample", type=int, default=5_000_000)
+    ap.add_argument("--continue-after-rr", action="store_true",
+                    help="keep emulating after the first entry into the unpack section, up to the budget")
     args = ap.parse_args(argv)
 
     pe = pefile.PE(args.file)
@@ -260,6 +262,9 @@ def main(argv):
 
     if rr_range:
         def rr_hook(uc, address, size, user):
+            if args.continue_after_rr:
+                report.setdefault("rr_first_entry", hex(address))
+                return
             stop["reason"] = "entered_unpack_section"
             stop["eip"] = hex(address)
             uc.emu_stop()
@@ -346,16 +351,41 @@ def main(argv):
         if rr_range:
             rr_bytes = bytes(mu.mem_read(rr_range[0], rr_range[1] - rr_range[0]))
             report["rr_section_nonzero_bytes"] = sum(1 for b in rr_bytes if b)
-        if stop.get("reason") == "entered_unpack_section" and stop.get("eip"):
+        # where the API stub addresses sit in memory after the run: counts per region and per API name (no values)
+        api_lo, api_hi = API_BASE, API_BASE + API_SIZE
+        regions = [("image:" + sec.Name.rstrip(b"\0").decode("latin-1"), base + sec.VirtualAddress,
+                    base + sec.VirtualAddress + max(sec.Misc_VirtualSize, sec.SizeOfRawData)) for sec in pe.sections]
+        regions.append(("heap", HEAP_BASE, heap_next[0]))
+        regions.append(("stack", STACK_BASE, STACK_BASE + STACK_SIZE))
+        census = collections.Counter()
+        by_name = collections.Counter()
+        distinct = set()
+        for rname, lo, hi in regions:
+            try:
+                blob = bytes(mu.mem_read(lo, hi - lo))
+            except UcError:
+                continue
+            words = memoryview(blob)[: (len(blob) // 4) * 4].cast("I")
+            for i, v in enumerate(words):
+                if api_lo <= v < api_hi:
+                    census[rname] += 1
+                    distinct.add(v)
+                    if v in api_names:
+                        by_name[api_names[v]] += 1
+        report["api_pointers_by_region"] = dict(census)
+        report["api_pointers_by_name"] = dict(by_name.most_common(40))
+        report["api_pointers_distinct"] = len(distinct)
+        start = stop.get("eip") or report.get("rr_first_entry")
+        if start:
             try:
                 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
                 cs_stop = Cs(CS_ARCH_X86, CS_MODE_32)
-                at = int(stop["eip"], 16)
+                at = int(start, 16)
                 code = bytes(mu.mem_read(at, 48))
                 report["stop_mnemonics"] = [i.mnemonic for i in cs_stop.disasm(code, at)][:12]
             except Exception as e:
                 report["stop_mnemonics"] = ["error:" + type(e).__name__]
-        if stop.get("reason") == "entered_unpack_section" and args.dump:
+        if (stop.get("reason") == "entered_unpack_section" or report.get("rr_first_entry")) and args.dump:
             image = bytes(mu.mem_read(base, size_image))
             with open(args.dump, "wb") as f:
                 f.write(image)

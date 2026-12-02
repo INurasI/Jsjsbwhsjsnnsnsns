@@ -1485,14 +1485,14 @@ jobs:
           python3 tools/measure_pe.py "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/tmnt_game_pe.json
           echo "measure exit status: $?"
           exit 0
-      - name: Emulate the unpacking of TMNTGame.exe until its unpack section is entered (counts and names only)
+      - name: Emulate the unpacking of TMNTGame.exe and the start that follows (counts and names only)
         if: always()
         run: |
           set +e
           mkdir -p "$RUNNER_TEMP/unpacked"
           "$RUNNER_TEMP/venv/bin/python" tools/unpack_probe.py "$RUNNER_TEMP/game/TMNTGame.exe" \
             --out docs/installed/tmnt_game_unpack_probe.json --dump "$RUNNER_TEMP/unpacked/tmntgame_image.bin" \
-            --max-seconds 1500
+            --continue-after-rr --max-insns 3000000000 --max-seconds 900
           echo "probe exit status: $?"
           exit 0
       - name: Record the SHA-256 and size of each extracted file (no content)
