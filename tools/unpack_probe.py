@@ -106,6 +106,7 @@ def main(argv):
     ap.add_argument("--max-insns", type=int, default=20_000_000_000)
     ap.add_argument("--max-seconds", type=int, default=1200)
     ap.add_argument("--chunk", type=int, default=2_000_000)
+    ap.add_argument("--mnemonic-sample", type=int, default=5_000_000)
     args = ap.parse_args(argv)
 
     pe = pefile.PE(args.file)
@@ -205,6 +206,27 @@ def main(argv):
 
     mu.hook_add(UC_HOOK_CODE, api_hook, None, API_BASE, API_BASE + API_SIZE)
 
+    # the first instructions, by mnemonic (names and counts only; no operands, no bytes)
+    mnemonic_counts = collections.Counter()
+    sample_budget = [args.mnemonic_sample]
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+    cs_decoder = Cs(CS_ARCH_X86, CS_MODE_32)
+
+    def mnemonic_hook(uc, address, size, user):
+        if sample_budget[0] <= 0:
+            return
+        sample_budget[0] -= 1
+        try:
+            ins = next(cs_decoder.disasm(bytes(uc.mem_read(address, 16)), address))
+            mnemonic_counts[ins.mnemonic] += 1
+        except Exception:
+            mnemonic_counts["undecoded"] += 1
+        if sample_budget[0] <= 0:
+            uc.emu_stop()
+            report["mnemonic_sample_stopped_at"] = hex(address)
+
+    mnemonic_handle = mu.hook_add(UC_HOOK_CODE, mnemonic_hook, None, base, base + size_image - 1)
+
     if rr_range:
         def rr_hook(uc, address, size, user):
             stop["reason"] = "entered_unpack_section"
@@ -263,6 +285,9 @@ def main(argv):
                 break
             eip = mu.reg_read(UC_X86_REG_EIP)
             executed += args.chunk
+            if sample_budget[0] <= 0 and mnemonic_handle is not None:
+                mu.hook_del(mnemonic_handle)          # the per-instruction hook is only for the first sample
+                mnemonic_handle = None
             hot[hex(eip & ~0xFFF)] += 1
             if stop["reason"]:
                 break
@@ -276,6 +301,8 @@ def main(argv):
     finally:
         report["instructions_executed_approx"] = executed
         report["chunks"] = executed // args.chunk
+        report["mnemonics_first_instructions"] = dict(mnemonic_counts.most_common(60))
+        report["mnemonic_sample"] = args.mnemonic_sample
         report["hot_pages_top"] = hot.most_common(12)
         report["seconds"] = round(time.time() - t0, 1)
         report["faults"] = faults[:20]
