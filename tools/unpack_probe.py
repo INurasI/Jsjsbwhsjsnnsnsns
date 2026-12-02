@@ -47,7 +47,8 @@ ARGS = {
     "VirtualAlloc": 16, "VirtualFree": 12, "VirtualProtect": 16, "HeapAlloc": 12, "HeapFree": 12, "HeapCreate": 12,
     "GetProcessHeap": 0, "ExitProcess": 4, "GetLastError": 0, "SetLastError": 4, "GetCurrentProcess": 0,
     "GetCommandLineA": 0, "GetVersion": 0, "GetTickCount": 0, "IsDebuggerPresent": 0, "Sleep": 4,
-    "GetModuleFileNameA": 12, "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
+    "GetModuleFileNameA": 12, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
+    "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
     "SetUnhandledExceptionFilter": 4, "RaiseException": 16, "GetStdHandle": 4, "CloseHandle": 4,
@@ -238,6 +239,21 @@ def main(argv):
                 stop["reason"] = "ExitProcess"
                 uc.emu_stop()
                 return
+            elif name == "HeapCreate":
+                ret_value = HEAP_BASE                       # a heap handle; the CRT aborts when this is 0
+            elif name == "GetVersionExA":
+                # OSVERSIONINFOA: size is set by the caller; report Windows XP (5.1, build 2600, VER_PLATFORM_WIN32_NT)
+                uc.mem_write(arg(0) + 4, struct.pack("<IIIII", 5, 1, 2600, 2, 0))
+                ret_value = 1
+            elif name == "GetModuleFileNameA":
+                path = b"C:\\GAME\\GAME.EXE\0"[: arg(2)] if arg(2) else b""
+                if arg(2) and path:
+                    uc.mem_write(arg(1), path)
+                ret_value = max(len(path) - 1, 0)
+            elif name == "GetActiveWindow" or name == "GetLastActivePopup":
+                ret_value = 0
+            elif name == "MessageBoxA":
+                ret_value = 1                               # IDOK; the caller decides what follows
             elif name == "GetVersion":
                 ret_value = 0x0000_0005 | (0x0001 << 8)
             elif name == "TlsAlloc":
