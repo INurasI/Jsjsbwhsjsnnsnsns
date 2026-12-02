@@ -940,6 +940,11 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - Текущая остановка: чтение по адресу 0x18 в `rr01` (`mov eax, [ecx+…]` при `ecx = 0`) после `HeapAlloc`; вызовы API на этот момент — 2581, распознанных имён 61, неизвестных 0. Причина не выяснена; проверить, почему `HeapAlloc` вернул 0.
 - Следующие блокеры для полного старта: модели DirectX (`Direct3DCreate9`, D3DX), DirectInput, DirectSound, файловой системы с данными игры, реестра установки. Без них эмуляция дальше начальной загрузки не идёт.
 
+### Pending verification (CI blocked at the archive download)
+
+- Коммит `7d11d83`: слоты TLS и FLS хранят значение, которое записал `TlsSetValue`/`FlsSetValue`. До этого `TlsGetValue` всегда возвращал 0, блок данных потока CRT был `NULL`, и эмуляция падала на чтении по адресу 0x18. Локально на `cli-32.exe` старт проходит до `ExitProcess` без ошибок. На `TMNTGame.exe` ещё не проверено.
+- CI `46901422382` и `46901994378` упали на шаге загрузки архива с Google Drive (gdown, не код). Файл на месте: не в корзине, 1 332 998 187 байт, изменён 30.11.2026. Вероятная причина — лимит Google на частые загрузки одного файла. Перезапуск прогона через `gh run rerun` не работает. Проверку продолжить после сброса лимита.
+
 ## Methods compared for the port (checked against their own documents, not run on this game)
 
 | method | input it needs | targets | APIs in the documents | fit for this game |
