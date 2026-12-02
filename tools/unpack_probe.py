@@ -223,8 +223,8 @@ def main(argv):
             # the lengths of the two strings, not their text
             lens = report.setdefault("message_box_lengths", [])
             lens.append([len(read_cstr(uc, arg(1)) or ""), len(read_cstr(uc, arg(2)) or "")])
-            # the first 24 characters of the text: the C runtime's own error code (R6xxx) if it has one
-            report.setdefault("message_box_text_prefix", []).append(read_cstr(uc, arg(1), 24))
+            # the start of the text: the C runtime's own message and error code (R6xxx); the program name is our placeholder
+            report.setdefault("message_box_text_prefix", []).append(read_cstr(uc, arg(1), 160))
         ret_value = 0
         try:
             if name in ("LoadLibraryA", "LoadLibraryW", "GetModuleHandleA", "GetModuleHandleW"):
