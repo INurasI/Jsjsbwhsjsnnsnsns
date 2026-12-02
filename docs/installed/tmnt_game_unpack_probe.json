@@ -1,9 +1,5 @@
 {
   "api_calls": {
-    "#115": 1,
-    "#12": 1,
-    "#52": 1,
-    "#57": 1,
     "CreateMutexA": 17,
     "EnterCriticalSection": 3,
     "FlsAlloc": 1,
@@ -43,13 +39,13 @@
     "VirtualAlloc": 9,
     "VirtualProtect": 2,
     "WaitForSingleObject": 51,
-    "WideCharToMultiByte": 2
+    "WideCharToMultiByte": 2,
+    "ws2_32.dll:#115": 1,
+    "ws2_32.dll:#12": 1,
+    "ws2_32.dll:#52": 1,
+    "ws2_32.dll:#57": 1
   },
   "api_pointers_by_name": {
-    "#11": 2,
-    "#2": 2,
-    "#52": 2,
-    "#6": 2,
     "CoInitialize": 2,
     "CreateEventA": 1,
     "CreateFileA": 1,
@@ -85,7 +81,11 @@
     "VirtualProtect": 2,
     "_BinkGoto@12": 2,
     "_BinkOpen@8": 3,
-    "waveOutGetDevCapsA": 2
+    "dsound.dll:#11": 2,
+    "eax.dll:#6": 2,
+    "waveOutGetDevCapsA": 2,
+    "ws2_32.dll:#51": 2,
+    "xinput1_3.dll:#2": 2
   },
   "api_pointers_by_region": {
     "image:.rsrc": 26,
@@ -1432,25 +1432,25 @@
       "0x641349"
     ],
     [
-      "#115",
+      "ws2_32.dll:#115",
       "0x64fb4f"
     ],
     [
-      "#57",
+      "ws2_32.dll:#57",
       "0x655082"
     ],
     [
-      "#52",
+      "ws2_32.dll:#52",
       "0x65508f"
     ],
     [
-      "#12",
+      "ws2_32.dll:#12",
       "0x654e8d"
     ]
   ],
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "f4319996abb6b8e181038962b6ffc78ee258d60ccf29ed6d92bd522b5d03589c",
+  "dump_sha256": "932afaf491016b3e0ae5a3e4ca523996f4425881939259f88679b427fe800b60",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1494,9 +1494,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15761695,
+  "rr_section_nonzero_bytes": 15761693,
   "schema": 1,
-  "seconds": 49.2,
+  "seconds": 69.0,
   "sections": [
     {
       "name": "rr01",
@@ -1527,9 +1527,9 @@
   ],
   "tool": "unpack_probe",
   "unknown_apis": {
-    "#115": 1,
-    "#12": 1,
-    "#52": 1,
-    "#57": 1
+    "ws2_32.dll:#115": 1,
+    "ws2_32.dll:#12": 1,
+    "ws2_32.dll:#52": 1,
+    "ws2_32.dll:#57": 1
   }
 }
