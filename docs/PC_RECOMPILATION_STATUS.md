@@ -937,3 +937,21 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - So the recompilation cannot be finished under the current rules: the translated code compiles, but it does not
   link to a runnable program, and the game's entry code is packed. Finishing needs a decision on `TMNTGame.exe`
   and on the MFC/MSVC runtime, not more translation work.
+
+### The undecodable run in base.dll: what refers to it (CI, addresses and mnemonics only)
+
+- `tools/antistatic_run_refs.py` (CI step, output `docs/installed/antistatic_refs.txt`): the run at `0x1003547c`–`0x100354fd`
+  has one reference: a direct `jmp` at `0x10035428` in the same module. No 32-bit data word in the image holds
+  its address, and no instruction names it as an operand.
+- Reading: the translator follows that `jmp` into the 130 bytes, which decode as `pop es` / `push es` / `int3`. So
+  either this jump is never executed, or the code before it is misread (a wrong function boundary). The
+  translator cannot tell these apart; the next check is the bytes of the jump's own function, which need the
+  game files and so run only in CI. Not resolved.
+- The site is one function among 8241, so this is a single gap, not the cause of the unfinished port.
+
+### Shipped runtime libraries (archive member names, from `installed_copy_metadata.json`)
+
+- The game's archive includes `MFC71.dll` and `MFC71u.dll` (Microsoft redistributables). The 289 `MFC71` imports of the core
+  set resolve to these, not to the toolkit. A translation of them, or a stand-in for MFC, is a separate, large piece of
+  work, and it is a question of licence and of what the APK may contain (no archive-derived code or data). This is a
+  decision for the owner, not a step to take silently.
