@@ -63,7 +63,7 @@ def main(argv):
     ap.add_argument("file")
     ap.add_argument("--out", required=True)
     ap.add_argument("--dump", default="")
-    ap.add_argument("--max-insns", type=int, default=300_000_000)
+    ap.add_argument("--max-insns", type=int, default=20_000_000_000)
     ap.add_argument("--max-seconds", type=int, default=1200)
     ap.add_argument("--chunk", type=int, default=2_000_000)
     args = ap.parse_args(argv)
@@ -185,6 +185,8 @@ def main(argv):
     t0 = time.time()
     executed = 0
     eip = entry
+    # where the emulator spends its time: the 4 KiB pages where each chunk ends (counts; addresses only)
+    hot = collections.Counter()
     try:
         while True:
             if time.time() - t0 > args.max_seconds or executed >= args.max_insns:
@@ -199,6 +201,7 @@ def main(argv):
                 break
             eip = mu.reg_read(UC_X86_REG_EIP)
             executed += args.chunk
+            hot[hex(eip & ~0xFFF)] += 1
             if stop["reason"]:
                 break
             in_image = base <= eip < base + size_image
@@ -210,6 +213,8 @@ def main(argv):
                 break
     finally:
         report["instructions_executed_approx"] = executed
+        report["chunks"] = executed // args.chunk
+        report["hot_pages_top"] = hot.most_common(12)
         report["seconds"] = round(time.time() - t0, 1)
         report["faults"] = faults[:20]
         report["fault_count"] = len(faults)
