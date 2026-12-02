@@ -18,6 +18,12 @@ licence file is absent from the repository root.
 | Sound | `audio/audio_engine` (Oboe, PCM s16le only), `audio/sound_reader` (metadata only) | The PC sound data is raw and its reference form is not identified: no RIFF/WAVE record and no 8-byte sound bank exists on the archive (`sound_probe`) | `Serializable/DARE/DARE_SoundParam.cs`, `GameActions/Export/Jade_GameActions_ExportSounds.cs`, `MDF/Modifiers/GEN/GEN_ModifierSound.cs` |
 | Progress and saves | `game/save` stores a synthetic record (level id, position, turtle, checksum) | No mission, level-order or trigger data. The save format is not tied to any PC game state | `Serializable/AI/Scripting` and `AI/Links/*` for the AI and trigger structures |
 
+## Decision: the native port is the main route
+
+- The main route is the native port: systems reimplemented in native code from the archive data, measured as above. It does not depend on unwrapping `TMNTGame.exe`.
+- The recompilation track (AntiStatic on `TMNTGame.exe`) is paused. Its wrapper is SecuROM v7 (see `docs/PC_RECOMPILATION_STATUS.md`). Work on the unwrapped modules (`TMNT.exe`, `base.dll`, `local.dll`, `DeviceMapper.exe`) continues only as a reference for the runtime behaviour.
+- Wine, Winlator and Windows emulators stay out of scope, as the project README requires.
+
 ## Order of work, with the reason
 
 1. **Collision and camera on device.** They already run. The next step is measurement: a fall test, a step
