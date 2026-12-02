@@ -1441,7 +1441,7 @@ jobs:
         run: |
           set -eu
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q capstone==5.0.6 unicorn==2.1.4
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q capstone==5.0.6 unicorn==2.1.4 pefile==2024.8.26
       - name: Download the archive from the DRIVE_GAME_FILE_ID secret
         env:
           DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
@@ -1484,6 +1484,16 @@ jobs:
           set +e
           python3 tools/measure_pe.py "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/tmnt_game_pe.json
           echo "measure exit status: $?"
+          exit 0
+      - name: Emulate the unpacking of TMNTGame.exe until its unpack section is entered (counts and names only)
+        if: always()
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/venv/bin/python" tools/unpack_probe.py "$RUNNER_TEMP/game/TMNTGame.exe" \
+            --out docs/installed/tmnt_game_unpack_probe.json --dump "$RUNNER_TEMP/unpacked/tmntgame_image.bin" \
+            --max-seconds 1500
+          echo "probe exit status: $?"
           exit 0
       - name: Record the SHA-256 and size of each extracted file (no content)
         run: |
@@ -1535,6 +1545,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt docs/installed/antistatic_modules.txt
           if [ -f docs/installed/tmnt_game_pe.json ]; then git add docs/installed/tmnt_game_pe.json; fi
+          if [ -f docs/installed/tmnt_game_unpack_probe.json ]; then git add docs/installed/tmnt_game_unpack_probe.json; fi
           if [ -f docs/installed/antistatic_refs.txt ]; then git add docs/installed/antistatic_refs.txt; fi
           if ! git diff --cached --quiet; then
             git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
@@ -1543,4 +1554,4 @@ jobs:
           fi
       - name: Remove everything derived from the game
         if: always()
-        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed"
+        run: rm -rf "$RUNNER_TEMP/game" "$RUNNER_TEMP/work" "$RUNNER_TEMP/installed" "$RUNNER_TEMP/unpacked"

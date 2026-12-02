@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Emulate a packed 32-bit PE's start-up until its code reaches the region that the unpacker fills, and report.
+
+    unpack_probe.py FILE --out JSON [--dump FILE] [--max-insns N] [--max-seconds S]
+
+Runs the file's entry point in the Unicorn CPU emulator (the file is never run natively). Windows calls are answered
+by stubs: each API name gets a stub address; the stub returns 0 unless it is one of the few modelled calls (module
+and procedure lookup, heap and virtual memory from a bump allocator, process exit). Stops when:
+  - the code enters the first section that has no raw data (the usual unpack target), which is recorded as the
+    candidate original entry point; with --dump the whole image is written to FILE;
+  - the process calls ExitProcess, the instruction budget or the time budget ends, or the emulator faults.
+
+The report holds counts, API names, section names, and addresses; no bytes of the file are written, except the
+optional --dump (which is the caller's own derived file and must stay out of Git).
+"""
+import argparse
+import collections
+import hashlib
+import json
+import struct
+import sys
+import time
+
+import pefile
+from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_32, UC_PROT_ALL, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC, \
+    UC_HOOK_CODE, UC_HOOK_MEM_READ_UNMAPPED, UC_HOOK_MEM_WRITE_UNMAPPED, UC_HOOK_MEM_FETCH_UNMAPPED
+from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EBP
+
+API_BASE = 0x7F000000
+API_SIZE = 0x00010000
+HEAP_BASE = 0x20000000
+HEAP_SIZE = 0x10000000
+STACK_BASE = 0x00100000
+STACK_SIZE = 0x00100000
+MODULE_BASE = 0x7E000000
+
+# stdcall argument bytes of the modelled calls; other names return 0 with the argument bytes unknown (0)
+ARGS = {
+    "LoadLibraryA": 4, "LoadLibraryW": 4, "GetProcAddress": 8, "GetModuleHandleA": 4, "GetModuleHandleW": 4,
+    "VirtualAlloc": 16, "VirtualFree": 12, "VirtualProtect": 16, "HeapAlloc": 12, "HeapFree": 12, "HeapCreate": 12,
+    "GetProcessHeap": 0, "ExitProcess": 4, "GetLastError": 0, "SetLastError": 4, "GetCurrentProcess": 0,
+    "GetCommandLineA": 0, "GetVersion": 0, "GetTickCount": 0, "IsDebuggerPresent": 0, "Sleep": 4,
+    "GetModuleFileNameA": 12, "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
+    "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
+    "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
+    "SetUnhandledExceptionFilter": 4, "RaiseException": 16, "GetStdHandle": 4, "CloseHandle": 4,
+    "GetFileSize": 8, "ReadFile": 20, "CreateFileA": 28, "CreateFileW": 28,
+}
+
+
+def read_cstr(mu, addr, limit=260):
+    out = bytearray()
+    for i in range(limit):
+        b = mu.mem_read(addr + i, 1)[0]
+        if b == 0:
+            break
+        out.append(b)
+    return out.decode("latin-1")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("file")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--dump", default="")
+    ap.add_argument("--max-insns", type=int, default=300_000_000)
+    ap.add_argument("--max-seconds", type=int, default=1200)
+    ap.add_argument("--chunk", type=int, default=2_000_000)
+    args = ap.parse_args(argv)
+
+    pe = pefile.PE(args.file)
+    base = pe.OPTIONAL_HEADER.ImageBase
+    size_image = (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
+    entry = base + pe.OPTIONAL_HEADER.AddressOfEntryPoint
+    report = {"schema": 1, "tool": "unpack_probe", "image_base": hex(base), "size_of_image": hex(size_image),
+              "entry": hex(entry), "api_calls": {}, "unknown_apis": {}, "sections": [], "stop": None}
+    for s in pe.sections:
+        report["sections"].append({"name": s.Name.rstrip(b"\0").decode("latin-1"), "va": hex(s.VirtualAddress),
+                                   "virtual_size": s.Misc_VirtualSize, "raw_size": s.SizeOfRawData})
+
+    mu = Uc(UC_ARCH_X86, UC_MODE_32)
+    mu.mem_map(base, size_image, UC_PROT_ALL)
+    mu.mem_map(STACK_BASE, STACK_SIZE, UC_PROT_READ | UC_PROT_WRITE)
+    mu.mem_map(HEAP_BASE, HEAP_SIZE, UC_PROT_READ | UC_PROT_WRITE)
+    mu.mem_map(API_BASE, API_SIZE, UC_PROT_READ | UC_PROT_EXEC)
+    mu.mem_map(0x7D000000, 0x00010000, UC_PROT_READ | UC_PROT_WRITE)   # a small scratch page for fake modules
+    mu.mem_write(base, pe.header[:0x1000])
+    for s in pe.sections:
+        data = s.get_data()[: s.SizeOfRawData]
+        if data:
+            mu.mem_write(base + s.VirtualAddress, data)
+    # the API stubs: a ret at each 16-byte slot, so an unhandled call returns; the code hook does the real work
+    api_names = {}
+    api_addr = {}
+    next_slot = [0]
+
+    def stub_for(name):
+        if name in api_addr:
+            return api_addr[name]
+        addr = API_BASE + 16 * next_slot[0]
+        next_slot[0] += 1
+        mu.mem_write(addr, b"\xc3")
+        api_names[addr] = name
+        api_addr[name] = addr
+        return addr
+
+    heap_next = [HEAP_BASE + 0x1000]
+    module_next = [MODULE_BASE]
+    proc_handles = {}
+
+    def alloc(n):
+        n = (n + 0xFFF) & ~0xFFF or 0x1000
+        p = heap_next[0]
+        heap_next[0] += n
+        if heap_next[0] > HEAP_BASE + HEAP_SIZE:
+            return 0
+        return p
+
+    # import resolution for the names the image's import table shows: the packer may resolve them itself
+    stop = {"reason": None}
+    rr_sections = [s for s in report["sections"] if s["raw_size"] == 0 and s["virtual_size"]]
+    rr_range = None
+    if rr_sections:
+        s = next(x for x in pe.sections if x.Name.rstrip(b"\0").decode("latin-1") == rr_sections[0]["name"])
+        rr_range = (base + s.VirtualAddress, base + s.VirtualAddress + s.Misc_VirtualSize)
+
+    def api_hook(uc, address, size, user):
+        name = api_names[address]
+        esp = uc.reg_read(UC_X86_REG_ESP)
+        ret = struct.unpack("<I", uc.mem_read(esp, 4))[0]
+        nbytes = ARGS.get(name)
+        if nbytes is None:
+            report["unknown_apis"][name] = report["unknown_apis"].get(name, 0) + 1
+            nbytes = 0
+        report["api_calls"][name] = report["api_calls"].get(name, 0) + 1
+        arg = lambda i: struct.unpack("<I", uc.mem_read(esp + 4 + 4 * i, 4))[0]
+        ret_value = 0
+        try:
+            if name in ("LoadLibraryA", "LoadLibraryW", "GetModuleHandleA", "GetModuleHandleW"):
+                ret_value = base if (name.startswith("GetModuleHandle") and arg(0) == 0) else module_next[0]
+                if ret_value != base:
+                    module_next[0] += 0x10000
+            elif name == "GetProcAddress":
+                proc = read_cstr(uc, arg(1)) if arg(1) > 0xFFFF else "#%d" % (arg(1) & 0xFFFF)
+                ret_value = stub_for(proc)
+            elif name == "VirtualAlloc":
+                ret_value = arg(0) or alloc(arg(1))
+            elif name == "HeapAlloc":
+                ret_value = alloc(arg(2))
+            elif name == "GetProcessHeap":
+                ret_value = HEAP_BASE
+            elif name == "ExitProcess":
+                stop["reason"] = "ExitProcess"
+                uc.emu_stop()
+                return
+            elif name == "GetVersion":
+                ret_value = 0x0000_0005 | (0x0001 << 8)
+            elif name == "TlsAlloc":
+                ret_value = 0
+        except UcError:
+            ret_value = 0
+        uc.reg_write(UC_X86_REG_EAX, ret_value & 0xFFFFFFFF)
+        uc.reg_write(UC_X86_REG_ESP, esp + 4 + nbytes)
+        uc.reg_write(UC_X86_REG_EIP, ret)
+
+    mu.hook_add(UC_HOOK_CODE, api_hook, None, API_BASE, API_BASE + API_SIZE)
+
+    if rr_range:
+        def rr_hook(uc, address, size, user):
+            stop["reason"] = "entered_unpack_section"
+            stop["eip"] = hex(address)
+            uc.emu_stop()
+        mu.hook_add(UC_HOOK_CODE, rr_hook, None, rr_range[0], rr_range[1] - 1)
+
+    faults = []
+
+    def on_fault(uc, access, address, size, value, user):
+        faults.append({"access": access, "address": hex(address), "eip": hex(uc.reg_read(UC_X86_REG_EIP))})
+        return False
+
+    mu.hook_add(UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED | UC_HOOK_MEM_FETCH_UNMAPPED, on_fault)
+
+    mu.reg_write(UC_X86_REG_ESP, STACK_BASE + STACK_SIZE - 0x100)
+    mu.reg_write(UC_X86_REG_EBP, STACK_BASE + STACK_SIZE - 0x100)
+    t0 = time.time()
+    executed = 0
+    eip = entry
+    try:
+        while True:
+            if time.time() - t0 > args.max_seconds or executed >= args.max_insns:
+                stop["reason"] = stop["reason"] or "budget"
+                break
+            try:
+                mu.emu_start(eip, 0, 0, count=args.chunk)
+            except UcError as e:
+                stop["reason"] = stop["reason"] or "fault"
+                stop["error"] = str(e)[:120]
+                stop["eip"] = hex(mu.reg_read(UC_X86_REG_EIP))
+                break
+            eip = mu.reg_read(UC_X86_REG_EIP)
+            executed += args.chunk
+            if stop["reason"]:
+                break
+            in_image = base <= eip < base + size_image
+            in_api = API_BASE <= eip < API_BASE + API_SIZE
+            if not (in_image or in_api):
+                # the emulator stops without an error when execution leaves the mapped code (a return to 0, say)
+                stop["reason"] = "eip_outside_image"
+                stop["eip"] = hex(eip)
+                break
+    finally:
+        report["instructions_executed_approx"] = executed
+        report["seconds"] = round(time.time() - t0, 1)
+        report["faults"] = faults[:20]
+        report["fault_count"] = len(faults)
+        report["stop"] = stop
+        if stop.get("reason") == "entered_unpack_section" and args.dump:
+            image = bytes(mu.mem_read(base, size_image))
+            with open(args.dump, "wb") as f:
+                f.write(image)
+            report["dump_sha256"] = hashlib.sha256(image).hexdigest()
+            report["dump_bytes"] = len(image)
+
+    with open(args.out, "w") as f:
+        json.dump(report, f, indent=2, sort_keys=True)
+        f.write("\n")
+    print("stop: %s" % stop.get("reason"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
