@@ -51,7 +51,7 @@ ARGS = {
     "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
     "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
     "EncodePointer": 4, "DecodePointer": 4, "FreeEnvironmentStringsW": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
-    "GetLogicalDriveStringsA": 8, "GetSystemInfo": 4, "DirectInput8Create": 20, "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
+    "GetFileAttributesA": 4, "GetLogicalDriveStringsA": 8, "GetSystemInfo": 4, "DirectInput8Create": 20, "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
@@ -383,6 +383,8 @@ def main(argv):
                 if arg(0) >= len(text):
                     uc.mem_write(arg(1), text)
                 ret_value = 3
+            elif name == "GetFileAttributesA":
+                ret_value = 0xFFFFFFFF                      # INVALID_FILE_ATTRIBUTES: the emulated device has no game files
             elif name in ("DirectInput8Create", "DirectInput8Create@20"):
                 # not modelled yet: report failure (E_FAIL) and leave the interface pointer unset, as a missing device would
                 ret_value = 0x80004005
