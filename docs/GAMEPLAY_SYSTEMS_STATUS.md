@@ -96,6 +96,14 @@ The PC action format is the Montreal one. What is still missing is the link from
 - Keys are not unique: 15 239 keys belong to more than one record. The most repeated one (`0x66038e26`) appears in
   1 507 records. Resolution by key alone is not enough to name a target.
 
+## Measured: all structural action kits now decode (CI `action_probe`, run `46935227426`, `docs/artifacts/pc_big42_action_probe.json`)
+
+- The quaternion10 decoder rejected 11 kits with a norm check of 1e-6. The 10-bit fields can exceed the unit norm by a few
+  thousandths after quantisation. The decoder now accepts up to 1% excess and renormalises (`3919d13`, test `tests/test_ps2_animation_reader.cpp`).
+- Kits accepted: 115 → 126 of 126 structural kits, rejected 0. Clips 3 177 → 3 227, tracks 142 955 → 144 727, keys 1 662 012 → 1 697 219.
+- The object-to-kit link is still incomplete (see the link measurement above). The next animation step is the pose: sampling
+  these tracks into per-gizmo transforms and checking them against the skin bones. This is not measured for the PC data yet.
+
 ## Measured: sound records (CI `sound_probe`, `docs/artifacts/pc_big42_sound_probe.json`)
 
 - No record of the archive is RIFF/WAVE shaped (0 of 242 983). The PC sound data is raw. Ray1Map's Montreal `SND_Wave`
