@@ -209,6 +209,10 @@ def main(argv):
         ret = struct.unpack("<I", uc.mem_read(esp, 4))[0]
         nbytes = ARGS.get(name)
         if nbytes is None:
+            # a decorated stdcall name carries its argument bytes: _BinkOpen@8 takes 8
+            decorated = re.search(r"@(\d+)$", name)
+            nbytes = int(decorated.group(1)) if decorated else None
+        if nbytes is None:
             report["unknown_apis"][name] = report["unknown_apis"].get(name, 0) + 1
             nbytes = 0
         report["api_calls"][name] = report["api_calls"].get(name, 0) + 1
