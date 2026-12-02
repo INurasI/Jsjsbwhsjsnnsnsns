@@ -2,12 +2,13 @@
   "api_calls": {
     "CorExitProcess": 1,
     "ExitProcess": 1,
-    "GetActiveWindow": 1,
     "GetModuleFileNameA": 1,
-    "GetModuleHandleA": 2,
-    "GetProcAddress": 222,
+    "GetModuleHandleA": 3,
+    "GetProcAddress": 225,
+    "GetProcessWindowStation": 1,
     "GetVersionExA": 1,
     "HeapCreate": 1,
+    "InitializeCriticalSectionAndSpinCount": 1,
     "LoadLibraryA": 17,
     "MessageBoxA": 1,
     "VirtualProtect": 2
@@ -56,11 +57,11 @@
   },
   "api_pointers_by_region": {
     "image:.rsrc": 26,
-    "image:rr01": 743,
+    "image:rr01": 746,
     "image:rr02": 95,
     "stack": 1
   },
-  "api_pointers_distinct": 405,
+  "api_pointers_distinct": 408,
   "api_trace": [
     [
       "LoadLibraryA",
@@ -1238,6 +1239,19 @@
       "0x77496d"
     ],
     [
+      "GetModuleHandleA",
+      "0x77ac2a"
+    ],
+    [
+      "GetProcAddress",
+      "0x77ac3a",
+      "InitializeCriticalSectionAndSpinCount"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
       "GetModuleFileNameA",
       "0x7741d3"
     ],
@@ -1262,8 +1276,18 @@
       "GetLastActivePopup"
     ],
     [
-      "GetActiveWindow",
-      "0x7795c1"
+      "GetProcAddress",
+      "0x77955b",
+      "GetUserObjectInformationA"
+    ],
+    [
+      "GetProcAddress",
+      "0x77956c",
+      "GetProcessWindowStation"
+    ],
+    [
+      "GetProcessWindowStation",
+      "0x77957c"
     ],
     [
       "MessageBoxA",
@@ -1289,7 +1313,7 @@
   ],
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "54794578dbef274b53f050acf8b240e9e81998baaee606b86118700b340c24e8",
+  "dump_sha256": "8c6a74834b5b84d3084383aba091c3ca76064fc63f03ba19ac51553a42b41be2",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1309,7 +1333,7 @@
   "instructions_executed_approx": 532000000,
   "message_box_lengths": [
     [
-      85,
+      86,
       36
     ]
   ],
@@ -1339,9 +1363,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15760698,
+  "rr_section_nonzero_bytes": 15760715,
   "schema": 1,
-  "seconds": 52.1,
+  "seconds": 67.2,
   "sections": [
     {
       "name": "rr01",
@@ -1382,7 +1406,6 @@
   ],
   "tool": "unpack_probe",
   "unknown_apis": {
-    "GetActiveWindow": 1,
-    "MessageBoxA": 1
+    "GetProcessWindowStation": 1
   }
 }
