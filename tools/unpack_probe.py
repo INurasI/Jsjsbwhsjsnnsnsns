@@ -163,6 +163,7 @@ def main(argv):
 
     # as the Windows loader does before the entry point: each import slot holds the address of its function
     imports_filled = 0
+    iat_written = {}
     for import_dll in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) or []:
         for index, imp in enumerate(import_dll.imports):
             if imp.name:
@@ -171,6 +172,7 @@ def main(argv):
                 label = "#%d" % (imp.ordinal or 0)
             slot = base + import_dll.struct.FirstThunk + 4 * index
             mu.mem_write(slot, struct.pack("<I", stub_for(label)))
+            iat_written[slot] = stub_for(label)
             imports_filled += 1
     report["imports_filled"] = imports_filled
 
@@ -338,6 +340,21 @@ def main(argv):
         report["faults"] = faults[:20]
         report["fault_count"] = len(faults)
         report["stop"] = stop
+        # counts and mnemonics only, measured at the moment of the stop (no bytes are written to the report)
+        report["iat_slots_rewritten"] = sum(1 for slot, v in iat_written.items()
+                                            if struct.unpack("<I", bytes(mu.mem_read(slot, 4)))[0] != v)
+        if rr_range:
+            rr_bytes = bytes(mu.mem_read(rr_range[0], rr_range[1] - rr_range[0]))
+            report["rr_section_nonzero_bytes"] = sum(1 for b in rr_bytes if b)
+        if stop.get("reason") == "entered_unpack_section" and stop.get("eip"):
+            try:
+                from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+                cs_stop = Cs(CS_ARCH_X86, CS_MODE_32)
+                at = int(stop["eip"], 16)
+                code = bytes(mu.mem_read(at, 48))
+                report["stop_mnemonics"] = [i.mnemonic for i in cs_stop.disasm(code, at)][:12]
+            except Exception as e:
+                report["stop_mnemonics"] = ["error:" + type(e).__name__]
         if stop.get("reason") == "entered_unpack_section" and args.dump:
             image = bytes(mu.mem_read(base, size_image))
             with open(args.dump, "wb") as f:
