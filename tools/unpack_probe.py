@@ -208,6 +208,13 @@ def main(argv):
             nbytes = 0
         report["api_calls"][name] = report["api_calls"].get(name, 0) + 1
         arg = lambda i: struct.unpack("<I", uc.mem_read(esp + 4 + 4 * i, 4))[0]
+        trace = report.setdefault("api_trace", [])
+        if len(trace) < 300:
+            trace.append([name, hex(ret)])          # names and return addresses only, in call order
+        if name == "MessageBoxA":
+            # the lengths of the two strings, not their text
+            lens = report.setdefault("message_box_lengths", [])
+            lens.append([len(read_cstr(uc, arg(1)) or ""), len(read_cstr(uc, arg(2)) or "")])
         ret_value = 0
         try:
             if name in ("LoadLibraryA", "LoadLibraryW", "GetModuleHandleA", "GetModuleHandleW"):
