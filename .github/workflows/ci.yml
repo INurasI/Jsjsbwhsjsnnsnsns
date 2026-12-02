@@ -1492,6 +1492,18 @@ jobs:
             cat docs/installed/antistatic_translate.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Find what refers to the undecodable runs (addresses and mnemonics only)
+        if: always()
+        run: |
+          set +e
+          if [ -s docs/installed/antistatic_sites.txt ]; then
+            "$RUNNER_TEMP/venv/bin/python" tools/antistatic_run_refs.py \
+              --framework "$RUNNER_TEMP/antistatic" --game "$RUNNER_TEMP/game" \
+              --build tools/antistatic/builds/tmnt_core.py --sites docs/installed/antistatic_sites.txt \
+              --out docs/installed/antistatic_refs.txt
+            echo "refs exit status: $?"
+          fi
+          exit 0
       - name: Commit the counts (no generated code)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1500,6 +1512,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt
+          if [ -f docs/installed/antistatic_refs.txt ]; then git add docs/installed/antistatic_refs.txt; fi
           if ! git diff --cached --quiet; then
             git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
             git pull -q --rebase origin "$GITHUB_REF_NAME"

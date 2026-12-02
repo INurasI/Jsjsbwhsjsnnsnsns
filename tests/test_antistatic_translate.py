@@ -111,5 +111,28 @@ class EndToEndTest(unittest.TestCase):
         self.assertNotIn("SYN.EXE", text)
 
 
+@unittest.skipUnless(os.environ.get("ANTISTATIC_DIR"), "needs ANTISTATIC_DIR (a checkout of the toolkit)")
+class RunRefsTest(unittest.TestCase):
+    def test_a_direct_call_into_a_run_is_found(self):
+        spec = importlib.util.spec_from_file_location("refs_tool", REPO / "tools" / "antistatic_run_refs.py")
+        refs_tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(refs_tool)
+        import capstone
+        spec2 = importlib.util.spec_from_file_location("fixture", REPO / "tests" / "test_recomp_translate_report.py")
+        fixture = importlib.util.module_from_spec(spec2)
+        spec2.loader.exec_module(fixture)
+        sys.path.insert(0, os.path.join(os.environ["ANTISTATIC_DIR"], "translator"))
+        from pe import PE
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = pathlib.Path(tmp) / "SYN.EXE"
+            fixture.synthetic_pe32(exe)
+            m = PE(str(exe))
+            # the fixture's second function is the call target of the first (see synthetic_pe32)
+            branch, operand, word = refs_tool.refs(m, m.entry + 0x10, m.entry + 0x11, capstone)
+        self.assertEqual([mn for _, mn in branch], ["call"])
+        self.assertEqual(branch[0][0], m.entry + 0x05)
+        self.assertEqual((operand, word), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()
