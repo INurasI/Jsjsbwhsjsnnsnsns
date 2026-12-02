@@ -958,6 +958,13 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - Модули без обёртки (`TMNT.exe`, `base.dll`, `local.dll`, `DeviceMapper.exe`, MFC/MSVC) идут через AntiStatic и от этого решения не зависят.
 - `protect.dll` и `protect.exe` не трогались.
 
+### Fault analysis after the SecuROM finding (CI `46931304859`, `46932076676`)
+
+- Владелец выбрал продолжить снятие обёртки и подтвердил законность копии и риск обхода (ask_user). `protect.*` не трогались.
+- Точная причина стопа: `mov ecx, dword ptr [esp + #]` в `0x76bbad` даёт 0; затем `mov eax, dword ptr [ecx + #]` в `0x76bbb1` читает по адресу 0x18. То есть ноль пришёл как параметр функции со стека, а не из кучи.
+- Стек в момент падения содержит адреса возврата внутри образа (`0x76df7e`, `0x414f23`, `0x641349`). Чтобы понять, какой вызов передал ноль, нужна дизассемблированная карта этой функции. В отчётах её нет (только мнемоники с замаскированными числами), поэтому вывод пока не сделан.
+- Следующий шаг: найти вызов, который передаёт ноль, по адресу возврата `0x76df7e`, и смоделировать результат этого API. Каждая итерация через CI занимает около 6–7 минут, и число итераций неизвестно.
+
 ## Methods compared for the port (checked against their own documents, not run on this game)
 
 | method | input it needs | targets | APIs in the documents | fit for this game |
