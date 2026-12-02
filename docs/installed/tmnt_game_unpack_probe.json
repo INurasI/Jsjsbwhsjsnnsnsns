@@ -1,12 +1,69 @@
 {
   "api_calls": {
-    "GetProcAddress": 218,
-    "LoadLibraryA": 16,
+    "CorExitProcess": 1,
+    "ExitProcess": 1,
+    "GetActiveWindow": 1,
+    "GetModuleFileNameA": 1,
+    "GetModuleHandleA": 2,
+    "GetProcAddress": 222,
+    "GetVersionExA": 1,
+    "HeapCreate": 1,
+    "LoadLibraryA": 17,
+    "MessageBoxA": 1,
     "VirtualProtect": 2
   },
+  "api_pointers_by_name": {
+    "#11": 3,
+    "#2": 3,
+    "#4": 2,
+    "#6": 3,
+    "CoInitialize": 2,
+    "CreateEventA": 1,
+    "CreateFileA": 1,
+    "CreateMutexA": 1,
+    "CreateToolhelp32Snapshot": 1,
+    "D3DXVec4Transform": 4,
+    "DeleteFileA": 1,
+    "DeleteObject": 1,
+    "Direct3DCreate9": 2,
+    "DirectInput8Create": 3,
+    "EnterCriticalSection": 1,
+    "ExitProcess": 2,
+    "GetCurrentProcessId": 1,
+    "GetCurrentThread": 1,
+    "GetDC": 2,
+    "GetDIBits": 2,
+    "GetLastError": 1,
+    "GetModuleHandleA": 2,
+    "GetObjectA": 1,
+    "GetProcAddress": 11,
+    "GetStockObject": 1,
+    "InitializeCriticalSection": 1,
+    "LoadLibraryA": 115,
+    "MessageBoxA": 2,
+    "Module32First": 1,
+    "OpenProcessToken": 1,
+    "RegCloseKey": 2,
+    "RegOpenKeyExA": 1,
+    "RegQueryValueExA": 1,
+    "ResetEvent": 4,
+    "ShellExecuteA": 3,
+    "TerminateProcess": 3,
+    "VirtualProtect": 2,
+    "_BinkGoto@12": 2,
+    "_BinkOpen@8": 3,
+    "waveOutGetDevCapsA": 2
+  },
+  "api_pointers_by_region": {
+    "image:.rsrc": 26,
+    "image:rr01": 743,
+    "image:rr02": 95,
+    "stack": 1
+  },
+  "api_pointers_distinct": 405,
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "17a7143ea8085d6affc59ca7ee94dd53f005b22dcfeeb9c73d2178051988538d",
+  "dump_sha256": "54794578dbef274b53f050acf8b240e9e81998baaee606b86118700b340c24e8",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -16,7 +73,7 @@
       265
     ],
     [
-      "0x76b000",
+      "0x7f000000",
       1
     ]
   ],
@@ -49,9 +106,10 @@
     "sub": 236641,
     "xor": 120378
   },
-  "rr_section_nonzero_bytes": 15760809,
+  "rr_first_entry": "0x76b59f",
+  "rr_section_nonzero_bytes": 15760698,
   "schema": 1,
-  "seconds": 40.4,
+  "seconds": 34.4,
   "sections": [
     {
       "name": "rr01",
@@ -74,8 +132,7 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "eip": "0x76b59f",
-    "reason": "entered_unpack_section"
+    "reason": "ExitProcess"
   },
   "stop_mnemonics": [
     "push",
@@ -92,5 +149,8 @@
     "mov"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {}
+  "unknown_apis": {
+    "GetActiveWindow": 1,
+    "MessageBoxA": 1
+  }
 }
