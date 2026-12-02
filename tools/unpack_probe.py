@@ -16,6 +16,7 @@ optional --dump (which is the caller's own derived file and must stay out of Git
 import argparse
 import collections
 import hashlib
+import os
 import json
 import re
 import struct
@@ -108,6 +109,22 @@ def setup_fs(mu, stack_top, stack_base, image_base):
     mu.reg_write(UC_X86_REG_FS, FS_SELECTOR)
 
 
+def load_bink_ordinals():
+    """binkw32.dll ordinal -> (decorated name, argument bytes); see tools/binkw32_exports.txt for its source."""
+    table = {}
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "binkw32_exports.txt")
+    with open(path) as f:
+        for line in f:
+            if line.startswith("#") or not line.strip():
+                continue
+            ordinal, name, nbytes = line.split()
+            table[int(ordinal)] = (name, int(nbytes))
+    return table
+
+
+BINK_ORDINALS = load_bink_ordinals()
+
+
 def read_cstr(mu, addr, limit=260):
     out = bytearray()
     for i in range(limit):
@@ -184,6 +201,7 @@ def main(argv):
     report["imports_filled"] = imports_filled
 
     heap_next = [HEAP_BASE + 0x1000]
+    module_names = {}                      # module handle -> lower-case file name, for the modules the image loads
     fls_next = [0]
     module_next = [MODULE_BASE]
     proc_handles = {}
@@ -241,8 +259,17 @@ def main(argv):
                 ret_value = base if (name.startswith("GetModuleHandle") and arg(0) == 0) else module_next[0]
                 if ret_value != base:
                     module_next[0] += 0x10000
+                    if name.endswith("A") and arg(0):
+                        module_names[ret_value] = read_cstr(uc, arg(0), 64).lower()
             elif name == "GetProcAddress":
-                proc = read_cstr(uc, arg(1)) if arg(1) > 0xFFFF else "#%d" % (arg(1) & 0xFFFF)
+                dll = module_names.get(arg(0), "")
+                if arg(1) > 0xFFFF:
+                    proc = read_cstr(uc, arg(1))
+                else:
+                    ordinal = arg(1) & 0xFFFF
+                    # a Bink ordinal takes its decorated name and argument bytes from the table (best guess, see the file)
+                    proc = BINK_ORDINALS.get(ordinal, [None])[0] if dll == "binkw32.dll" else None
+                    proc = proc or "%s:#%d" % (dll or "?", ordinal)
                 ret_value = stub_for(proc)
             elif name == "VirtualAlloc":
                 ret_value = arg(0) or alloc(arg(1))
