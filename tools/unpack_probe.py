@@ -52,6 +52,22 @@ ARGS = {
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
     "SetUnhandledExceptionFilter": 4, "RaiseException": 16, "GetStdHandle": 4, "CloseHandle": 4,
     "GetFileSize": 8, "ReadFile": 20, "CreateFileA": 28, "CreateFileW": 28,
+    # more of kernel32 that packers and start-up code call (stdcall argument bytes, from the documented signatures)
+    "CorExitProcess": 4, "GetSystemTimeAsFileTime": 4, "QueryPerformanceCounter": 4, "QueryPerformanceFrequency": 4,
+    "GetSystemTime": 4, "GetLocalTime": 4, "GetFileTime": 16, "GetEnvironmentVariableA": 12,
+    "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsW": 4, "GetStringTypeW": 20, "MultiByteToWideChar": 24,
+    "WideCharToMultiByte": 32, "LCMapStringA": 24, "LCMapStringW": 24, "GetACP": 0, "GetCPInfo": 8,
+    "IsValidCodePage": 4, "SetHandleCount": 4, "GetFileType": 4, "GetModuleFileNameW": 12, "GetStartupInfoW": 4,
+    "FlsAlloc": 4, "FlsGetValue": 4, "FlsSetValue": 8, "FlsFree": 4, "TlsFree": 4, "LocalAlloc": 8, "LocalFree": 4,
+    "GlobalAlloc": 8, "GlobalFree": 4, "GetProcessAffinityMask": 12, "FormatMessageA": 28, "lstrlenA": 4,
+    "lstrcpyA": 8, "lstrcmpA": 8, "OutputDebugStringA": 4, "DebugBreak": 0, "GetCurrentThread": 0,
+    "SetThreadPriority": 8, "ReleaseMutex": 4, "WaitForSingleObject": 8, "CreateThread": 24, "CreateMutexA": 12,
+    "ExitThread": 4, "TerminateProcess": 8, "FreeLibrary": 4, "LoadLibraryExA": 12, "InterlockedIncrement": 4,
+    "InterlockedDecrement": 4, "InterlockedExchange": 8, "DeleteFileA": 4, "CreateEventA": 16, "SetEvent": 4,
+    "ResetEvent": 4, "GetVersionExA": 4, "GetModuleHandleExA": 12, "IsProcessorFeaturePresent": 4,
+    "SetUnhandledExceptionFilter": 4, "RtlUnwind": 16, "InitializeCriticalSectionAndSpinCount": 8,
+    "GetCurrentProcess": 0, "SetFilePointer": 16, "WriteConsoleA": 20, "GetConsoleMode": 8,
+    "HeapReAlloc": 16, "HeapSize": 12, "VirtualQuery": 12, "GetCurrentDirectoryA": 8,
 }
 
 
@@ -144,6 +160,19 @@ def main(argv):
         api_names[addr] = name
         api_addr[name] = addr
         return addr
+
+    # as the Windows loader does before the entry point: each import slot holds the address of its function
+    imports_filled = 0
+    for import_dll in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) or []:
+        for index, imp in enumerate(import_dll.imports):
+            if imp.name:
+                label = imp.name.decode("latin-1")
+            else:
+                label = "#%d" % (imp.ordinal or 0)
+            slot = base + import_dll.struct.FirstThunk + 4 * index
+            mu.mem_write(slot, struct.pack("<I", stub_for(label)))
+            imports_filled += 1
+    report["imports_filled"] = imports_filled
 
     heap_next = [HEAP_BASE + 0x1000]
     module_next = [MODULE_BASE]
@@ -275,6 +304,7 @@ def main(argv):
             if time.time() - t0 > args.max_seconds or executed >= args.max_insns:
                 stop["reason"] = stop["reason"] or "budget"
                 break
+            eip = int(eip) & 0xFFFFFFFF
             try:
                 mu.emu_start(eip, 0, 0, count=args.chunk)
             except UcError as e:
