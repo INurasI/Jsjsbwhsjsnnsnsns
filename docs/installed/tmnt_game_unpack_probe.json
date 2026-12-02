@@ -1,20 +1,25 @@
 {
   "api_calls": {},
-  "chunks": 0,
+  "chunks": 265,
   "entry": "0x59d23f0",
   "fault_count": 1,
   "faults": [
     {
-      "access": 20,
-      "address": "0xfee0",
-      "eip": "0x59d23f0"
+      "access": 19,
+      "address": "0x3fd8735e",
+      "eip": "0x55f86b4"
     }
   ],
-  "hot_pages_top": [],
+  "hot_pages_top": [
+    [
+      "0x59d2000",
+      265
+    ]
+  ],
   "image_base": "0x400000",
-  "instructions_executed_approx": 0,
+  "instructions_executed_approx": 530000000,
   "schema": 1,
-  "seconds": 0.1,
+  "seconds": 10.9,
   "sections": [
     {
       "name": "rr01",
@@ -38,28 +43,28 @@
   "size_of_image": "0x55db000",
   "stop": {
     "context": {
-      "instruction": "pushal ",
+      "instruction": "add byte ptr [eax], al",
       "registers": {
-        "eax": "0x0",
-        "ebp": "0x1fff00",
-        "ebx": "0x0",
-        "ecx": "0x0",
-        "edi": "0x0",
-        "edx": "0x0",
-        "esi": "0x0",
-        "esp": "0x1fff00"
+        "eax": "0x3fd8735e",
+        "ebp": "0xffffff9d",
+        "ebx": "0x59da2e4",
+        "ecx": "0xffffffff",
+        "edi": "0xe3a3f7ac",
+        "edx": "0x1c8a0117",
+        "esi": "0x401000",
+        "esp": "0x1ffed0"
       },
       "selectors": {
-        "cs": "0x0",
-        "ds": "0x0",
-        "es": "0x0",
+        "cs": "0x8",
+        "ds": "0x10",
+        "es": "0x10",
         "fs": "0x18",
-        "gs": "0x0",
-        "ss": "0x0"
+        "gs": "0x10",
+        "ss": "0x10"
       }
     },
-    "eip": "0x59d23f0",
-    "error": "Invalid memory write (UC_ERR_WRITE_UNMAPPED)",
+    "eip": "0x55f86b4",
+    "error": "Invalid memory read (UC_ERR_READ_UNMAPPED)",
     "reason": "fault"
   },
   "tool": "unpack_probe",
