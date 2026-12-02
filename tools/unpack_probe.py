@@ -109,10 +109,10 @@ def setup_fs(mu, stack_top, stack_base, image_base):
     mu.reg_write(UC_X86_REG_FS, FS_SELECTOR)
 
 
-def load_bink_ordinals():
-    """binkw32.dll ordinal -> (decorated name, argument bytes); see tools/binkw32_exports.txt for its source."""
+def load_export_table(filename):
+    """ordinal -> (name, argument bytes) from a public export list kept beside this script (see the file headers)."""
     table = {}
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "binkw32_exports.txt")
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
     with open(path) as f:
         for line in f:
             if line.startswith("#") or not line.strip():
@@ -122,7 +122,18 @@ def load_bink_ordinals():
     return table
 
 
-BINK_ORDINALS = load_bink_ordinals()
+# the DLLs whose ordinal imports the emulation models by name and argument bytes
+EXPORT_TABLES = {"binkw32.dll": load_export_table("binkw32_exports.txt"),
+                 "ws2_32.dll": load_export_table("ws2_32_exports.txt")}
+
+
+def ordinal_label(dll, ordinal):
+    """The stub name for an import by ordinal: the table's name with its argument bytes when known, else dll:#N."""
+    entry = EXPORT_TABLES.get(dll, {}).get(ordinal)
+    if entry is None:
+        return "%s:#%d" % (dll, ordinal)
+    name, nbytes = entry
+    return name if "@" in name else "%s@%d" % (name, nbytes)
 
 
 def read_cstr(mu, addr, limit=260):
@@ -193,7 +204,7 @@ def main(argv):
                 label = imp.name.decode("latin-1")
             else:
                 # an import by ordinal: named by its DLL so the report says where it comes from
-                label = "%s:#%d" % (import_dll.dll.decode("latin-1").lower(), imp.ordinal or 0)
+                label = ordinal_label(import_dll.dll.decode("latin-1").lower(), imp.ordinal or 0)
             slot = base + import_dll.struct.FirstThunk + 4 * index
             mu.mem_write(slot, struct.pack("<I", stub_for(label)))
             iat_written[slot] = stub_for(label)
@@ -266,10 +277,7 @@ def main(argv):
                 if arg(1) > 0xFFFF:
                     proc = read_cstr(uc, arg(1))
                 else:
-                    ordinal = arg(1) & 0xFFFF
-                    # a Bink ordinal takes its decorated name and argument bytes from the table (best guess, see the file)
-                    proc = BINK_ORDINALS.get(ordinal, [None])[0] if dll == "binkw32.dll" else None
-                    proc = proc or "%s:#%d" % (dll or "?", ordinal)
+                    proc = ordinal_label(dll or "?", arg(1) & 0xFFFF)
                 ret_value = stub_for(proc)
             elif name == "VirtualAlloc":
                 ret_value = arg(0) or alloc(arg(1))
