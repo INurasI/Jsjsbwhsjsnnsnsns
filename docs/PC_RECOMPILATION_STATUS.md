@@ -1018,8 +1018,8 @@ What the warnings are:
 - 141 `exception handler goes on at ...: not translated`. The C++ exception funclets whose continuation the translator
   does not handle. This is the largest translator gap in this set. The toolkit's GUIDE calls the same message a
   translator limitation to fix in `codegen.py` with a self-test case.
-- 128 `pop es`, 2 `push es`, 2 `push ss`/`mov gs`-style register warnings: the `base.dll` data run (see above), and data
-  inside `MFC71.dll`/`msvcr71.dll`.
+- 128 `pop es`, 2 `push es`, 1 `push ss` and 2 `mov gs`: the `base.dll` data run (see above), and data inside
+  `MFC71.dll`/`msvcr71.dll`.
 - 16 `int 6` runs in msvcr71.dll, and port-I/O forms (`in`, `out`, `insd`, `outsb`) and `arpl`, `bound`, `les`: these are
   not valid in user-mode code. They are data decoded as code (for example, constants or tables in the code section).
   They need the same classification as the base.dll run: find the function that reaches them. Not done.
