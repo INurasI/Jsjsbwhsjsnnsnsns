@@ -24,7 +24,7 @@ import time
 import pefile
 from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_32, UC_PROT_ALL, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC, \
     UC_HOOK_CODE, UC_HOOK_MEM_READ_UNMAPPED, UC_HOOK_MEM_WRITE_UNMAPPED, UC_HOOK_MEM_FETCH_UNMAPPED
-from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EBP
+from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_GDTR, UC_X86_REG_FS
 
 API_BASE = 0x7F000000
 API_SIZE = 0x00010000
@@ -33,6 +33,10 @@ HEAP_SIZE = 0x10000000
 STACK_BASE = 0x00100000
 STACK_SIZE = 0x00100000
 MODULE_BASE = 0x7E000000
+TEB_BASE = 0x70000000        # a thread environment block for fs: (the start-up code reads its fields)
+PEB_BASE = 0x70001000
+GDT_BASE = 0x70002000
+FS_SELECTOR = 0x18           # GDT entry 3, requested privilege 0
 
 # stdcall argument bytes of the modelled calls; other names return 0 with the argument bytes unknown (0)
 ARGS = {
@@ -46,6 +50,35 @@ ARGS = {
     "SetUnhandledExceptionFilter": 4, "RaiseException": 16, "GetStdHandle": 4, "CloseHandle": 4,
     "GetFileSize": 8, "ReadFile": 20, "CreateFileA": 28, "CreateFileW": 28,
 }
+
+
+def descriptor(base, limit, access, gran):
+    """One 8-byte segment descriptor (limit_low, base_low, base_mid, access, limit_high | flags, base_high)."""
+    return struct.pack("<HHBBBB", limit & 0xFFFF, base & 0xFFFF, (base >> 16) & 0xFF, access,
+                       ((limit >> 16) & 0x0F) | gran, (base >> 24) & 0xFF)
+
+
+def setup_fs(mu, stack_top, stack_base, image_base):
+    """fs: as Windows sets it for the thread: GDT entry 3 maps the TEB; the TEB holds the exception list, the
+    stack limits, the self pointer and the PEB; the PEB holds the image base."""
+    mu.mem_map(TEB_BASE, 0x2000, UC_PROT_READ | UC_PROT_WRITE)
+    mu.mem_map(GDT_BASE, 0x1000, UC_PROT_READ | UC_PROT_WRITE)
+    teb = bytearray(0x1000)
+    struct.pack_into("<I", teb, 0x00, 0xFFFFFFFF)          # exception list: end of chain
+    struct.pack_into("<I", teb, 0x04, stack_top)           # stack base
+    struct.pack_into("<I", teb, 0x08, stack_base)          # stack limit
+    struct.pack_into("<I", teb, 0x18, TEB_BASE)            # self
+    struct.pack_into("<I", teb, 0x30, PEB_BASE)            # PEB
+    struct.pack_into("<I", teb, 0x34, 0x1000)              # last error and thread id area (zeroed otherwise)
+    mu.mem_write(TEB_BASE, bytes(teb))
+    peb = bytearray(0x1000)
+    struct.pack_into("<I", peb, 0x08, image_base)          # ImageBaseAddress
+    mu.mem_write(PEB_BASE, bytes(peb))
+    gdt = descriptor(0, 0, 0, 0) + descriptor(0, 0xFFFFF, 0x9A, 0xC0) + descriptor(0, 0xFFFFF, 0x92, 0xC0) \
+        + descriptor(TEB_BASE, 0xFFF, 0x92, 0x00)
+    mu.mem_write(GDT_BASE, gdt)
+    mu.reg_write(UC_X86_REG_GDTR, (0, GDT_BASE, 0x1F, 0))
+    mu.reg_write(UC_X86_REG_FS, FS_SELECTOR)
 
 
 def read_cstr(mu, addr, limit=260):
@@ -182,6 +215,7 @@ def main(argv):
 
     mu.reg_write(UC_X86_REG_ESP, STACK_BASE + STACK_SIZE - 0x100)
     mu.reg_write(UC_X86_REG_EBP, STACK_BASE + STACK_SIZE - 0x100)
+    setup_fs(mu, STACK_BASE + STACK_SIZE, STACK_BASE, base)
     t0 = time.time()
     executed = 0
     eip = entry
