@@ -49,6 +49,7 @@ ARGS = {
     "GetCommandLineA": 0, "GetVersion": 0, "GetTickCount": 0, "IsDebuggerPresent": 0, "Sleep": 4,
     "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
     "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
+    "EncodePointer": 4, "DecodePointer": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
@@ -181,6 +182,7 @@ def main(argv):
     report["imports_filled"] = imports_filled
 
     heap_next = [HEAP_BASE + 0x1000]
+    fls_next = [0]
     module_next = [MODULE_BASE]
     proc_handles = {}
 
@@ -271,7 +273,18 @@ def main(argv):
             elif name == "GetVersion":
                 ret_value = 0x0000_0005 | (0x0001 << 8)
             elif name == "TlsAlloc":
-                ret_value = 0
+                ret_value = fls_next[0]
+                fls_next[0] += 1
+            elif name == "FlsAlloc":
+                # index 0 is a valid index; 0xFFFFFFFF is the failure value, which the C runtime checks
+                ret_value = fls_next[0]
+                fls_next[0] += 1
+            elif name in ("FlsSetValue", "FlsFree", "TlsSetValue"):
+                ret_value = 1                               # TRUE
+            elif name in ("EncodePointer", "DecodePointer"):
+                ret_value = arg(0)                          # an identity pair: decoding an encoded value gives it back
+            elif name in ("FlsGetValue", "TlsGetValue"):
+                ret_value = 0                               # no value stored yet
         except UcError:
             ret_value = 0
         uc.reg_write(UC_X86_REG_EAX, ret_value & 0xFFFFFFFF)
