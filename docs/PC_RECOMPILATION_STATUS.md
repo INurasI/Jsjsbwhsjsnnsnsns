@@ -1041,3 +1041,12 @@ not yet link, and it has not run. The remaining blockers are unchanged in kind: 
 Consequence: the code of the game is not in the file. A static recovery needs the unpacking routine to run (emulating
 it executes the executable, which README forbids) or a manual decode of the routine. The AntiStatic scope excludes
 runtime-decrypted executables (GUIDE), so the method cannot take this file as it stands.
+
+### Owner decision (recorded)
+
+- The owner wrote "Все разрешаю ради рекомпиляции" (all allowed, for the recompilation). This is read as permission to
+  emulate the unpacking of `TMNTGame.exe` in the CPU emulator (Unicorn), overriding the README rule against running the
+  executable for this file only. `protect.*` is not touched by this step; if it is needed, the owner is asked first.
+- The emulation runs in CI only (`tools/unpack_probe.py`). It writes counts, API names and addresses to
+  `docs/installed/tmnt_game_unpack_probe.json`. The unpacked image is kept in the job's temporary folder and removed; it
+  is never committed or published.
