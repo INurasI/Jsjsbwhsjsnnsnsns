@@ -458,6 +458,9 @@ def main(argv):
             try:
                 ins = next(trace_cs.disasm(bytes(uc.mem_read(address, 16)), address))
                 mnem = ins.mnemonic
+                # operands with every number masked: register and size names only
+                ops = re.sub(r"0x[0-9a-fA-F]+|\d+", "#", ins.op_str)
+                mnem = f"{mnem} {ops}"
             except Exception:
                 mnem = "undecoded"
             tail_ring.append([hex(address), mnem, hex(uc.reg_read(UC_X86_REG_ECX)), hex(uc.reg_read(UC_X86_REG_EAX))])
