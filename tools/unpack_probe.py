@@ -175,7 +175,8 @@ def main(argv):
             if imp.name:
                 label = imp.name.decode("latin-1")
             else:
-                label = "#%d" % (imp.ordinal or 0)
+                # an import by ordinal: named by its DLL so the report says where it comes from
+                label = "%s:#%d" % (import_dll.dll.decode("latin-1").lower(), imp.ordinal or 0)
             slot = base + import_dll.struct.FirstThunk + 4 * index
             mu.mem_write(slot, struct.pack("<I", stub_for(label)))
             iat_written[slot] = stub_for(label)
@@ -218,7 +219,11 @@ def main(argv):
         report["api_calls"][name] = report["api_calls"].get(name, 0) + 1
         arg = lambda i: struct.unpack("<I", uc.mem_read(esp + 4 + 4 * i, 4))[0]
         trace = report.setdefault("api_trace", [])
-        if len(trace) < 300:
+        tail = report.setdefault("api_trace_tail", [])
+        if len(trace) >= 150:
+            tail.append([name, hex(ret)])
+            del tail[:-150]                                 # the last 150 calls, for the place where the run ends
+        if len(trace) < 150:
             # names and return addresses only, in call order; for module and procedure lookups, the name argument
             arg_name = None
             if name in ("LoadLibraryA", "GetProcAddress") and arg(1 if name == "GetProcAddress" else 0) > 0xFFFF:
