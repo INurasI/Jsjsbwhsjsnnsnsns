@@ -1245,9 +1245,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Download the file from the DRIVE_GAME_FILE_ID secret
+      - name: Download the archive from the Google Drive file id in this workflow
         env:
-          DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
         run: |
           set -eu
           if [ -z "$DRIVE_GAME_FILE_ID" ]; then
@@ -1300,7 +1300,7 @@ jobs:
   # compiles the generated C to arm64 objects to check that it is valid C. The generated C is derived from the
   # game, so it lives only in the runner's temporary directory and is deleted by the last step. The only file this
   # job commits is docs/installed/recomp_translate.json: counts, hashes and instruction mnemonics. Runs only with the
-  # [recomp-translate] tag in a push's commit message. The archive comes from the DRIVE_GAME_FILE_ID secret.
+  # [recomp-translate] tag in a push's commit message. The archive comes from the Google Drive file id set in this workflow.
   recomp_translate:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[recomp-translate]')
     runs-on: ubuntu-latest
@@ -1334,9 +1334,9 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q \
             capstone==5.0.6 lief==0.16.6 ziglang==0.17.1
           mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
-      - name: Download the archive from the DRIVE_GAME_FILE_ID secret
+      - name: Download the archive from the Google Drive file id in this workflow
         env:
-          DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
         run: |
           set -eu
           if [ -z "$DRIVE_GAME_FILE_ID" ]; then
@@ -1442,9 +1442,9 @@ jobs:
           set -eu
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check -q capstone==5.0.6 unicorn==2.1.4 pefile==2024.8.26
-      - name: Download the archive from the DRIVE_GAME_FILE_ID secret
+      - name: Download the archive from the Google Drive file id in this workflow
         env:
-          DRIVE_GAME_FILE_ID: ${{ secrets.DRIVE_GAME_FILE_ID }}
+          DRIVE_GAME_FILE_ID: 1GVb9NPXSSU4um-mancuxAeFJdJQ7Nz8T   # the owner's shared copy of the game archive (chosen by the owner)
         run: |
           set -eu
           if [ -z "$DRIVE_GAME_FILE_ID" ]; then
