@@ -1028,3 +1028,16 @@ What the warnings are:
 Status: the pipeline now covers the game's executables and the Microsoft runtime it imports, and the C compiles. It does
 not yet link, and it has not run. The remaining blockers are unchanged in kind: the translator's exception-funclet gap
 (141), the data-in-code runs (42), the runtime names (47), and the packed `TMNTGame.exe`, which is out of scope.
+
+### TMNTGame.exe structure (CI, `docs/installed/tmnt_game_pe.json`, counts and names only)
+
+- 7266304 bytes, i386 PE, image base `0x400000`, entry RVA `0x55d23f0` in section `rr02`.
+- Sections: `rr01` virtual 82751488, raw 0, flags execute and write; `rr02` virtual 7237632, raw 7235072, execute and
+  write; `.rsrc` 32768. A section that is executable and writable, with almost no raw data and a very large virtual
+  size, is filled while the program runs. This is runtime unpacking.
+- Import directory: 16 DLLs and 19 entries. The real import table is not in the header.
+- The wrapper signature of the reference project (`0xC0DEC0DF`) does not occur. Its unwrapper does not apply here.
+
+Consequence: the code of the game is not in the file. A static recovery needs the unpacking routine to run (emulating
+it executes the executable, which README forbids) or a manual decode of the routine. The AntiStatic scope excludes
+runtime-decrypted executables (GUIDE), so the method cannot take this file as it stands.
