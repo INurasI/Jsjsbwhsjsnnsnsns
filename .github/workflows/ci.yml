@@ -1463,7 +1463,9 @@ jobs:
           python3 - "$RUNNER_TEMP/installed/game-archive" "$RUNNER_TEMP/game" <<'PY'
           import os, shutil, sys, zipfile
           archive, out = sys.argv[1], sys.argv[2]
-          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe"}
+          # the game's executables and DLLs, and the Microsoft runtime DLLs they import (translated the same way,
+          # pinned by SHA-256 in the build config; they are not committed)
+          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe", "msvcr71.dll", "msvcp71.dll", "mfc71.dll"}
           z = zipfile.ZipFile(archive)
           os.makedirs(out, exist_ok=True)
           for name in sorted(wanted):
@@ -1474,6 +1476,17 @@ jobs:
                   shutil.copyfileobj(src, dst)
           print("extracted %d executables and DLLs" % len(wanted))
           PY
+      - name: Record the SHA-256 and size of each extracted file (no content)
+        run: |
+          set -eu
+          mkdir -p docs/installed
+          {
+            echo "# SHA-256 and size of the extracted executables and DLLs (no content)"
+            for f in "$RUNNER_TEMP"/game/*; do
+              echo "$(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f") $(basename "$f")"
+            done
+          } > docs/installed/antistatic_modules.txt
+          cat docs/installed/antistatic_modules.txt
       - name: Translate with the toolkit and run its self-test (counts only)
         run: |
           set +e
@@ -1511,7 +1524,7 @@ jobs:
           set -eu
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt
+          git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt docs/installed/antistatic_modules.txt
           if [ -f docs/installed/antistatic_refs.txt ]; then git add docs/installed/antistatic_refs.txt; fi
           if ! git diff --cached --quiet; then
             git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
