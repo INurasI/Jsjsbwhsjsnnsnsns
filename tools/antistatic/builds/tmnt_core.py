@@ -9,6 +9,10 @@ MODULES = [
     dict(file='base.dll', sha256='74359a0ce66a7456830ef1bf0507a8e3ebf9e48e3f7ea2755db01491c06010ee', base=0x10000000),
     dict(file='local.dll', sha256='4263704a8ab97cb47b621492c2bc9a8f41bb8f99f23615393fdd76d18eb2c4e3', base=0x20000000,
          load='runtime'),
+    # the Microsoft runtime DLLs of the archive (translated from the originals, as the reference project does)
+    dict(file='msvcr71.dll', sha256='8094af5ee310714caebccaeee7769ffb08048503ba478b879edfef5f1a24fefe', base=0x32000000),
+    dict(file='msvcp71.dll', sha256='df96156f6a548fd6fe5672918de5ae4509d3c810a57bffd2a91de45a3ed5b23b', base=0x31000000),
+    dict(file='MFC71.dll', sha256='4da5efdc46d126b45daeee8bc69c0ba2aa243589046b7dfd12a7e21b9bee6a32', base=0x30000000),
 ]
 EXTRA_ENTRIES = []
 NOT_ENTRIES = []
