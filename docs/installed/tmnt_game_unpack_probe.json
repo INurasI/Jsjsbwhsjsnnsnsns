@@ -64,507 +64,1109 @@
   "api_trace": [
     [
       "LoadLibraryA",
-      "0x59d2529"
+      "0x59d2529",
+      "KERNEL32.DLL"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "Module32First"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateToolhelp32Snapshot"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCurrentProcessId"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCurrentThread"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateFileA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "EnterCriticalSection"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "InitializeCriticalSection"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "DeleteFileA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetLastError"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateMutexA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateEventA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetEvent"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WaitForSingleObject"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ResetEvent"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ReadFile"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetFilePointer"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetFileSize"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetVolumeInformationA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetDriveTypeA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetLogicalDrives"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetPrivateProfileIntA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetPrivateProfileStringA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WritePrivateProfileStringA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCurrentDirectoryA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetPrivateProfileSectionNamesA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetCurrentDirectoryA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FindClose"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FindFirstFileA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ExpandEnvironmentStringsA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "Module32Next"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GlobalMemoryStatus"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCurrentThreadId"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetEnvironmentVariableA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CompareStringW"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CompareStringA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetEndOfFile"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetStringTypeW"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetStringTypeA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetLocaleInfoA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "IsBadCodePtr"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "IsBadReadPtr"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCPInfo"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetLocalTime"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetModuleHandleA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetModuleFileNameA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WriteFile"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetUnhandledExceptionFilter"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CloseHandle"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "LeaveCriticalSection"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetOEMCP"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetACP"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "VirtualProtect"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetStdHandle"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "IsBadWritePtr"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "LCMapStringW"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "LCMapStringA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetTimeZoneInformation"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapCreate"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapDestroy"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetEnvironmentStringsW"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WideCharToMultiByte"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "DeleteCriticalSection"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCurrentProcess"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FreeEnvironmentStringsW"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetEnvironmentStrings"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FreeEnvironmentStringsA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "UnhandledExceptionFilter"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "TerminateProcess"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FreeLibrary"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "LoadLibraryA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetProcAddress"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetFileType"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetStdHandle"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetHandleCount"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "InterlockedExchange"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapSize"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapReAlloc"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "TlsFree"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetFullPathNameA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateThread"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ExitThread"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapFree"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "HeapAlloc"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetSystemTimeAsFileTime"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetFileAttributesA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetCommandLineA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetStartupInfoA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "MultiByteToWideChar"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetFileAttributesA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "RtlUnwind"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FileTimeToLocalFileTime"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FileTimeToSystemTime"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ExitProcess"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetVersionExA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "DebugBreak"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WaitForMultipleObjects"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ReleaseSemaphore"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateSemaphoreA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "TlsGetValue"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "TlsSetValue"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "TlsAlloc"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "VirtualQuery"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "VirtualFree"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "VirtualAlloc"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "OutputDebugStringA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FindNextFileA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "LocalFree"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FormatMessageA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetDiskFreeSpaceExA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ReadFileEx"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "CreateDirectoryA"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "WriteFileEx"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetOverlappedResult"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "FlushFileBuffers"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "Sleep"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "ReleaseMutex"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetTickCount"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "QueryPerformanceCounter"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "QueryPerformanceFrequency"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "SetThreadAffinityMask"
     ],
     [
       "GetProcAddress",
-      "0x59d2547"
+      "0x59d2547",
+      "GetVersion"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SetThreadPriority"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SetThreadPriorityBoost"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "RaiseException"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SuspendThread"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "ResumeThread"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DuplicateHandle"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetLogicalDriveStringsA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetSystemInfo"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "PulseEvent"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SwitchToThread"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "OpenThread"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SetLastError"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "ADVAPI32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "OpenProcessToken"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "RegOpenKeyExA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "RegCloseKey"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "RegQueryValueExA"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "binkw32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkCopyToBuffer@28"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkDoFrame@4"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkOpen@8"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkClose@4"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkPause@8"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkNextFrame@4"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkWait@4"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkSetVolume@12"
     ],
     [
       "GetProcAddress",
+      "0x59d2547",
+      "_BinkSetSoundSystem@8"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkOpenDirectSound@4"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkGoto@12"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "_BinkSetSoundTrack@8"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "d3d9.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "Direct3DCreate9"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "d3dx9_32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXVec4Transform"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXVec3Normalize"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXQuaternionNormalize"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXAssembleShader"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXFilterTexture"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXMatrixTranspose"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXMatrixMultiply"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXCreateMatrixStack"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXMatrixInverse"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXAssembleShaderFromFileA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXVec3TransformCoord"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "D3DXVec4Normalize"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "DINPUT8.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DirectInput8Create"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "DSOUND.dll"
+    ],
+    [
+      "GetProcAddress",
       "0x59d2547"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "EAX.DLL"
     ],
     [
       "GetProcAddress",
       "0x59d2547"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "GDI32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetStockObject"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DeleteObject"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetDIBits"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetObjectA"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "ole32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "CoCreateInstance"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "CoSetProxyBlanket"
     ],
     [
       "GetProcAddress",
+      "0x59d2547",
+      "CoUninitialize"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "CoInitialize"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "OLEAUT32.dll"
+    ],
+    [
+      "GetProcAddress",
       "0x59d2547"
     ],
     [
       "GetProcAddress",
       "0x59d2547"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "SHELL32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "ShellExecuteA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SHGetFolderPathA"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "USER32.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "UpdateWindow"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "ShowWindow"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "CreateWindowExA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "AdjustWindowRect"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "RegisterClassA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "LoadIconA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "BeginPaint"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "EndPaint"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "PostMessageA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "wsprintfA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetSystemMetrics"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SetCursor"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetCursorPos"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DispatchMessageA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "TranslateMessage"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetClientRect"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "LoadBitmapA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "GetDC"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "ReleaseDC"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "wsprintfW"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "MessageBoxA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SetTimer"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "LoadCursorA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "SystemParametersInfoA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DestroyCursor"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DestroyWindow"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "KillTimer"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "DefWindowProcA"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "PeekMessageA"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "WINMM.dll"
+    ],
+    [
+      "GetProcAddress",
+      "0x59d2547",
+      "waveOutGetDevCapsA"
+    ],
+    [
+      "LoadLibraryA",
+      "0x59d2529",
+      "WS2_32.dll"
     ],
     [
       "GetProcAddress",
@@ -600,391 +1202,8 @@
     ],
     [
       "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "GetProcAddress",
-      "0x59d2547"
-    ],
-    [
-      "LoadLibraryA",
-      "0x59d2529"
+      "0x59d2529",
+      "XINPUT1_3.dll"
     ],
     [
       "GetProcAddress",
@@ -1024,19 +1243,23 @@
     ],
     [
       "LoadLibraryA",
-      "0x77950f"
+      "0x77950f",
+      "user32.dll"
     ],
     [
       "GetProcAddress",
-      "0x779527"
+      "0x779527",
+      "MessageBoxA"
     ],
     [
       "GetProcAddress",
-      "0x779538"
+      "0x779538",
+      "GetActiveWindow"
     ],
     [
       "GetProcAddress",
-      "0x779545"
+      "0x779545",
+      "GetLastActivePopup"
     ],
     [
       "GetActiveWindow",
@@ -1052,7 +1275,8 @@
     ],
     [
       "GetProcAddress",
-      "0x76b8bc"
+      "0x76b8bc",
+      "CorExitProcess"
     ],
     [
       "CorExitProcess",
@@ -1117,7 +1341,7 @@
   "rr_first_entry": "0x76b59f",
   "rr_section_nonzero_bytes": 15760698,
   "schema": 1,
-  "seconds": 67.5,
+  "seconds": 52.1,
   "sections": [
     {
       "name": "rr01",
