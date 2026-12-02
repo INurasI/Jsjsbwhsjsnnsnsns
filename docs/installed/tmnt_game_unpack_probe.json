@@ -1,6 +1,7 @@
 {
   "api_calls": {
     "CreateMutexA": 17,
+    "DirectInput8Create": 1,
     "EnterCriticalSection": 3,
     "FlsAlloc": 1,
     "FlsSetValue": 1,
@@ -12,7 +13,7 @@
     "GetEnvironmentStringsW": 1,
     "GetFileType": 3,
     "GetModuleFileNameA": 1,
-    "GetModuleHandleA": 4,
+    "GetModuleHandleA": 5,
     "GetProcAddress": 224,
     "GetStartupInfoA": 1,
     "GetStdHandle": 3,
@@ -68,7 +69,7 @@
     "GetProcAddress": 11,
     "GetStockObject": 1,
     "InitializeCriticalSection": 1,
-    "LoadLibraryA": 115,
+    "LoadLibraryA": 116,
     "Module32First": 1,
     "OpenProcessToken": 1,
     "RegCloseKey": 2,
@@ -91,7 +92,7 @@
     "image:.rsrc": 26,
     "image:rr01": 745,
     "image:rr02": 95,
-    "stack": 1
+    "stack": 2
   },
   "api_pointers_distinct": 411,
   "api_trace": [
@@ -848,14 +849,6 @@
   ],
   "api_trace_tail": [
     [
-      "HeapFree",
-      "0x76d193"
-    ],
-    [
-      "HeapReAlloc",
-      "0x771006"
-    ],
-    [
       "LeaveCriticalSection",
       "0x770d19"
     ],
@@ -1446,18 +1439,26 @@
     [
       "inet_ntoa@4",
       "0x654e8d"
+    ],
+    [
+      "GetModuleHandleA",
+      "0x6464d0"
+    ],
+    [
+      "DirectInput8Create",
+      "0x6464d6"
     ]
   ],
   "chunks": 265,
   "dump_bytes": 90025984,
-  "dump_sha256": "932afaf491016b3e0ae5a3e4ca523996f4425881939259f88679b427fe800b60",
+  "dump_sha256": "34f6b8d784477949cbde92f9ed00a6618ad339871da562324c80f7c58eb6b4ed",
   "entry": "0x59d23f0",
   "fault_count": 1,
   "faults": [
     {
       "access": 19,
       "address": "0x0",
-      "eip": "0x4b45cf"
+      "eip": "0x6464fb"
     }
   ],
   "hot_pages_top": [
@@ -1496,9 +1497,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15761693,
+  "rr_section_nonzero_bytes": 15761737,
   "schema": 1,
-  "seconds": 62.7,
+  "seconds": 67.6,
   "sections": [
     {
       "name": "rr01",
@@ -1522,16 +1523,16 @@
   "size_of_image": "0x55db000",
   "stop": {
     "context": {
-      "instruction": "mov dl, byte ptr [ecx]",
+      "instruction": "mov ecx, dword ptr [edi]",
       "registers": {
-        "eax": "0x10",
-        "ebp": "0x0",
+        "eax": "0x0",
+        "ebp": "0x1ffd8c",
         "ebx": "0x0",
-        "ecx": "0x0",
-        "edi": "0xf",
-        "edx": "0xf",
-        "esi": "0x1501f60",
-        "esp": "0x1ffa88"
+        "ecx": "0x15021bc",
+        "edi": "0x0",
+        "edx": "0x0",
+        "esi": "0x15021bc",
+        "esp": "0x1ffd50"
       },
       "selectors": {
         "cs": "0x8",
@@ -1542,24 +1543,26 @@
         "ss": "0x10"
       }
     },
-    "eip": "0x4b45cf",
+    "eip": "0x6464fb",
     "error": "Invalid memory read (UC_ERR_READ_UNMAPPED)",
     "reason": "fault"
   },
   "stop_mnemonics": [
     "mov",
+    "push",
+    "add",
+    "push",
+    "push",
+    "push",
+    "call",
     "test",
-    "mov",
-    "lea",
-    "je",
-    "lea",
-    "test",
-    "je",
-    "mov",
-    "mov",
-    "inc",
-    "inc"
+    "jge",
+    "push",
+    "jmp",
+    "mov"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {}
+  "unknown_apis": {
+    "DirectInput8Create": 1
+  }
 }
