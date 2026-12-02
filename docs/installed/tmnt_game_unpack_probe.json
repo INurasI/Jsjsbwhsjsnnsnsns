@@ -1,12 +1,25 @@
 {
   "api_calls": {},
+  "chunks": 265,
   "entry": "0x59d23f0",
-  "fault_count": 0,
-  "faults": [],
+  "fault_count": 1,
+  "faults": [
+    {
+      "access": 19,
+      "address": "0x3fd8735e",
+      "eip": "0x55f86b4"
+    }
+  ],
+  "hot_pages_top": [
+    [
+      "0x59d2000",
+      265
+    ]
+  ],
   "image_base": "0x400000",
-  "instructions_executed_approx": 300000000,
+  "instructions_executed_approx": 530000000,
   "schema": 1,
-  "seconds": 4.3,
+  "seconds": 9.7,
   "sections": [
     {
       "name": "rr01",
@@ -29,7 +42,9 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "reason": "budget"
+    "eip": "0x55f86b4",
+    "error": "Invalid memory read (UC_ERR_READ_UNMAPPED)",
+    "reason": "fault"
   },
   "tool": "unpack_probe",
   "unknown_apis": {}
