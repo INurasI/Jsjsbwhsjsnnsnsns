@@ -1473,361 +1473,361 @@
   "fault_tail": [
     [
       "0x76bc8f",
-      "push",
+      "push ebp",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc90",
-      "mov",
+      "mov ebp, esp",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc92",
-      "push",
+      "push esi",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc93",
-      "mov",
+      "mov esi, dword ptr [ebp + #]",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc96",
-      "cmp",
+      "cmp dword ptr [esi], #",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc99",
-      "jge",
+      "jge #",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc9b",
-      "xor",
+      "xor eax, eax",
       "0x1ffbf0",
       "0xc9191e25"
     ],
     [
       "0x76bc9d",
-      "jmp",
+      "jmp #",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bdd4",
-      "pop",
+      "pop esi",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bdd5",
-      "pop",
+      "pop ebp",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bdd6",
-      "ret",
+      "ret ",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb84",
-      "push",
+      "push ecx",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb85",
-      "push",
+      "push ebx",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb86",
-      "push",
+      "push ebp",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb87",
-      "push",
+      "push esi",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb88",
-      "push",
+      "push edi",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb89",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x0"
     ],
     [
       "0x76bb8e",
-      "mov",
+      "mov esi, eax",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76bb90",
-      "cmp",
+      "cmp dword ptr [esi + #], #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76bb94",
-      "jne",
+      "jne #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76bb96",
-      "push",
+      "push #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76bb98",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d116",
-      "push",
+      "push dword ptr [#]",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d11c",
-      "push",
+      "push dword ptr [esp + #]",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d120",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d0ea",
-      "cmp",
+      "cmp dword ptr [esp + #], -#",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d0ef",
-      "ja",
+      "ja #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d0f1",
-      "push",
+      "push dword ptr [esp + #]",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d0f5",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d06f",
-      "push",
+      "push #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d071",
-      "push",
+      "push #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d076",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x20001000"
     ],
     [
       "0x76d07b",
-      "mov",
+      "mov esi, dword ptr [ebp + #]",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d07e",
-      "cmp",
+      "cmp dword ptr [#], #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d085",
-      "jne",
+      "jne #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0b5",
-      "test",
+      "test esi, esi",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0b7",
-      "jne",
+      "jne #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0ba",
-      "cmp",
+      "cmp dword ptr [#], #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0c1",
-      "je",
+      "je #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0c9",
-      "push",
+      "push esi",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0ca",
-      "push",
+      "push #",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0cc",
-      "push",
+      "push dword ptr [#]",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0d2",
-      "call",
+      "call dword ptr [#]",
       "0x1ffbf0",
       "0x1ffb90"
     ],
     [
       "0x76d0d8",
-      "call",
+      "call #",
       "0x1ffbf0",
       "0x202c6000"
     ],
     [
       "0x76d0dd",
-      "ret",
+      "ret ",
       "0x76d0dd",
       "0x202c6000"
     ],
     [
       "0x76d0fa",
-      "test",
+      "test eax, eax",
       "0x76d0dd",
       "0x202c6000"
     ],
     [
       "0x76d0fc",
-      "pop",
+      "pop ecx",
       "0x76d0dd",
       "0x202c6000"
     ],
     [
       "0x76d0fd",
-      "jne",
+      "jne #",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76d115",
-      "ret",
+      "ret ",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76d125",
-      "pop",
+      "pop ecx",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76d126",
-      "pop",
+      "pop ecx",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76d127",
-      "ret",
+      "ret ",
       "0x0",
       "0x202c6000"
     ],
     [
       "0x76bb9d",
-      "test",
+      "test eax, eax",
       "0x0",
       "0x202c6000"
     ],
     [
       "0x76bb9f",
-      "pop",
+      "pop ecx",
       "0x0",
       "0x202c6000"
     ],
     [
       "0x76bba0",
-      "mov",
+      "mov dword ptr [esi + #], eax",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76bba3",
-      "mov",
+      "mov edx, #",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76bba8",
-      "je",
+      "je #",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76bbaa",
-      "mov",
+      "mov edx, dword ptr [esi + #]",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76bbad",
-      "mov",
+      "mov ecx, dword ptr [esp + #]",
       "0x1a",
       "0x202c6000"
     ],
     [
       "0x76bbb1",
-      "mov",
+      "mov eax, dword ptr [ecx + #]",
       "0x0",
       "0x202c6000"
     ]
@@ -1877,7 +1877,7 @@
   "rr_first_entry": "0x76b59f",
   "rr_section_nonzero_bytes": 15765181,
   "schema": 1,
-  "seconds": 69.8,
+  "seconds": 34.0,
   "sections": [
     {
       "name": "rr01",
