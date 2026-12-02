@@ -1,0 +1,61 @@
+{
+  "characteristics": "0x10f",
+  "data_directories": {
+    "import": true,
+    "reloc": false,
+    "resource": true,
+    "tls": false
+  },
+  "entry_first16_sha256": "c4da576d0aadf84a69bec438527ec1021bac65544b32686d78d826bd509c23a2",
+  "entry_rva": "0x55d23f0",
+  "entry_section": "rr02",
+  "file_bytes": 7266304,
+  "image_base": "0x400000",
+  "imports": {
+    "dlls": 16,
+    "entries": 19
+  },
+  "machine": "0x14c",
+  "overlay_bytes": 0,
+  "pe_magic": "0x10b",
+  "sections": [
+    {
+      "code": false,
+      "exec": true,
+      "flags": "0xe0000080",
+      "name": "rr01",
+      "raw_pointer": "0x400",
+      "raw_size": 0,
+      "virtual_address": "0x1000",
+      "virtual_size": 82751488,
+      "write": true
+    },
+    {
+      "code": false,
+      "exec": true,
+      "flags": "0xe0000040",
+      "name": "rr02",
+      "raw_pointer": "0x400",
+      "raw_size": 7235072,
+      "virtual_address": "0x4eec000",
+      "virtual_size": 7237632,
+      "write": true
+    },
+    {
+      "code": false,
+      "exec": false,
+      "flags": "0xc0000040",
+      "name": ".rsrc",
+      "raw_pointer": "0x6e6a00",
+      "raw_size": 30208,
+      "virtual_address": "0x55d3000",
+      "virtual_size": 32768,
+      "write": true
+    }
+  ],
+  "sha256": "d6d011c2bec03b1fc506d86b182b0e8d97e6dcb743aa36f581c329ac931c83c1",
+  "signatures": {
+    "0x0000CAFE (generic)": 0,
+    "0xC0DEC0DF (SteamStub-style header)": 0
+  }
+}
