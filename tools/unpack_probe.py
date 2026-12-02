@@ -217,6 +217,7 @@ def main(argv):
     module_names = {}                      # module handle -> lower-case file name, for the modules the image loads
     fls_next = [0]
     last_error = [0]                       # the value GetLastError returns
+    slot_values = {}                       # (kind, index) -> value for TlsSetValue/TlsGetValue and FlsSetValue/FlsGetValue
     module_next = [MODULE_BASE]
     proc_handles = {}
 
@@ -327,7 +328,11 @@ def main(argv):
                 # index 0 is a valid index; 0xFFFFFFFF is the failure value, which the C runtime checks
                 ret_value = fls_next[0]
                 fls_next[0] += 1
-            elif name in ("FlsSetValue", "FlsFree", "TlsSetValue"):
+            elif name in ("FlsSetValue", "TlsSetValue"):
+                # the slot keeps the value until it is read back (the C runtime keeps its per-thread block there)
+                slot_values[(name[:3], arg(0))] = arg(1)
+                ret_value = 1                               # TRUE
+            elif name == "FlsFree":
                 ret_value = 1                               # TRUE
             elif name in ("GetEnvironmentStrings", "GetEnvironmentStringsW"):
                 # an empty environment block: two terminators (ANSI) or four bytes (wide)
@@ -410,7 +415,7 @@ def main(argv):
             elif name in ("EncodePointer", "DecodePointer"):
                 ret_value = arg(0)                          # an identity pair: decoding an encoded value gives it back
             elif name in ("FlsGetValue", "TlsGetValue"):
-                ret_value = 0                               # no value stored yet
+                ret_value = slot_values.get((name[:3], arg(0)), 0)   # 0 until something is stored
         except UcError:
             ret_value = 0
         uc.reg_write(UC_X86_REG_EAX, ret_value & 0xFFFFFFFF)
