@@ -5,13 +5,12 @@
     "ExitProcess": 1,
     "FlsAlloc": 1,
     "FlsSetValue": 1,
+    "FreeEnvironmentStringsW": 1,
     "GetACP": 1,
     "GetCommandLineA": 1,
     "GetCurrentThreadId": 1,
-    "GetEnvironmentStrings": 1,
     "GetEnvironmentStringsW": 1,
     "GetFileType": 3,
-    "GetLastError": 1,
     "GetModuleFileNameA": 2,
     "GetModuleHandleA": 4,
     "GetProcAddress": 229,
@@ -28,7 +27,8 @@
     "MessageBoxA": 1,
     "SetHandleCount": 1,
     "SetUnhandledExceptionFilter": 1,
-    "VirtualProtect": 2
+    "VirtualProtect": 2,
+    "WideCharToMultiByte": 1
   },
   "api_pointers_by_name": {
     "#11": 3,
@@ -1405,12 +1405,12 @@
       "0x7747b0"
     ],
     [
-      "GetLastError",
-      "0x7747c8"
+      "WideCharToMultiByte",
+      "0x77481a"
     ],
     [
-      "GetEnvironmentStrings",
-      "0x77486f"
+      "FreeEnvironmentStringsW",
+      "0x774859"
     ],
     [
       "EnterCriticalSection",
@@ -1506,7 +1506,7 @@
   ],
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "e7e75c77d934e9417da94da316e6daec55739fa092e654f20ccdbcb44cb8f071",
+  "dump_sha256": "3dd29ee860b9f9db7cf25e025d94d379f26962aa6b2312c55138b7385df2defc",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1559,9 +1559,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15760806,
+  "rr_section_nonzero_bytes": 15760809,
   "schema": 1,
-  "seconds": 49.6,
+  "seconds": 49.0,
   "sections": [
     {
       "name": "rr01",
@@ -1601,7 +1601,5 @@
     "mov"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {
-    "GetEnvironmentStrings": 1
-  }
+  "unknown_apis": {}
 }
