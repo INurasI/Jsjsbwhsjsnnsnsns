@@ -356,6 +356,27 @@ def main(argv):
                     ret_value = len(out)
                 else:
                     ret_value = 0                           # the buffer is too small
+            elif name == "gethostname":
+                # the emulated device is offline: its only host is localhost
+                if arg(1) >= 10:
+                    uc.mem_write(arg(0), b"localhost\0")
+                ret_value = 0
+            elif name == "gethostbyname@4" or name == "gethostbyname":
+                # a hostent for localhost (127.0.0.1): name pointer, empty aliases, AF_INET, length 4, address list
+                block = alloc(0x1000)
+                host, addr_list, addr, aliases = block + 0x100, block + 0x200, block + 0x300, block + 0x400
+                uc.mem_write(host, b"localhost\0")
+                uc.mem_write(addr, bytes([127, 0, 0, 1]))
+                uc.mem_write(aliases, struct.pack("<I", 0))
+                uc.mem_write(addr_list, struct.pack("<II", addr, 0))
+                uc.mem_write(block, struct.pack("<IIHHI", host, aliases, 2, 4, addr_list))
+                ret_value = block
+            elif name in ("inet_ntoa@4", "inet_ntoa"):
+                a, b, c, d = bytes(uc.mem_read(arg(0), 4))      # in_addr, network byte order
+                text = ("%d.%d.%d.%d" % (a, b, c, d)).encode() + b"\0"
+                block = alloc(0x1000)
+                uc.mem_write(block, text)
+                ret_value = block
             elif name in ("EncodePointer", "DecodePointer"):
                 ret_value = arg(0)                          # an identity pair: decoding an encoded value gives it back
             elif name in ("FlsGetValue", "TlsGetValue"):
