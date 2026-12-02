@@ -5,12 +5,12 @@
   "entries_listed": 1855,
   "resources_decoded": 1702,
   "candidates": 11141,
-  "accepted": 115,
-  "rejected": 11026,
-  "accepted_resources": 86,
-  "clips": 3177,
-  "tracks": 142955,
-  "keys": 1662012,
+  "accepted": 126,
+  "rejected": 11015,
+  "accepted_resources": 90,
+  "clips": 3227,
+  "tracks": 144727,
+  "keys": 1697219,
   "unresolved_actions": 0,
   "records": 242983,
   "act_shaped": 23183,
@@ -20,8 +20,8 @@
   "act_refs_resolved": 9632,
   "act_resolved": 3227,
   "act_kits": 126,
-  "act_kit_accepted": 115,
-  "act_kit_rejected": 11,
+  "act_kit_accepted": 126,
+  "act_kit_rejected": 0,
   "act_item_counts": {
     "1": 15479,
     "2": 460,
@@ -57,12 +57,10 @@
     "32": 31
   },
   "act_kit_reject_reasons": {
-    "candidate quaternion10 decoder rejected an EVE key": 11
   },
   "reject_reasons": {
     "ACT_Action does not fit the observed bounded 50-byte item layout": 11014,
-    "EVE list exceeds the bounded track count": 1,
-    "candidate quaternion10 decoder rejected an EVE key": 11
+    "EVE list exceeds the bounded track count": 1
   },
   "top_accepted_resources": [
     {"name": "Enemy_Shredder_wow_ff044036.bin", "kits": 4},
@@ -81,29 +79,29 @@
     {"name": "Ccarl_wow_ff0737ef.bin", "kits": 2},
     {"name": "CH_Shoot_Jungle_wow_ff0a7f14.bin", "kits": 2},
     {"name": "2108_FinalBattle_wow_ff05b726.bin", "kits": 2},
+    {"name": "1604_Rooftop_wow_ff016e92.bin", "kits": 2},
     {"name": "1601_Sewers_wow_ff016b4f.bin", "kits": 2},
+    {"name": "1303_ChinatownA_wow_ff0d5cb9.bin", "kits": 2},
     {"name": "1207_Church_wow_ff0a014e.bin", "kits": 2},
     {"name": "1006_Rooftop_wow_ff01113d.bin", "kits": 2},
+    {"name": "1003_Park_wow_ff0117b5.bin", "kits": 2},
+    {"name": "1002_ParkLoading_wow_ff011940.bin", "kits": 2},
+    {"name": "0902A_Descent_wow_ff041a77.bin", "kits": 2},
     {"name": "0807_wow_ff0261e8.bin", "kits": 2},
     {"name": "0703_Cliff_wow_ff0011d8.bin", "kits": 2},
+    {"name": "0404_wow_ff0241ff.bin", "kits": 2},
     {"name": "0403_wow_ff024146.bin", "kits": 2},
+    {"name": "0402_wow_ff024140.bin", "kits": 2},
     {"name": "0401_wow_ff0241ba.bin", "kits": 2},
     {"name": "Turtles_Manager_wow_ff0b9c00.bin", "kits": 1},
     {"name": "MinigameActor_wow_ff021913.bin", "kits": 1},
     {"name": "CH_Leo_wow_ff09802a.bin", "kits": 1},
     {"name": "CHWii_Don01_PartA_wow_ff0d8f6b.bin", "kits": 1},
+    {"name": "Boss_Serpiente_wow_ff0e36f4.bin", "kits": 1},
     {"name": "Boss_Mono_wow_ff05a7e5.bin", "kits": 1},
     {"name": "Boss_Gato_wow_ff0cb3aa.bin", "kits": 1},
     {"name": "Boss_Bigfoot_wow_ff0583c2.bin", "kits": 1},
     {"name": "Boss_Aguila_wow_ff001c49.bin", "kits": 1},
-    {"name": "Base_Slide_wow_ff0f0844.bin", "kits": 1},
-    {"name": "Base_Shoot_wow_ff0f0856.bin", "kits": 1},
-    {"name": "Base_Jump_wow_ff0f084a.bin", "kits": 1},
-    {"name": "Base_Fly_wow_ff0f0850.bin", "kits": 1},
-    {"name": "2107_FGarden2_wow_ff05ad36.bin", "kits": 1},
-    {"name": "1811_Escape_wow_ff092bf4.bin", "kits": 1},
-    {"name": "1804_SND_wow_ff0edcc1.bin", "kits": 1},
-    {"name": "1804_Amphitheater_wow_ff0b085d.bin", "kits": 1},
-    {"name": "1802_FirstCorridor_wow_ff0b0806.bin", "kits": 1}
+    {"name": "Base_Slide_wow_ff0f0844.bin", "kits": 1}
   ]
 }
