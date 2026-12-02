@@ -51,7 +51,7 @@ ARGS = {
     "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
     "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
     "EncodePointer": 4, "DecodePointer": 4, "FreeEnvironmentStringsW": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
-    "DirectInput8Create": 20, "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
+    "GetLogicalDriveStringsA": 8, "GetSystemInfo": 4, "DirectInput8Create": 20, "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
@@ -377,6 +377,12 @@ def main(argv):
                 block = alloc(0x1000)
                 uc.mem_write(block, text)
                 ret_value = block
+            elif name == "GetLogicalDriveStringsA":
+                # one drive, C:\ (the length returned does not count the final terminator)
+                text = b"C:\\\0\0"
+                if arg(0) >= len(text):
+                    uc.mem_write(arg(1), text)
+                ret_value = 3
             elif name in ("DirectInput8Create", "DirectInput8Create@20"):
                 # not modelled yet: report failure (E_FAIL) and leave the interface pointer unset, as a missing device would
                 ret_value = 0x80004005
