@@ -1465,7 +1465,9 @@ jobs:
           archive, out = sys.argv[1], sys.argv[2]
           # the game's executables and DLLs, and the Microsoft runtime DLLs they import (translated the same way,
           # pinned by SHA-256 in the build config; they are not committed)
-          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe", "msvcr71.dll", "msvcp71.dll", "mfc71.dll"}
+          # TMNTGame.exe is extracted only to measure its structure (tools/measure_pe.py); protect.* is never extracted
+          wanted = {"tmnt.exe", "base.dll", "local.dll", "devicemapper.exe", "msvcr71.dll", "msvcp71.dll", "mfc71.dll",
+                    "tmntgame.exe"}
           z = zipfile.ZipFile(archive)
           os.makedirs(out, exist_ok=True)
           for name in sorted(wanted):
@@ -1476,6 +1478,13 @@ jobs:
                   shutil.copyfileobj(src, dst)
           print("extracted %d executables and DLLs" % len(wanted))
           PY
+      - name: Measure the structure of TMNTGame.exe (counts, names and hashes only; no bytes)
+        if: always()
+        run: |
+          set +e
+          python3 tools/measure_pe.py "$RUNNER_TEMP/game/TMNTGame.exe" --out docs/installed/tmnt_game_pe.json
+          echo "measure exit status: $?"
+          exit 0
       - name: Record the SHA-256 and size of each extracted file (no content)
         run: |
           set -eu
@@ -1525,6 +1534,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/installed/antistatic_translate.json docs/installed/antistatic_sites.txt docs/installed/antistatic_modules.txt
+          if [ -f docs/installed/tmnt_game_pe.json ]; then git add docs/installed/tmnt_game_pe.json; fi
           if [ -f docs/installed/antistatic_refs.txt ]; then git add docs/installed/antistatic_refs.txt; fi
           if ! git diff --cached --quiet; then
             git commit -m "Record the AntiStatic translation counts of the unpacked game modules (no generated code)"
