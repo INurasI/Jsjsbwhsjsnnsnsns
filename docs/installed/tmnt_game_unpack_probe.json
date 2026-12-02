@@ -1,14 +1,20 @@
 {
   "api_calls": {
     "CorExitProcess": 1,
+    "DeleteCriticalSection": 14,
     "ExitProcess": 1,
+    "FlsAlloc": 1,
+    "FlsFree": 1,
+    "FlsSetValue": 1,
     "GetModuleFileNameA": 1,
-    "GetModuleHandleA": 3,
-    "GetProcAddress": 225,
+    "GetModuleHandleA": 4,
+    "GetProcAddress": 229,
     "GetProcessWindowStation": 1,
+    "GetUserObjectInformationA": 1,
     "GetVersionExA": 1,
+    "HeapAlloc": 1,
     "HeapCreate": 1,
-    "InitializeCriticalSectionAndSpinCount": 1,
+    "InitializeCriticalSectionAndSpinCount": 14,
     "LoadLibraryA": 17,
     "MessageBoxA": 1,
     "VirtualProtect": 2
@@ -37,7 +43,7 @@
     "GetLastError": 1,
     "GetModuleHandleA": 2,
     "GetObjectA": 1,
-    "GetProcAddress": 11,
+    "GetProcAddress": 12,
     "GetStockObject": 1,
     "InitializeCriticalSection": 1,
     "LoadLibraryA": 115,
@@ -57,11 +63,11 @@
   },
   "api_pointers_by_region": {
     "image:.rsrc": 26,
-    "image:rr01": 746,
+    "image:rr01": 750,
     "image:rr02": 95,
-    "stack": 1
+    "stack": 2
   },
-  "api_pointers_distinct": 408,
+  "api_pointers_distinct": 412,
   "api_trace": [
     [
       "LoadLibraryA",
@@ -1252,6 +1258,154 @@
       "0x77ac59"
     ],
     [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "InitializeCriticalSectionAndSpinCount",
+      "0x77ac59"
+    ],
+    [
+      "GetModuleHandleA",
+      "0x7704f1"
+    ],
+    [
+      "GetProcAddress",
+      "0x770505",
+      "FlsAlloc"
+    ],
+    [
+      "GetProcAddress",
+      "0x770512",
+      "FlsGetValue"
+    ],
+    [
+      "GetProcAddress",
+      "0x77051f",
+      "FlsSetValue"
+    ],
+    [
+      "GetProcAddress",
+      "0x77052c",
+      "FlsFree"
+    ],
+    [
+      "FlsAlloc",
+      "0x77056d"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x77059a"
+    ],
+    [
+      "FlsFree",
+      "0x7702cd"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
+      "DeleteCriticalSection",
+      "0x770cf8"
+    ],
+    [
       "GetModuleFileNameA",
       "0x7741d3"
     ],
@@ -1290,6 +1444,10 @@
       "0x77957c"
     ],
     [
+      "GetUserObjectInformationA",
+      "0x779593"
+    ],
+    [
       "MessageBoxA",
       "0x7795e5"
     ],
@@ -1313,7 +1471,7 @@
   ],
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "8c6a74834b5b84d3084383aba091c3ca76064fc63f03ba19ac51553a42b41be2",
+  "dump_sha256": "2c7ddad9875aaa494d626ac770cc1e574785cc57106a7da435a3e315f76312d6",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1336,6 +1494,9 @@
       86,
       36
     ]
+  ],
+  "message_box_text_prefix": [
+    "Runtime Error!\n\nProgram:"
   ],
   "mnemonic_sample": 5000000,
   "mnemonic_sample_stopped_at": "0x59d24b9",
@@ -1363,9 +1524,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15760715,
+  "rr_section_nonzero_bytes": 15760781,
   "schema": 1,
-  "seconds": 67.2,
+  "seconds": 67.1,
   "sections": [
     {
       "name": "rr01",
@@ -1405,7 +1566,5 @@
     "mov"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {
-    "GetProcessWindowStation": 1
-  }
+  "unknown_apis": {}
 }
