@@ -922,6 +922,15 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - Образ дампа (90 025 984 байта, SHA-256 `17a7143e…8538d`) создаётся и удаляется в CI; в Git не попадает.
 - Не сделано: восстановление PE из дампа, поиск места записи таблицы адресов, перевод распакованного модуля. Это следующий шаг.
 
+### Continuation past the unpack section (CI `46821588421`, counts and names only)
+
+- Режим `--continue-after-rr`: после входа в `rr01` зонд продолжает работу до `ExitProcess`, адреса `eip 0`, бюджета или ошибки; 532 млн инструкций, 266 чанков, ошибок выполнения 0.
+- Модель API дополнена: `HeapCreate`, `GetVersionExA`, `GetModuleFileNameA`, `GetProcessWindowStation`, `GetUserObjectInformationA`, `Fls*`, `Tls*` (значения TRUE и индексы), `Encode/DecodePointer` (тождественная пара), `GetEnvironmentStrings(W)`, `GetCommandLineA`, `WideCharToMultiByte` (ASCII), число байт у декорированных имён `name@N`. Каждая недостающая модель давала ранний выход в сообщение CRT: `R6009` (окружение) и т.п.
+- Текст сообщения CRT (`Runtime Error!`, `R6009`) не содержит данных игры; в отчёт попадает только начало текста.
+- После старта CRT игровой код работает: `CreateMutexA` 17, `WaitForSingleObject` 51, `ReleaseMutex` 51, `VirtualAlloc` 9, `TlsAlloc`, `RaiseException` 1 (один раз).
+- Остановка: импорты по порядковым номерам `#12`, `#52`, `#57`, `#115` через `GetProcAddress` из DLL, загруженных во время работы (`LoadLibraryA` 16–17 раз). Их аргументы неизвестны, поэтому стек не восстанавливается и управление уходит на адрес 0.
+- Вывод: блокер — таблицы экспорта и число аргументов у DLL времени выполнения (порядковые импорты). Без них эмуляция дальше старта не идёт. Следующий шаг: смоделировать экспорты DLL, которые игра загружает по номеру (их имена видны в `api_trace`), или явно отметить их как «заглушка без аргументов».
+
 ## Methods compared for the port (checked against their own documents, not run on this game)
 
 | method | input it needs | targets | APIs in the documents | fit for this game |
