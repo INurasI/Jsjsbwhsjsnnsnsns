@@ -17,6 +17,7 @@ import argparse
 import collections
 import hashlib
 import json
+import re
 import struct
 import sys
 import time
@@ -24,7 +25,9 @@ import time
 import pefile
 from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_32, UC_PROT_ALL, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC, \
     UC_HOOK_CODE, UC_HOOK_MEM_READ_UNMAPPED, UC_HOOK_MEM_WRITE_UNMAPPED, UC_HOOK_MEM_FETCH_UNMAPPED
-from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_GDTR, UC_X86_REG_FS
+from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_GDTR, \
+    UC_X86_REG_FS, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_CS, \
+    UC_X86_REG_DS, UC_X86_REG_ES, UC_X86_REG_SS, UC_X86_REG_GS
 
 API_BASE = 0x7F000000
 API_SIZE = 0x00010000
@@ -211,6 +214,26 @@ def main(argv):
         faults.append({"access": access, "address": hex(address), "eip": hex(uc.reg_read(UC_X86_REG_EIP))})
         return False
 
+    def fault_context(uc):
+        """Registers, selectors and the faulting instruction's mnemonic (its numbers masked): for diagnosis only."""
+        regs = {n: hex(uc.reg_read(r)) for n, r in (("eax", UC_X86_REG_EAX), ("ecx", UC_X86_REG_ECX),
+                                                    ("edx", UC_X86_REG_EDX), ("ebx", UC_X86_REG_EBX),
+                                                    ("esp", UC_X86_REG_ESP), ("ebp", UC_X86_REG_EBP),
+                                                    ("esi", UC_X86_REG_ESI), ("edi", UC_X86_REG_EDI))}
+        sels = {n: hex(uc.reg_read(r)) for n, r in (("cs", UC_X86_REG_CS), ("ds", UC_X86_REG_DS),
+                                                    ("es", UC_X86_REG_ES), ("ss", UC_X86_REG_SS),
+                                                    ("fs", UC_X86_REG_FS), ("gs", UC_X86_REG_GS))}
+        eip = uc.reg_read(UC_X86_REG_EIP)
+        mnem = None
+        try:
+            from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+            code = bytes(uc.mem_read(eip, 16))
+            ins = next(Cs(CS_ARCH_X86, CS_MODE_32).disasm(code, eip))
+            mnem = ins.mnemonic + " " + re.sub(r"0x[0-9a-fA-F]+", "#", ins.op_str)
+        except Exception:
+            mnem = "not decoded"
+        return {"registers": regs, "selectors": sels, "instruction": mnem}
+
     mu.hook_add(UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED | UC_HOOK_MEM_FETCH_UNMAPPED, on_fault)
 
     mu.reg_write(UC_X86_REG_ESP, STACK_BASE + STACK_SIZE - 0x100)
@@ -232,6 +255,7 @@ def main(argv):
                 stop["reason"] = stop["reason"] or "fault"
                 stop["error"] = str(e)[:120]
                 stop["eip"] = hex(mu.reg_read(UC_X86_REG_EIP))
+                stop["context"] = fault_context(mu)
                 break
             eip = mu.reg_read(UC_X86_REG_EIP)
             executed += args.chunk
