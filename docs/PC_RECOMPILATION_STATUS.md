@@ -931,6 +931,15 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
 - Остановка: импорты по порядковым номерам `#12`, `#52`, `#57`, `#115` через `GetProcAddress` из DLL, загруженных во время работы (`LoadLibraryA` 16–17 раз). Их аргументы неизвестны, поэтому стек не восстанавливается и управление уходит на адрес 0.
 - Вывод: блокер — таблицы экспорта и число аргументов у DLL времени выполнения (порядковые импорты). Без них эмуляция дальше старта не идёт. Следующий шаг: смоделировать экспорты DLL, которые игра загружает по номеру (их имена видны в `api_trace`), или явно отметить их как «заглушка без аргументов».
 
+### Public export lists for the start that follows the unpacking (CI `46886160354`, counts and names only)
+
+- Источники публичных списков: `ws2_32` — номера и типы аргументов из `ws2_32.spec` (Wine, публичный файл; сам Wine не запускался); `binkw32.dll` — `binkw32.def` из репозитория `1dot13/source` (номера 1–85). Таблицы в `tools/ws2_32_exports.txt` и `tools/binkw32_exports.txt`.
+- Номера `binkw32.dll` не сверены с DLL, которая поставляется с игрой: два публичных списка расходятся почти по всем номерам, и ни один не покрывает номера выше 85. Для Bink пока заглушки не нужны: игра не вызвала Bink по номеру.
+- Порядковые импорты, которые раньше давали остановку (`#12`, `#52`, `#57`, `#115`), оказались из `ws2_32.dll` (Winsock). Теперь они модели: `WSAStartup`, `gethostname`, `gethostbyname` (только `localhost`, 127.0.0.1), `inet_ntoa`.
+- Дальше по порядку вызовов: `DirectInput8Create` → `E_FAIL` (не модель), `GetLogicalDriveStringsA` → один диск `C:\`, `GetFileAttributesA` → файла нет, реестр (`RegOpenKeyExA`, `RegQueryValueExA`) → ключа нет, `SetCurrentDirectoryA` → каталога нет, `CreateFileA` → `INVALID_HANDLE_VALUE`, `DeleteFileA` → отказ.
+- Текущая остановка: чтение по адресу 0x18 в `rr01` (`mov eax, [ecx+…]` при `ecx = 0`) после `HeapAlloc`; вызовы API на этот момент — 2581, распознанных имён 61, неизвестных 0. Причина не выяснена; проверить, почему `HeapAlloc` вернул 0.
+- Следующие блокеры для полного старта: модели DirectX (`Direct3DCreate9`, D3DX), DirectInput, DirectSound, файловой системы с данными игры, реестра установки. Без них эмуляция дальше начальной загрузки не идёт.
+
 ## Methods compared for the port (checked against their own documents, not run on this game)
 
 | method | input it needs | targets | APIs in the documents | fit for this game |
