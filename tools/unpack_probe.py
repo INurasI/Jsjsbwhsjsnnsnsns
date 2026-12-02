@@ -526,6 +526,16 @@ def main(argv):
                 stop["eip"] = hex(mu.reg_read(UC_X86_REG_EIP))
                 stop["context"] = fault_context(mu)
                 report["fault_tail"] = list(tail_ring)
+                # the stack words at the fault: return addresses and argument values (emulated addresses and small
+                # numbers only, no image bytes); the caller of the faulting function is among them
+                esp_now = mu.reg_read(UC_X86_REG_ESP)
+                words = []
+                for i in range(40):
+                    try:
+                        words.append(hex(struct.unpack("<I", bytes(mu.mem_read(esp_now + 4 * i, 4)))[0]))
+                    except UcError:
+                        words.append(None)
+                report["fault_stack_words"] = words
                 break
             eip = mu.reg_read(UC_X86_REG_EIP)
             executed += args.chunk
