@@ -47,7 +47,8 @@ ARGS = {
     "VirtualAlloc": 16, "VirtualFree": 12, "VirtualProtect": 16, "HeapAlloc": 12, "HeapFree": 12, "HeapCreate": 12,
     "GetProcessHeap": 0, "ExitProcess": 4, "GetLastError": 0, "SetLastError": 4, "GetCurrentProcess": 0,
     "GetCommandLineA": 0, "GetVersion": 0, "GetTickCount": 0, "IsDebuggerPresent": 0, "Sleep": 4,
-    "GetModuleFileNameA": 12, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
+    "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
+    "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
     "EnterCriticalSection": 4, "LeaveCriticalSection": 4, "DeleteCriticalSection": 4, "UnhandledExceptionFilter": 4,
@@ -220,6 +221,8 @@ def main(argv):
             # the lengths of the two strings, not their text
             lens = report.setdefault("message_box_lengths", [])
             lens.append([len(read_cstr(uc, arg(1)) or ""), len(read_cstr(uc, arg(2)) or "")])
+            # the first 24 characters of the text: the C runtime's own error code (R6xxx) if it has one
+            report.setdefault("message_box_text_prefix", []).append(read_cstr(uc, arg(1), 24))
         ret_value = 0
         try:
             if name in ("LoadLibraryA", "LoadLibraryW", "GetModuleHandleA", "GetModuleHandleW"):
@@ -252,6 +255,17 @@ def main(argv):
                 ret_value = max(len(path) - 1, 0)
             elif name == "GetActiveWindow" or name == "GetLastActivePopup":
                 ret_value = 0
+            elif name == "GetProcessWindowStation":
+                ret_value = HEAP_BASE + 0x800               # an interactive window station handle
+            elif name == "GetUserObjectInformationA":
+                # USEROBJECTFLAGS: dwFlags = WSF_VISIBLE (1); the needed length is 12
+                if arg(2):
+                    uc.mem_write(arg(2), struct.pack("<III", 1, 0, 0))
+                if arg(4):
+                    uc.mem_write(arg(4), struct.pack("<I", 12))
+                ret_value = 1
+            elif name == "InitializeCriticalSectionAndSpinCount":
+                ret_value = 1
             elif name == "MessageBoxA":
                 ret_value = 1                               # IDOK; the caller decides what follows
             elif name == "GetVersion":
