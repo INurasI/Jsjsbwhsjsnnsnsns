@@ -14,7 +14,7 @@
   "image_base": "0x400000",
   "instructions_executed_approx": 0,
   "schema": 1,
-  "seconds": 0.0,
+  "seconds": 0.1,
   "sections": [
     {
       "name": "rr01",
@@ -37,6 +37,27 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
+    "context": {
+      "instruction": "pushal ",
+      "registers": {
+        "eax": "0x0",
+        "ebp": "0x1fff00",
+        "ebx": "0x0",
+        "ecx": "0x0",
+        "edi": "0x0",
+        "edx": "0x0",
+        "esi": "0x0",
+        "esp": "0x1fff00"
+      },
+      "selectors": {
+        "cs": "0x0",
+        "ds": "0x0",
+        "es": "0x0",
+        "fs": "0x18",
+        "gs": "0x0",
+        "ss": "0x0"
+      }
+    },
     "eip": "0x59d23f0",
     "error": "Invalid memory write (UC_ERR_WRITE_UNMAPPED)",
     "reason": "fault"
