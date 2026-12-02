@@ -8,19 +8,19 @@
     "DirectInput8Create": 3,
     "EnterCriticalSection": 157,
     "FlsAlloc": 1,
-    "FlsGetValue": 73,
-    "FlsSetValue": 74,
+    "FlsGetValue": 75,
+    "FlsSetValue": 76,
     "FreeEnvironmentStringsW": 1,
     "GetACP": 1,
     "GetCommandLineA": 1,
     "GetCurrentDirectoryA": 3,
     "GetCurrentProcess": 1,
     "GetCurrentProcessId": 1,
-    "GetCurrentThreadId": 203,
+    "GetCurrentThreadId": 205,
     "GetEnvironmentStringsW": 1,
     "GetFileAttributesA": 1,
     "GetFileType": 3,
-    "GetLastError": 76,
+    "GetLastError": 79,
     "GetLogicalDriveStringsA": 1,
     "GetModuleFileNameA": 3,
     "GetModuleHandleA": 10,
@@ -31,7 +31,7 @@
     "GetSystemTimeAsFileTime": 2,
     "GetTickCount": 1,
     "GetVersionExA": 1,
-    "HeapAlloc": 82,
+    "HeapAlloc": 84,
     "HeapCreate": 1,
     "HeapFree": 123,
     "HeapReAlloc": 121,
@@ -41,13 +41,14 @@
     "IsProcessorFeaturePresent": 1,
     "LeaveCriticalSection": 157,
     "LoadLibraryA": 17,
+    "OutputDebugStringA": 1,
     "QueryPerformanceCounter": 1,
     "RaiseException": 1,
     "RegOpenKeyExA": 1,
     "ReleaseMutex": 338,
     "SetCurrentDirectoryA": 1,
     "SetHandleCount": 1,
-    "SetLastError": 73,
+    "SetLastError": 75,
     "SetUnhandledExceptionFilter": 2,
     "TlsAlloc": 1,
     "TlsGetValue": 128,
@@ -1028,62 +1029,6 @@
       "0x641349"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "TlsGetValue",
-      "0x6528d3"
-    ],
-    [
-      "GetCurrentThreadId",
-      "0x6528e3"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "TlsSetValue",
-      "0x65296e"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "TlsGetValue",
-      "0x6528d3"
-    ],
-    [
-      "GetCurrentThreadId",
-      "0x6528e3"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "TlsSetValue",
-      "0x65296e"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
       "TlsGetValue",
       "0x6528d3"
     ],
@@ -1428,8 +1373,64 @@
       "0x76be5c"
     ],
     [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
       "CreateFileA",
       "0x4200b4"
+    ],
+    [
+      "GetLastError",
+      "0x4200c1"
+    ],
+    [
+      "OutputDebugStringA",
+      "0x4200d7"
     ],
     [
       "GetSystemTimeAsFileTime",
@@ -1514,7 +1515,7 @@
   "rr_first_entry": "0x76b59f",
   "rr_section_nonzero_bytes": 15765181,
   "schema": 1,
-  "seconds": 46.2,
+  "seconds": 63.4,
   "sections": [
     {
       "name": "rr01",
@@ -1540,13 +1541,13 @@
     "context": {
       "instruction": "mov eax, dword ptr [ecx + #]",
       "registers": {
-        "eax": "0x2030f000",
+        "eax": "0x20311000",
         "ebp": "0xffffffff",
         "ebx": "0x0",
         "ecx": "0x0",
         "edi": "0x1",
-        "edx": "0x2030f000",
-        "esi": "0x2030e000",
+        "edx": "0x20311000",
+        "esi": "0x20310000",
         "esp": "0x1ffbc0"
       },
       "selectors": {
