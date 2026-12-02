@@ -1,48 +1,58 @@
 {
   "api_calls": {
-    "CreateMutexA": 19,
+    "CreateEventA": 4,
+    "CreateMutexA": 24,
+    "CreateThread": 1,
+    "DeleteFileA": 1,
     "DirectInput8Create": 3,
-    "EnterCriticalSection": 4,
+    "EnterCriticalSection": 40,
     "FlsAlloc": 1,
-    "FlsSetValue": 1,
+    "FlsGetValue": 70,
+    "FlsSetValue": 71,
     "FreeEnvironmentStringsW": 1,
     "GetACP": 1,
     "GetCommandLineA": 1,
+    "GetCurrentDirectoryA": 3,
+    "GetCurrentProcess": 1,
     "GetCurrentProcessId": 1,
-    "GetCurrentThreadId": 8,
+    "GetCurrentThreadId": 83,
     "GetEnvironmentStringsW": 1,
+    "GetFileAttributesA": 1,
     "GetFileType": 3,
+    "GetLastError": 71,
     "GetLogicalDriveStringsA": 1,
-    "GetModuleFileNameA": 1,
-    "GetModuleHandleA": 7,
-    "GetProcAddress": 224,
+    "GetModuleFileNameA": 2,
+    "GetModuleHandleA": 8,
+    "GetProcAddress": 232,
     "GetStartupInfoA": 1,
     "GetStdHandle": 3,
     "GetSystemInfo": 1,
     "GetSystemTimeAsFileTime": 1,
     "GetTickCount": 1,
     "GetVersionExA": 1,
-    "HeapAlloc": 7,
+    "HeapAlloc": 78,
     "HeapCreate": 1,
-    "HeapFree": 4,
-    "HeapReAlloc": 3,
-    "HeapSize": 3,
+    "HeapFree": 6,
+    "HeapReAlloc": 4,
+    "HeapSize": 4,
+    "InitializeCriticalSection": 1,
     "InitializeCriticalSectionAndSpinCount": 14,
     "IsProcessorFeaturePresent": 1,
-    "LeaveCriticalSection": 4,
-    "LoadLibraryA": 16,
+    "LeaveCriticalSection": 40,
+    "LoadLibraryA": 17,
     "QueryPerformanceCounter": 1,
     "RaiseException": 1,
-    "ReleaseMutex": 65,
+    "ReleaseMutex": 104,
     "SetHandleCount": 1,
-    "SetUnhandledExceptionFilter": 1,
+    "SetLastError": 70,
+    "SetUnhandledExceptionFilter": 2,
     "TlsAlloc": 1,
-    "TlsGetValue": 6,
-    "TlsSetValue": 6,
-    "VirtualAlloc": 10,
+    "TlsGetValue": 11,
+    "TlsSetValue": 11,
+    "VirtualAlloc": 11,
     "VirtualProtect": 2,
     "WSAStartup@8": 1,
-    "WaitForSingleObject": 65,
+    "WaitForSingleObject": 104,
     "WideCharToMultiByte": 2,
     "gethostbyname@4": 1,
     "gethostname@8": 1,
@@ -66,19 +76,19 @@
     "GetDC": 2,
     "GetDIBits": 2,
     "GetLastError": 1,
+    "GetModuleFileNameA": 2,
     "GetModuleHandleA": 2,
     "GetObjectA": 1,
     "GetProcAddress": 11,
     "GetStockObject": 1,
     "InitializeCriticalSection": 1,
-    "LoadLibraryA": 116,
+    "LoadLibraryA": 115,
     "Module32First": 1,
     "OpenProcessToken": 1,
     "RegCloseKey": 2,
     "RegOpenKeyExA": 1,
     "RegQueryValueExA": 1,
     "ResetEvent": 4,
-    "SetEvent": 1,
     "ShellExecuteA": 3,
     "TerminateProcess": 3,
     "VirtualProtect": 2,
@@ -92,11 +102,11 @@
   },
   "api_pointers_by_region": {
     "image:.rsrc": 26,
-    "image:rr01": 745,
+    "image:rr01": 754,
     "image:rr02": 95,
-    "stack": 2
+    "stack": 1
   },
-  "api_pointers_distinct": 411,
+  "api_pointers_distinct": 419,
   "api_trace": [
     [
       "LoadLibraryA",
@@ -851,532 +861,508 @@
   ],
   "api_trace_tail": [
     [
-      "ReleaseMutex",
-      "0x641349"
+      "HeapAlloc",
+      "0x778c33"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "CreateMutexA",
-      "0x64130f"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "CreateMutexA",
-      "0x64130f"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "TlsGetValue",
-      "0x6528d3"
+      "FlsSetValue",
+      "0x770329"
     ],
     [
       "GetCurrentThreadId",
-      "0x6528e3"
+      "0x770341"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "SetLastError",
+      "0x770358"
     ],
     [
-      "TlsSetValue",
-      "0x65296e"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "WSAStartup@8",
-      "0x64fb4f"
-    ],
-    [
-      "gethostname@8",
-      "0x655082"
-    ],
-    [
-      "gethostbyname@4",
-      "0x65508f"
-    ],
-    [
-      "inet_ntoa@4",
-      "0x654e8d"
-    ],
-    [
-      "GetModuleHandleA",
-      "0x6464d0"
-    ],
-    [
-      "DirectInput8Create",
-      "0x6464d6"
-    ],
-    [
-      "GetModuleHandleA",
-      "0x6462f9"
-    ],
-    [
-      "DirectInput8Create",
-      "0x6462ff"
-    ],
-    [
-      "GetModuleHandleA",
-      "0x63d866"
-    ],
-    [
-      "DirectInput8Create",
-      "0x63d86c"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "VirtualAlloc",
-      "0x649f1c"
+      "LeaveCriticalSection",
+      "0x770d19"
     ],
     [
       "ReleaseMutex",
       "0x641349"
     ],
     [
+      "WaitForSingleObject",
+      "0x64133b"
+    ],
+    [
       "ReleaseMutex",
       "0x641349"
     ],
     [
-      "TlsGetValue",
-      "0x6528d3"
+      "GetCurrentDirectoryA",
+      "0x651f4d"
+    ],
+    [
+      "WaitForSingleObject",
+      "0x64133b"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
     ],
     [
       "GetCurrentThreadId",
-      "0x6528e3"
+      "0x770341"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "SetLastError",
+      "0x770358"
     ],
     [
-      "TlsSetValue",
-      "0x65296e"
+      "EnterCriticalSection",
+      "0x770de9"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "GetLastError",
+      "0x7702f4"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "FlsGetValue",
+      "0x770302"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "HeapAlloc",
+      "0x778c33"
     ],
     [
-      "TlsGetValue",
-      "0x6528d3"
-    ],
-    [
-      "GetCurrentThreadId",
-      "0x6528e3"
-    ],
-    [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "TlsSetValue",
-      "0x65296e"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "TlsGetValue",
-      "0x6528d3"
+      "FlsSetValue",
+      "0x770329"
     ],
     [
       "GetCurrentThreadId",
-      "0x6528e3"
+      "0x770341"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "SetLastError",
+      "0x770358"
     ],
     [
-      "TlsSetValue",
-      "0x65296e"
+      "LeaveCriticalSection",
+      "0x770d19"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "GetLastError",
+      "0x7702f4"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "FlsGetValue",
+      "0x770302"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "HeapAlloc",
+      "0x778c33"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
-    ],
-    [
-      "ReleaseMutex",
-      "0x641349"
-    ],
-    [
-      "TlsGetValue",
-      "0x6528d3"
+      "FlsSetValue",
+      "0x770329"
     ],
     [
       "GetCurrentThreadId",
-      "0x6528e3"
+      "0x770341"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "SetLastError",
+      "0x770358"
     ],
     [
-      "TlsSetValue",
-      "0x65296e"
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
     ],
     [
       "ReleaseMutex",
       "0x641349"
     ],
     [
-      "TlsGetValue",
-      "0x6528d3"
-    ],
-    [
-      "GetCurrentThreadId",
-      "0x6528e3"
-    ],
-    [
       "WaitForSingleObject",
       "0x64133b"
     ],
     [
-      "TlsSetValue",
-      "0x65296e"
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "EnterCriticalSection",
+      "0x770de9"
+    ],
+    [
+      "GetLastError",
+      "0x7702f4"
+    ],
+    [
+      "FlsGetValue",
+      "0x770302"
+    ],
+    [
+      "HeapAlloc",
+      "0x778c33"
+    ],
+    [
+      "FlsSetValue",
+      "0x770329"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x770341"
+    ],
+    [
+      "SetLastError",
+      "0x770358"
+    ],
+    [
+      "LeaveCriticalSection",
+      "0x770d19"
+    ],
+    [
+      "ReleaseMutex",
+      "0x641349"
+    ],
+    [
+      "WaitForSingleObject",
+      "0x64133b"
     ],
     [
       "ReleaseMutex",
@@ -1411,49 +1397,73 @@
       "0x770d19"
     ],
     [
-      "CreateMutexA",
-      "0x64130f"
+      "GetCurrentProcess",
+      "0x502331"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "DeleteFileA",
+      "0x50235d"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "SetUnhandledExceptionFilter",
+      "0x50239c"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "InitializeCriticalSection",
+      "0x5023b6"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "LoadLibraryA",
+      "0x40100b"
     ],
     [
-      "WaitForSingleObject",
-      "0x64133b"
+      "GetProcAddress",
+      "0x401027"
     ],
     [
-      "ReleaseMutex",
-      "0x641349"
+      "GetProcAddress",
+      "0x401039"
     ],
     [
-      "CreateMutexA",
-      "0x64130f"
+      "GetProcAddress",
+      "0x40104c"
     ],
     [
-      "GetSystemInfo",
-      "0x643081"
+      "GetProcAddress",
+      "0x40105f"
     ],
     [
-      "GetLogicalDriveStringsA",
-      "0x642f0b"
+      "GetProcAddress",
+      "0x401071"
+    ],
+    [
+      "GetProcAddress",
+      "0x401084"
+    ],
+    [
+      "GetProcAddress",
+      "0x401097"
+    ],
+    [
+      "GetProcAddress",
+      "0x4010a9"
+    ],
+    [
+      "GetModuleHandleA",
+      "0x502415"
+    ],
+    [
+      "GetModuleFileNameA",
+      "0x50242b"
+    ],
+    [
+      "GetFileAttributesA",
+      "0x76a244"
     ]
   ],
-  "chunks": 266,
+  "chunks": 265,
   "dump_bytes": 90025984,
-  "dump_sha256": "5d64a4ed10fd82edf305a5631569388b6ee96dadbc0a74d277bf0d6ce917d8cc",
+  "dump_sha256": "7365859a54d2d6728f19280a15dd99b5f0f6cd929c8386bf146f7024863c807f",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1461,16 +1471,12 @@
     [
       "0x59d2000",
       265
-    ],
-    [
-      "0x0",
-      1
     ]
   ],
   "iat_slots_rewritten": 0,
   "image_base": "0x400000",
   "imports_filled": 19,
-  "instructions_executed_approx": 532000000,
+  "instructions_executed_approx": 530000000,
   "mnemonic_sample": 5000000,
   "mnemonic_sample_stopped_at": "0x59d24b9",
   "mnemonics_first_instructions": {
@@ -1497,9 +1503,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15762272,
+  "rr_section_nonzero_bytes": 15762747,
   "schema": 1,
-  "seconds": 42.0,
+  "seconds": 35.5,
   "sections": [
     {
       "name": "rr01",
@@ -1522,14 +1528,47 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "eip": "0x0",
-    "reason": "eip_outside_image"
+    "context": {
+      "instruction": "inc ebx",
+      "registers": {
+        "eax": "0x0",
+        "ebp": "0x1ffefc",
+        "ebx": "0x0",
+        "ecx": "0x1ffcc4",
+        "edi": "0x8245a0",
+        "edx": "0x1ffcc5",
+        "esi": "0x800020",
+        "esp": "0x1ffcb4"
+      },
+      "selectors": {
+        "cs": "0x8",
+        "ds": "0x10",
+        "es": "0x10",
+        "fs": "0x18",
+        "gs": "0x10",
+        "ss": "0x10"
+      }
+    },
+    "eip": "0x1ffcc4",
+    "error": "Fetch from non-executable memory (UC_ERR_FETCH_PROT)",
+    "reason": "fault"
   },
   "stop_mnemonics": [
-    "error:UcError"
+    "inc",
+    "cmp",
+    "dec",
+    "inc",
+    "pop",
+    "inc",
+    "inc",
+    "dec",
+    "inc",
+    "jo",
+    "bound",
+    "std"
   ],
   "tool": "unpack_probe",
   "unknown_apis": {
-    "GetLogicalDriveStringsA": 1
+    "GetFileAttributesA": 1
   }
 }
