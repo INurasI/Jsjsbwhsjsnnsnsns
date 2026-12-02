@@ -88,46 +88,46 @@
       }
     },
     {
-      "bad_runs": 1,
+      "bad_runs": 42,
       "build": "tmnt_core",
       "compile": {
-        "compiled": 19,
+        "compiled": 59,
         "error_categories": {},
         "failed": 0,
-        "files": 19
+        "files": 59
       },
       "discovery": {
-        "errors": 130,
-        "functions": 8241,
-        "instructions": 142536
+        "errors": 183,
+        "functions": 22442,
+        "instructions": 536624
       },
       "error_categories": {
         "unexpected instruction pop es": 20
       },
       "error_lines": 20,
       "exceptions": {
-        "cxx_tables": 527,
-        "seh_tables": 3
+        "cxx_tables": 1638,
+        "seh_tables": 4
       },
       "exit_status": 0,
       "generated": {
-        "files": 16,
-        "functions": 8241,
-        "lines": 454505,
-        "warnings": 130
+        "files": 56,
+        "functions": 22442,
+        "lines": 1663485,
+        "warnings": 318
       },
       "imports": {
-        "between_modules": 3,
-        "calls_direct": 2,
-        "distinct": 685,
-        "from_runtime": 816
+        "between_modules": 773,
+        "calls_direct": 757,
+        "distinct": 593,
+        "from_runtime": 869
       },
-      "no_code_entries": 0,
+      "no_code_entries": 2,
       "rejected": {
-        "lines": 9
+        "lines": 2073
       },
       "runtime_coverage": {
-        "by_name_in_runtime": 190,
+        "by_name_in_runtime": 545,
         "dlls": {
           "ADVAPI32": {
             "by_name_in_runtime": 3,
@@ -146,24 +146,12 @@
             "imports": 13
           },
           "GDI32": {
-            "by_name_in_runtime": 17,
-            "imports": 20
+            "by_name_in_runtime": 96,
+            "imports": 115
           },
           "KERNEL32": {
-            "by_name_in_runtime": 99,
-            "imports": 105
-          },
-          "MFC71": {
-            "by_name_in_runtime": 0,
-            "imports": 289
-          },
-          "MSVCP71": {
-            "by_name_in_runtime": 0,
-            "imports": 129
-          },
-          "MSVCR71": {
-            "by_name_in_runtime": 20,
-            "imports": 65
+            "by_name_in_runtime": 233,
+            "imports": 239
           },
           "OLEAUT32": {
             "by_name_in_runtime": 0,
@@ -174,25 +162,43 @@
             "imports": 2
           },
           "SHLWAPI": {
-            "by_name_in_runtime": 0,
-            "imports": 1
+            "by_name_in_runtime": 6,
+            "imports": 7
           },
           "USER32": {
-            "by_name_in_runtime": 49,
-            "imports": 52
+            "by_name_in_runtime": 205,
+            "imports": 208
           }
         },
-        "imports": 685,
-        "not_in_runtime": 205,
-        "ordinal": 290
+        "imports": 593,
+        "not_in_runtime": 47,
+        "ordinal": 1
       },
       "warnings": {
         "by_category": {
+          "#: # arpl word ptr [esp + ebp*# + #], sp: instruction": 1,
+          "#: # bound ebp, qword ptr [ebp + #]: instruction": 1,
+          "#: # bound ebp, qword ptr gs:[ebx + #]: instruction": 1,
+          "#: # bound esi, qword ptr [eax + #]: instruction": 1,
+          "#: # in al, dx: instruction": 4,
+          "#: # in ax, dx: instruction": 1,
+          "#: # in eax, dx: instruction": 1,
+          "#: # insd dword ptr es:[edi], dx: instruction": 6,
+          "#: # int #: instruction": 16,
+          "#: # les eax, ptr [ecx]: instruction": 1,
+          "#: # mov gs, word ptr [ebp + eax + #]: register gs": 2,
+          "#: # out dx, al: instruction": 2,
+          "#: # outsb dx, byte ptr [esi]: instruction": 2,
           "#: # pop es: register es": 128,
-          "#: # push es: register es": 2
+          "#: # push es: register es": 2,
+          "#: # push ss: register ss": 1,
+          "#: exception handler goes on at #: not translated": 141,
+          "#: no code at the entry": 2,
+          "#: successor # of # not in function": 1,
+          "#: successor a#e of # not in function": 1
         },
-        "categories": 2,
-        "lines": 130
+        "categories": 23,
+        "lines": 318
       }
     }
   ],
