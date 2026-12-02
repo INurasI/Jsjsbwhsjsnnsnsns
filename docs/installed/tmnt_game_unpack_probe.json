@@ -1,34 +1,49 @@
 {
   "api_calls": {
-    "CorExitProcess": 1,
-    "EnterCriticalSection": 2,
-    "ExitProcess": 1,
+    "#115": 1,
+    "#12": 1,
+    "#52": 1,
+    "#57": 1,
+    "CreateMutexA": 17,
+    "EnterCriticalSection": 3,
     "FlsAlloc": 1,
     "FlsSetValue": 1,
     "FreeEnvironmentStringsW": 1,
     "GetACP": 1,
     "GetCommandLineA": 1,
-    "GetCurrentThreadId": 1,
+    "GetCurrentProcessId": 1,
+    "GetCurrentThreadId": 3,
     "GetEnvironmentStringsW": 1,
     "GetFileType": 3,
-    "GetModuleFileNameA": 2,
+    "GetModuleFileNameA": 1,
     "GetModuleHandleA": 4,
-    "GetProcAddress": 229,
-    "GetProcessWindowStation": 1,
+    "GetProcAddress": 224,
     "GetStartupInfoA": 1,
     "GetStdHandle": 3,
-    "GetUserObjectInformationA": 1,
+    "GetSystemTimeAsFileTime": 1,
+    "GetTickCount": 1,
     "GetVersionExA": 1,
-    "HeapAlloc": 3,
+    "HeapAlloc": 7,
     "HeapCreate": 1,
+    "HeapFree": 3,
+    "HeapReAlloc": 2,
+    "HeapSize": 2,
     "InitializeCriticalSectionAndSpinCount": 14,
-    "LeaveCriticalSection": 1,
-    "LoadLibraryA": 17,
-    "MessageBoxA": 1,
+    "IsProcessorFeaturePresent": 1,
+    "LeaveCriticalSection": 3,
+    "LoadLibraryA": 16,
+    "QueryPerformanceCounter": 1,
+    "RaiseException": 1,
+    "ReleaseMutex": 51,
     "SetHandleCount": 1,
     "SetUnhandledExceptionFilter": 1,
+    "TlsAlloc": 1,
+    "TlsGetValue": 1,
+    "TlsSetValue": 1,
+    "VirtualAlloc": 9,
     "VirtualProtect": 2,
-    "WideCharToMultiByte": 1
+    "WaitForSingleObject": 51,
+    "WideCharToMultiByte": 2
   },
   "api_pointers_by_name": {
     "#11": 3,
@@ -52,19 +67,19 @@
     "GetDC": 2,
     "GetDIBits": 2,
     "GetLastError": 1,
-    "GetModuleHandleA": 3,
+    "GetModuleHandleA": 2,
     "GetObjectA": 1,
     "GetProcAddress": 11,
     "GetStockObject": 1,
     "InitializeCriticalSection": 1,
     "LoadLibraryA": 115,
-    "MessageBoxA": 2,
     "Module32First": 1,
     "OpenProcessToken": 1,
     "RegCloseKey": 2,
     "RegOpenKeyExA": 1,
     "RegQueryValueExA": 1,
     "ResetEvent": 4,
+    "SetEvent": 1,
     "ShellExecuteA": 3,
     "TerminateProcess": 3,
     "VirtualProtect": 2,
@@ -74,11 +89,11 @@
   },
   "api_pointers_by_region": {
     "image:.rsrc": 26,
-    "image:rr01": 750,
+    "image:rr01": 745,
     "image:rr02": 95,
-    "stack": 2
+    "stack": 1
   },
-  "api_pointers_distinct": 412,
+  "api_pointers_distinct": 408,
   "api_trace": [
     [
       "LoadLibraryA",
@@ -1409,6 +1424,14 @@
       "0x77481a"
     ],
     [
+      "HeapAlloc",
+      "0x76d0d8"
+    ],
+    [
+      "WideCharToMultiByte",
+      "0x77483c"
+    ],
+    [
       "FreeEnvironmentStringsW",
       "0x774859"
     ],
@@ -1433,80 +1456,74 @@
       "0x76d0d8"
     ],
     [
-      "GetModuleFileNameA",
-      "0x7741d3"
+      "HeapAlloc",
+      "0x76d0d8"
     ],
     [
-      "LoadLibraryA",
-      "0x77950f",
-      "user32.dll"
+      "HeapFree",
+      "0x76d193"
     ],
     [
-      "GetProcAddress",
-      "0x779527",
-      "MessageBoxA"
-    ],
-    [
-      "GetProcAddress",
-      "0x779538",
-      "GetActiveWindow"
+      "GetModuleHandleA",
+      "0x770ad8"
     ],
     [
       "GetProcAddress",
-      "0x779545",
-      "GetLastActivePopup"
+      "0x770ae8",
+      "IsProcessorFeaturePresent"
     ],
     [
-      "GetProcAddress",
-      "0x77955b",
-      "GetUserObjectInformationA"
+      "IsProcessorFeaturePresent",
+      "0x770af0"
     ],
     [
-      "GetProcAddress",
-      "0x77956c",
-      "GetProcessWindowStation"
+      "HeapAlloc",
+      "0x76d0d8"
     ],
     [
-      "GetProcessWindowStation",
-      "0x77957c"
+      "HeapAlloc",
+      "0x778c33"
     ],
     [
-      "GetUserObjectInformationA",
-      "0x779593"
-    ],
-    [
-      "MessageBoxA",
-      "0x7795e5"
+      "SetUnhandledExceptionFilter",
+      "0x770b4f"
     ],
     [
       "EnterCriticalSection",
       "0x770de9"
     ],
     [
-      "SetUnhandledExceptionFilter",
-      "0x770b63"
+      "HeapSize",
+      "0x771085"
     ],
     [
-      "GetModuleHandleA",
-      "0x76b8ac"
+      "HeapFree",
+      "0x76d193"
     ],
     [
-      "GetProcAddress",
-      "0x76b8bc",
-      "CorExitProcess"
+      "HeapReAlloc",
+      "0x771006"
     ],
     [
-      "CorExitProcess",
-      "0x76b8c6"
+      "LeaveCriticalSection",
+      "0x770d19"
     ],
     [
-      "ExitProcess",
-      "0x76b8d0"
+      "GetSystemTimeAsFileTime",
+      "0x76e3e0"
+    ],
+    [
+      "GetCurrentProcessId",
+      "0x76e3ec"
+    ],
+    [
+      "GetCurrentThreadId",
+      "0x76e3f4"
     ]
   ],
   "chunks": 266,
   "dump_bytes": 90025984,
-  "dump_sha256": "3dd29ee860b9f9db7cf25e025d94d379f26962aa6b2312c55138b7385df2defc",
+  "dump_sha256": "d85cf466c567f406328ae2b7f5212c45c358b268350fcf7cc0b28c2fea90e2dc",
   "entry": "0x59d23f0",
   "fault_count": 0,
   "faults": [],
@@ -1516,7 +1533,7 @@
       265
     ],
     [
-      "0x7f000000",
+      "0x0",
       1
     ]
   ],
@@ -1524,15 +1541,6 @@
   "image_base": "0x400000",
   "imports_filled": 19,
   "instructions_executed_approx": 532000000,
-  "message_box_lengths": [
-    [
-      86,
-      36
-    ]
-  ],
-  "message_box_text_prefix": [
-    "Runtime Error!\n\nProgram: C:\\GAME\\GAME.EXE\n\nR6009\r\n- not enough space for environment\r\n"
-  ],
   "mnemonic_sample": 5000000,
   "mnemonic_sample_stopped_at": "0x59d24b9",
   "mnemonics_first_instructions": {
@@ -1559,9 +1567,9 @@
     "xor": 120378
   },
   "rr_first_entry": "0x76b59f",
-  "rr_section_nonzero_bytes": 15760809,
+  "rr_section_nonzero_bytes": 15761692,
   "schema": 1,
-  "seconds": 49.0,
+  "seconds": 69.2,
   "sections": [
     {
       "name": "rr01",
@@ -1584,22 +1592,17 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "reason": "ExitProcess"
+    "eip": "0x0",
+    "reason": "eip_outside_image"
   },
   "stop_mnemonics": [
-    "push",
-    "push",
-    "call",
-    "mov",
-    "mov",
-    "call",
-    "mov",
-    "mov",
-    "mov",
-    "push",
-    "call",
-    "mov"
+    "error:UcError"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {}
+  "unknown_apis": {
+    "#115": 1,
+    "#12": 1,
+    "#52": 1,
+    "#57": 1
+  }
 }
