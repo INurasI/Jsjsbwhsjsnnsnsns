@@ -1050,3 +1050,19 @@ runtime-decrypted executables (GUIDE), so the method cannot take this file as it
 - The emulation runs in CI only (`tools/unpack_probe.py`). It writes counts, API names and addresses to
   `docs/installed/tmnt_game_unpack_probe.json`. The unpacked image is kept in the job's temporary folder and removed; it
   is never committed or published.
+
+### Emulated unpacking of TMNTGame.exe: where it stops (CI, counts and names only)
+
+Tool: `tools/unpack_probe.py` (Unicorn, x86-32). It models the thread environment the start-up code reads: `fs:` through a
+GDT entry, a TEB with the exception list, stack limits and the PEB, and flat code and data segments. Windows calls are
+stubs with a bump allocator.
+
+- The start-up runs about 530 million instructions in one place (the entry page in section `rr02`). The first 5 million, by
+  mnemonic: `add` 1.15 M, `mov` 0.65 M, `jne` 0.65 M, `adc` 0.46 M, `inc` 0.25 M, `jae` 0.22 M, `sub` 0.24 M, `jb` 0.32 M,
+  `xor` 0.12 M, `shl`/`sar` 0.05 M each. No `cpuid`, `rdtsc`, `in`/`out`, or interrupt. No Windows call was made in this run.
+- The loop then runs into an invalid write pointer (`add [eax], al` with `eax` about 0x3FD8735E, far outside the image) while
+  `esi` is at the start of the unpack section. The state of the decoder does not match what the packer expects.
+- Not yet known: the cause. Candidates: the packer reads a value the emulator does not supply (a Windows call that returns
+  nothing here, or the file's own data), or an instruction behaves differently in the emulator. The next check is to
+  compare the decoder's output with the packer's own checks, which needs a longer trace. Each step costs one CI run.
+- Consequence: the image is not yet recovered. Continuing this way may reveal more protection layers.
