@@ -210,7 +210,11 @@ def main(argv):
         arg = lambda i: struct.unpack("<I", uc.mem_read(esp + 4 + 4 * i, 4))[0]
         trace = report.setdefault("api_trace", [])
         if len(trace) < 300:
-            trace.append([name, hex(ret)])          # names and return addresses only, in call order
+            # names and return addresses only, in call order; for module and procedure lookups, the name argument
+            arg_name = None
+            if name in ("LoadLibraryA", "GetProcAddress") and arg(1 if name == "GetProcAddress" else 0) > 0xFFFF:
+                arg_name = read_cstr(uc, arg(1 if name == "GetProcAddress" else 0), 64)
+            trace.append([name, hex(ret)] + ([arg_name] if arg_name is not None else []))
         if name == "MessageBoxA":
             # the lengths of the two strings, not their text
             lens = report.setdefault("message_box_lengths", [])
