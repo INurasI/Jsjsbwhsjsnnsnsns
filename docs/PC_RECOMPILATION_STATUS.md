@@ -997,3 +997,34 @@ Read from its `ca8f2f7` (version 0.3-dev). Facts only; no game data was download
   Their SHA-256 and size are recorded in `docs/installed/antistatic_modules.txt` (no content). The next step is to pin
   them in the build config and translate them with the game, as the example does with its runtime.
 - Not taken: the wrapper removal (conflicts with the rules), committed generated C, and images in the APK.
+
+### Core set with the Microsoft runtime DLLs (CI `46795421299`, counts only)
+
+Modules in `tmnt_core`: TMNT.exe, base.dll, local.dll, and now MFC71.dll, msvcp71.dll, msvcr71.dll (pinned by SHA-256;
+`docs/installed/antistatic_modules.txt`).
+
+| measure | before (3 modules) | now (6 modules) |
+|---|---|---|
+| functions | 8241 | 22442 |
+| C files compiled (gcc -c, no link) | 19 of 19 | 59 of 59 |
+| runtime imports (distinct) | 685 | 593 |
+| imports between modules | 3 | 773 |
+| imports found by name in the toolkit's runtime (upper bound) | 190 | 545 |
+| imports not found by name | 205 | 47 |
+| undecodable runs (sites) | 1 | 42 |
+| warnings (the translator stops the function if it runs) | 130 | 318 |
+
+What the warnings are:
+- 141 `exception handler goes on at ...: not translated`. The C++ exception funclets whose continuation the translator
+  does not handle. This is the largest translator gap in this set. The toolkit's GUIDE calls the same message a
+  translator limitation to fix in `codegen.py` with a self-test case.
+- 128 `pop es`, 2 `push es`, 2 `push ss`/`mov gs`-style register warnings: the `base.dll` data run (see above), and data
+  inside `MFC71.dll`/`msvcr71.dll`.
+- 16 `int 6` runs in msvcr71.dll, and port-I/O forms (`in`, `out`, `insd`, `outsb`) and `arpl`, `bound`, `les`: these are
+  not valid in user-mode code. They are data decoded as code (for example, constants or tables in the code section).
+  They need the same classification as the base.dll run: find the function that reaches them. Not done.
+- 47 imports still have no name in the toolkit's runtime (DETECTIONAPI 13, GDI32 19, KERNEL32 6, USER32 3, others).
+
+Status: the pipeline now covers the game's executables and the Microsoft runtime it imports, and the C compiles. It does
+not yet link, and it has not run. The remaining blockers are unchanged in kind: the translator's exception-funclet gap
+(141), the data-in-code runs (42), the runtime names (47), and the packed `TMNTGame.exe`, which is out of scope.
