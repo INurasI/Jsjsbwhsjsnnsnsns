@@ -38,12 +38,12 @@
     "TlsSetValue": 1,
     "VirtualAlloc": 9,
     "VirtualProtect": 2,
+    "WSAStartup@8": 1,
     "WaitForSingleObject": 51,
     "WideCharToMultiByte": 2,
-    "ws2_32.dll:#115": 1,
-    "ws2_32.dll:#12": 1,
-    "ws2_32.dll:#52": 1,
-    "ws2_32.dll:#57": 1
+    "gethostbyname@4": 1,
+    "gethostname@8": 1,
+    "inet_ntoa@4": 1
   },
   "api_pointers_by_name": {
     "CoInitialize": 2,
@@ -83,8 +83,8 @@
     "_BinkOpen@8": 3,
     "dsound.dll:#11": 2,
     "eax.dll:#6": 2,
+    "gethostbyaddr@12": 2,
     "waveOutGetDevCapsA": 2,
-    "ws2_32.dll:#51": 2,
     "xinput1_3.dll:#2": 2
   },
   "api_pointers_by_region": {
@@ -1432,42 +1432,44 @@
       "0x641349"
     ],
     [
-      "ws2_32.dll:#115",
+      "WSAStartup@8",
       "0x64fb4f"
     ],
     [
-      "ws2_32.dll:#57",
+      "gethostname@8",
       "0x655082"
     ],
     [
-      "ws2_32.dll:#52",
+      "gethostbyname@4",
       "0x65508f"
     ],
     [
-      "ws2_32.dll:#12",
+      "inet_ntoa@4",
       "0x654e8d"
     ]
   ],
-  "chunks": 266,
+  "chunks": 265,
   "dump_bytes": 90025984,
   "dump_sha256": "932afaf491016b3e0ae5a3e4ca523996f4425881939259f88679b427fe800b60",
   "entry": "0x59d23f0",
-  "fault_count": 0,
-  "faults": [],
+  "fault_count": 1,
+  "faults": [
+    {
+      "access": 19,
+      "address": "0x0",
+      "eip": "0x4b45cf"
+    }
+  ],
   "hot_pages_top": [
     [
       "0x59d2000",
       265
-    ],
-    [
-      "0x0",
-      1
     ]
   ],
   "iat_slots_rewritten": 0,
   "image_base": "0x400000",
   "imports_filled": 19,
-  "instructions_executed_approx": 532000000,
+  "instructions_executed_approx": 530000000,
   "mnemonic_sample": 5000000,
   "mnemonic_sample_stopped_at": "0x59d24b9",
   "mnemonics_first_instructions": {
@@ -1496,7 +1498,7 @@
   "rr_first_entry": "0x76b59f",
   "rr_section_nonzero_bytes": 15761693,
   "schema": 1,
-  "seconds": 69.0,
+  "seconds": 62.7,
   "sections": [
     {
       "name": "rr01",
@@ -1519,17 +1521,45 @@
   ],
   "size_of_image": "0x55db000",
   "stop": {
-    "eip": "0x0",
-    "reason": "eip_outside_image"
+    "context": {
+      "instruction": "mov dl, byte ptr [ecx]",
+      "registers": {
+        "eax": "0x10",
+        "ebp": "0x0",
+        "ebx": "0x0",
+        "ecx": "0x0",
+        "edi": "0xf",
+        "edx": "0xf",
+        "esi": "0x1501f60",
+        "esp": "0x1ffa88"
+      },
+      "selectors": {
+        "cs": "0x8",
+        "ds": "0x10",
+        "es": "0x10",
+        "fs": "0x18",
+        "gs": "0x10",
+        "ss": "0x10"
+      }
+    },
+    "eip": "0x4b45cf",
+    "error": "Invalid memory read (UC_ERR_READ_UNMAPPED)",
+    "reason": "fault"
   },
   "stop_mnemonics": [
-    "error:UcError"
+    "mov",
+    "test",
+    "mov",
+    "lea",
+    "je",
+    "lea",
+    "test",
+    "je",
+    "mov",
+    "mov",
+    "inc",
+    "inc"
   ],
   "tool": "unpack_probe",
-  "unknown_apis": {
-    "ws2_32.dll:#115": 1,
-    "ws2_32.dll:#12": 1,
-    "ws2_32.dll:#52": 1,
-    "ws2_32.dll:#57": 1
-  }
+  "unknown_apis": {}
 }
