@@ -1,0 +1,36 @@
+{
+  "api_calls": {},
+  "entry": "0x59d23f0",
+  "fault_count": 0,
+  "faults": [],
+  "image_base": "0x400000",
+  "instructions_executed_approx": 300000000,
+  "schema": 1,
+  "seconds": 4.3,
+  "sections": [
+    {
+      "name": "rr01",
+      "raw_size": 0,
+      "va": "0x1000",
+      "virtual_size": 82751488
+    },
+    {
+      "name": "rr02",
+      "raw_size": 7235072,
+      "va": "0x4eec000",
+      "virtual_size": 7237632
+    },
+    {
+      "name": ".rsrc",
+      "raw_size": 30208,
+      "va": "0x55d3000",
+      "virtual_size": 32768
+    }
+  ],
+  "size_of_image": "0x55db000",
+  "stop": {
+    "reason": "budget"
+  },
+  "tool": "unpack_probe",
+  "unknown_apis": {}
+}
