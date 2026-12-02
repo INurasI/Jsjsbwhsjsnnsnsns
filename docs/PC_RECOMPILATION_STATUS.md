@@ -911,6 +911,17 @@ mnemonics; no bytes). Both come from CI run `46720226576` (`[antistatic-translat
   apply here: the preceding instruction is not a call. The next step is to find out which code reaches the run
   (a jump, a pointer, or a fall-through), and only then to change the build config.
 
+## Emulated unpacking of TMNTGame.exe (CI `46812042035`, counts and mnemonics only)
+
+- Коммиты `217c290` (плоские сегменты, заполнение IAT, таблица аргументов stdcall) и `5261a79` (счётчики). CI success.
+- Зонд доходит до секции `rr01` (нулевой размер в файле, заполняется рантайм-декодером): остановка `entered_unpack_section` на `0x76b59f`, 266 чанков, 42,7 с, 0 ошибок выполнения.
+- Вызовы API: `GetProcAddress` 218, `LoadLibraryA` 16, `VirtualProtect` 2; неизвестных имён 0. Распаковщик сам разрешает импорты по имени.
+- Слоты IAT, переписанные распаковщиком: 0 из 19 заполненных. Значит, таблица адресов распаковщика лежит в другом месте, а не в IAT. Гипотеза «ключ строится из адресов IAT» в этом виде не подтверждается.
+- В `rr01` на момент остановки 15 760 809 ненулевых байт из примерно 82,7 млн (около 19%).
+- Первые мнемоники в точке остановки: push, push, call, mov, mov, call, mov, mov, mov, push, call, mov.
+- Образ дампа (90 025 984 байта, SHA-256 `17a7143e…8538d`) создаётся и удаляется в CI; в Git не попадает.
+- Не сделано: восстановление PE из дампа, поиск места записи таблицы адресов, перевод распакованного модуля. Это следующий шаг.
+
 ## Methods compared for the port (checked against their own documents, not run on this game)
 
 | method | input it needs | targets | APIs in the documents | fit for this game |
