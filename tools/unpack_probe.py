@@ -51,6 +51,7 @@ ARGS = {
     "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
     "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
     "EncodePointer": 4, "DecodePointer": 4, "FreeEnvironmentStringsW": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
+    "SetLastError": 4, "GetLastError": 0, "DeleteFileA": 4, "DeleteFileW": 4, "CreateFileW": 28,
     "RegOpenKeyExA": 20, "RegQueryValueExA": 24, "RegCloseKey": 4, "SetCurrentDirectoryA": 4,
     "GetFileAttributesA": 4, "GetLogicalDriveStringsA": 8, "GetSystemInfo": 4, "DirectInput8Create": 20, "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
@@ -215,6 +216,7 @@ def main(argv):
     heap_next = [HEAP_BASE + 0x1000]
     module_names = {}                      # module handle -> lower-case file name, for the modules the image loads
     fls_next = [0]
+    last_error = [0]                       # the value GetLastError returns
     module_next = [MODULE_BASE]
     proc_handles = {}
 
@@ -390,6 +392,16 @@ def main(argv):
                 ret_value = 0                               # ERROR_SUCCESS
             elif name == "SetCurrentDirectoryA":
                 ret_value = 0                               # the directory does not exist on the emulated device
+            elif name == "GetLastError":
+                ret_value = last_error[0]
+            elif name == "SetLastError":
+                last_error[0] = arg(0)
+            elif name in ("CreateFileA", "CreateFileW"):
+                last_error[0] = 2                           # ERROR_FILE_NOT_FOUND: no game files on the emulated device
+                ret_value = 0xFFFFFFFF                      # INVALID_HANDLE_VALUE
+            elif name in ("DeleteFileA", "DeleteFileW"):
+                last_error[0] = 2
+                ret_value = 0
             elif name == "GetFileAttributesA":
                 ret_value = 0xFFFFFFFF                      # INVALID_FILE_ATTRIBUTES: the emulated device has no game files
             elif name in ("DirectInput8Create", "DirectInput8Create@20"):
