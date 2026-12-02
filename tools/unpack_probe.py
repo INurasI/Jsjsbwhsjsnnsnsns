@@ -49,7 +49,7 @@ ARGS = {
     "GetCommandLineA": 0, "GetVersion": 0, "GetTickCount": 0, "IsDebuggerPresent": 0, "Sleep": 4,
     "GetModuleFileNameA": 12, "GetProcessWindowStation": 0, "GetUserObjectInformationA": 20,
     "InitializeCriticalSectionAndSpinCount": 8, "GetActiveWindow": 0, "GetLastActivePopup": 4, "MessageBoxA": 16, "GetVersionExA": 4,
-    "EncodePointer": 4, "DecodePointer": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
+    "EncodePointer": 4, "DecodePointer": 4, "FreeEnvironmentStringsW": 4, "FlsAlloc": 4, "FlsSetValue": 8, "FlsGetValue": 4, "FlsFree": 4,
     "GetEnvironmentStrings": 0, "GetEnvironmentStringsW": 0, "FreeEnvironmentStringsA": 4,
     "TlsAlloc": 0, "TlsGetValue": 4, "TlsSetValue": 8, "GetStartupInfoA": 4,
     "GetSystemInfo": 4, "GetCurrentThreadId": 0, "GetCurrentProcessId": 0, "InitializeCriticalSection": 4,
@@ -292,6 +292,26 @@ def main(argv):
                 block = alloc(0x1000)
                 uc.mem_write(block, line)
                 ret_value = block
+            elif name == "WideCharToMultiByte":
+                # ASCII-compatible conversion: a count of -1 means up to and including the terminator
+                src, cch, dst, cb = arg(2), struct.unpack("<i", struct.pack("<I", arg(3)))[0], arg(4), arg(5)
+                if cch == -1:
+                    chars = []
+                    for i in range(4096):
+                        c = struct.unpack("<H", bytes(uc.mem_read(src + 2 * i, 2)))[0]
+                        chars.append(c & 0xFF)
+                        if c == 0:
+                            break
+                else:
+                    chars = [struct.unpack("<H", bytes(uc.mem_read(src + 2 * i, 2)))[0] & 0xFF for i in range(cch)]
+                out = bytes(chars)
+                if cb == 0:
+                    ret_value = len(out)                    # the size needed
+                elif len(out) <= cb:
+                    uc.mem_write(dst, out)
+                    ret_value = len(out)
+                else:
+                    ret_value = 0                           # the buffer is too small
             elif name in ("EncodePointer", "DecodePointer"):
                 ret_value = arg(0)                          # an identity pair: decoding an encoded value gives it back
             elif name in ("FlsGetValue", "TlsGetValue"):
