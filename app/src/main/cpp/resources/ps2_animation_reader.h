@@ -9,6 +9,11 @@
 #include <vector>
 
 namespace tmnt::resources {
+// Decodes a 10:10:10:2 smallest-three quaternion (candidate PS2 layout). Returns false for non-finite or unusable words.
+bool decodeQuaternion10(uint32_t word, std::array<float, 4>& result);
+} // namespace tmnt::resources
+
+namespace tmnt::resources {
 
 struct Ps2AnimationGizmoProfile {
     uint16_t gizmo = 0xffff;

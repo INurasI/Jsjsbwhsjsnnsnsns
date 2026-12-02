@@ -51,6 +51,8 @@ bool skipBytes(size_t bytes, size_t& pos, size_t count) {
     return true;
 }
 
+} // namespace
+
 bool decodeQuaternion10(uint32_t word, std::array<float, 4>& result) {
     const uint32_t omitted = word >> 30;
     constexpr float scale = 0.7071067811865475f;
@@ -61,7 +63,9 @@ bool decodeQuaternion10(uint32_t word, std::array<float, 4>& result) {
         components[i] = static_cast<float>(fields[i]) * (2.0f * scale / 1023.0f) - scale;
         squared += components[i] * components[i];
     }
-    if (!std::isfinite(squared) || squared > 1.0f + 1e-6f) return false;
+    // The three fields are quantised to 10 bits, so the sum of their squares can exceed one by a few
+    // thousandths even for a valid key. Accept up to a 1% excess and renormalise below.
+    if (!std::isfinite(squared) || squared > 1.01f) return false;
     size_t component = 0;
     for (size_t i = 0; i < 4; ++i) {
         result[i] = i == omitted ? std::sqrt(std::max(0.0f, 1.0f - squared)) : components[component++];
@@ -73,6 +77,8 @@ bool decodeQuaternion10(uint32_t word, std::array<float, 4>& result) {
     for (float& value : result) value *= inverseLength;
     return true;
 }
+
+namespace {
 
 struct PreviousEvent {
     bool valid = false;

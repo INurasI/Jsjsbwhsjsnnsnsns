@@ -1,6 +1,7 @@
 #include "resources/ps2_animation_reader.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -140,6 +141,25 @@ int main(int argc,char** argv){
     excessiveTracks[listPayload+4]=0x01;
     excessiveTracks[listPayload+5]=0x10; // 4097 tracks, above the decoder budget.
     if(reader.decodeActionKit(excessiveTracks.data(),excessiveTracks.size(),kKit,mesh,report,error) || error.empty())return 9;
+
+    // quaternion10 boundary: three fields at 931 quantise to components near 0.5799, whose squares sum to about 1.009.
+    // A valid key can exceed one by a few thousandths after quantisation, so it must decode and be renormalised.
+    {
+        std::array<float,4> q{};
+        const uint32_t nearOne=(931u<<20)|(931u<<10)|931u; // omitted component 0
+        if(!tmnt::resources::decodeQuaternion10(nearOne,q))return 10;
+        float len2=0.0f;
+        for(float v:q)len2+=v*v;
+        if(std::fabs(len2-1.0f)>1e-4f)return 11;
+        if(std::fabs(q[0])>1e-3f)return 12;
+        // identity-like word: omitted component 3 (w), the others near zero
+        const uint32_t identity=(3u<<30)|(512u<<20)|(512u<<10)|512u;
+        if(!tmnt::resources::decodeQuaternion10(identity,q))return 13;
+        if(q[3]<0.99f)return 14;
+        // genuinely invalid: three fields at the maximum give a squared sum of 1.5
+        const uint32_t invalid=(1023u<<20)|(1023u<<10)|1023u;
+        if(tmnt::resources::decodeQuaternion10(invalid,q))return 15;
+    }
 
     std::cout << "Synthetic ACT/EVE action-kit, quaternion10 and float3 tests passed\n";
     if(argc==2 && !runOriginalSample(argv[1]))return 6;
